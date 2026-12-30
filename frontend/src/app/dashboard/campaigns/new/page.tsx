@@ -2704,13 +2704,24 @@ function CampaignEntry({ search }: { search: string }) {
   const latestBuilderRevisionIdRef = useRef<string | null>(null);
   const builderFunnelStartedRef = useRef(false);
 
+  const builderStartKey = !start || start.kind === "invalid" || start.kind === "completed"
+    ? "none"
+    : start.kind === "restored"
+      ? `restored:${start.params.get("templateHandoffId") ?? start.params.get("templateId") ?? ""}`
+      : start.kind === "legacy"
+        ? `legacy:${start.onboardingRunId ?? start.params.get("templateId") ?? "legacy"}`
+        : "manual";
+
   useEffect(() => {
+    builderFunnelStartedRef.current = false;
     if (!start || start.kind === "invalid" || start.kind === "completed") {
       setDecisionDraftId("");
       return;
     }
     try {
-      const storageKey = `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`;
+      const storageKey = builderStartKey === "manual"
+        ? `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`
+        : `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:${builderStartKey}:draft-id`;
       const existing = window.sessionStorage.getItem(storageKey);
       const id = existing || `campaign-builder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
       if (!existing) window.sessionStorage.setItem(storageKey, id);
@@ -2718,7 +2729,7 @@ function CampaignEntry({ search }: { search: string }) {
     } catch {
       setDecisionDraftId(`campaign-builder:${Date.now().toString(36)}`);
     }
-  }, [decisionDraftType, start]);
+  }, [builderStartKey, decisionDraftType, start]);
 
   const builderEventQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
@@ -2959,6 +2970,7 @@ function CampaignEntry({ search }: { search: string }) {
 
   useEffect(() => {
     let active = true;
+    setExplicit(null);
     const loadCampaignStart = async () => {
       const params = new URLSearchParams(search);
       const aiDraftRunId = params.get("aiDraftRunId")?.trim();
@@ -3092,7 +3104,7 @@ function CampaignEntry({ search }: { search: string }) {
   }
   if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
-    <CampaignBuilder start={start} connections={connections} explicit={explicit}
+    <CampaignBuilder key={builderStartKey} start={start} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
       recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
       decisionDraftId={decisionDraftId} />
@@ -3111,21 +3123,35 @@ function StarterAlternatives({ start, platform }: {
   const [error, setError] = useState("");
   const description = start.params.get("businessDescription")?.trim() ?? "";
   const current = start.params.get("templateId") ?? "";
+  const industry = start.personalization?.profile?.industry?.trim() || start.params.get("industry")?.trim() || undefined;
+  const businessModel = start.personalization?.profile?.businessModel?.trim() || start.params.get("businessModel")?.trim() || undefined;
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     // Older sessions can lack context. Use a neutral query to browse the general catalog.
+    const safeDescription = description.length >= 20 ? description : "Browse all campaign starters";
     fetchCampaignTemplates({
-      businessDescription: description.length >= 20 ? description : "Browse all campaign starters",
+      businessDescription: safeDescription,
+      ...(industry ? { industry } : {}),
+      ...(businessModel ? { businessModel } : {}),
       provider: platform,
-    }, signal).then(result => {
-      if (!signal.aborted) setItems(alternativeStarters(result.templates, current, [platform]));
+    }, signal).then(async (result) => {
+      let candidates = alternativeStarters(result.templates, current, [platform]);
+      if (candidates.length === 0) {
+        const broad = await fetchCampaignTemplates({
+          businessDescription: safeDescription,
+          provider: platform,
+          browseAll: true,
+        }, signal);
+        candidates = alternativeStarters(broad.templates, current, [platform]);
+      }
+      if (!signal.aborted) setItems(candidates);
     }).catch(() => {
       if (!signal.aborted) setError("Could not load alternative templates. Try Template Finder.");
     });
     return () => controller.abort();
-  }, [current, description, platform]);
+  }, [businessModel, current, description, industry, platform]);
 
   function openStarter(item: CampaignStarterTemplate) {
     try {
@@ -3304,7 +3330,7 @@ function CampaignBuilder({
   const [campaignName, setCampaignName] = useState(prefill.campaignName);
   const [businessName, setBusinessName] = useState(prefill.businessName);
   const [websiteUrl, setWebsiteUrl] = useState(prefill.websiteUrl);
-  const [description, setDescription] = useState(prefill.templateName);
+  const [description, setDescription] = useState(prefill.businessDescription);
 
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
   const [businessProfilePrefillLoaded, setBusinessProfilePrefillLoaded] = useState(false);
@@ -4219,7 +4245,7 @@ function CampaignBuilder({
   const [assetNotice, setAssetNotice] = useState("");
   const [campaignAssetSelectionNotice, setCampaignAssetSelectionNotice] = useState("");
   const [campaignAssetSelectionWarning, setCampaignAssetSelectionWarning] = useState(false);
-  const [defaultAssetSelectionDone, setDefaultAssetSelectionDone] = useState(false);
+  const [defaultAssetSelectionKey, setDefaultAssetSelectionKey] = useState("");
   const [reviewingAssetIds, setReviewingAssetIds] = useState<string[]>([]);
   const [assetLibraryFilter, setAssetLibraryFilter] = useState<
     "ALL" | "IMAGE" | "VIDEO" | "LOGO" | "TEXT"
@@ -6891,6 +6917,14 @@ function CampaignBuilder({
     start,
   ]);
 
+  const activeAssetSelectionKey = [
+    selectedPlatforms.join(","),
+    googleCampaignType,
+    googleDemandGenFormat,
+    metaCreativeFormat,
+    metaDestinationType,
+  ].join(":");
+
   useEffect(() => {
     if (
       !shouldRunDefaultCampaignAssetSelection(
@@ -6899,12 +6933,12 @@ function CampaignBuilder({
       ) ||
       !assetLibraryLoadComplete ||
       step !== 4 ||
-      defaultAssetSelectionDone
+      defaultAssetSelectionKey === activeAssetSelectionKey
     ) {
       return;
     }
 
-    setDefaultAssetSelectionDone(true);
+    setDefaultAssetSelectionKey(activeAssetSelectionKey);
     if (assetLibraryError) {
       setCampaignAssetSelectionWarning(true);
       setCampaignAssetSelectionNotice(
@@ -6912,6 +6946,13 @@ function CampaignBuilder({
       );
       return;
     }
+
+    const googleNeedsVisualAssets =
+      selectedPlatforms.includes("googleAds") &&
+      ["DISPLAY", "DEMAND_GEN", "PERFORMANCE_MAX", "APP"].includes(googleCampaignType) &&
+      !(googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "PRODUCT_FEED");
+    const metaNeedsVisualAssets = selectedPlatforms.includes("metaAds");
+    const requiresVisualAssets = googleNeedsVisualAssets || metaNeedsVisualAssets;
 
     const proposedReferences = resolveDefaultCampaignAssetReferences(
       assetLibrary,
@@ -7012,6 +7053,11 @@ function CampaignBuilder({
           ? current
           : `${new Set(attachedAssetIds).size} compatible image asset(s) were selected by default from your Asset Library. Review the selections or remove any with the × control.`,
       );
+    } else if (!requiresVisualAssets) {
+      if (!isOnboardingAiDraft) {
+        setCampaignAssetSelectionWarning(false);
+        setCampaignAssetSelectionNotice("");
+      }
     } else if (!(isOnboardingAiDraft && attachedCreativeAssetIds.length > 0)) {
       setCampaignAssetSelectionWarning(true);
       setCampaignAssetSelectionNotice(
@@ -7019,12 +7065,13 @@ function CampaignBuilder({
       );
     }
   }, [
+    activeAssetSelectionKey,
     assetLibrary,
     assetLibraryError,
     assetLibraryLoadComplete,
     attachedCreativeAssetIds,
     campaignAssetAssignments,
-    defaultAssetSelectionDone,
+    defaultAssetSelectionKey,
     googleCampaignType,
     googleDemandGenCarouselCards,
     googleDemandGenFormat,
@@ -17125,7 +17172,20 @@ function CampaignBuilder({
       )}
 
       {templateMarketingPlaybook && (
-        <CampaignTemplateBuilderGuidance playbook={templateMarketingPlaybook} />
+        <CampaignTemplateBuilderGuidance
+          playbook={templateMarketingPlaybook}
+          selectedObjective={objective}
+          templateName={prefill.templateName}
+          templateIndustry={start.kind === "restored" ? start.params.get("industry") : undefined}
+          businessProfile={{
+            businessModel: savedBusinessProfile?.businessModel ?? templatePersonalization?.profile?.businessModel ?? start.params.get("businessModel"),
+            industryCode: savedBusinessProfile?.industry?.code ?? null,
+            industryLabel: savedBusinessProfile?.industry?.label ?? templatePersonalization?.profile?.industry ?? null,
+            hasWebsite: Boolean(websiteUrl.trim() || savedBusinessProfile?.websiteUrl?.trim()),
+            hasAddress: Boolean(savedBusinessProfile?.address?.locality),
+            serviceAreas: savedBusinessProfile?.serviceAreas ?? templatePersonalization?.profile?.serviceAreas ?? null,
+          }}
+        />
       )}
 
       {start.kind === "restored" && (
@@ -17431,6 +17491,18 @@ function CampaignBuilder({
                 {typeof savedBusinessProfile.monthlyAdBudget === "number" && <span>· Monthly budget (reference): {savedBusinessProfile.currency || ""} {savedBusinessProfile.monthlyAdBudget.toLocaleString()}</span>}
                 {savedBusinessProfile.competitorWebsites?.length ? <span>· Competitors for research: {savedBusinessProfile.competitorWebsites.join(", ")}</span> : null}
                 {savedBusinessProfile.serviceAreas?.length ? <span>· Service areas (business context): {savedBusinessProfile.serviceAreas.join(", ")}</span> : null}
+                {savedBusinessProfile.address?.locality ? (
+                  <span>
+                    · Address: {[
+                      savedBusinessProfile.address.line1,
+                      savedBusinessProfile.address.locality,
+                      savedBusinessProfile.address.administrativeArea,
+                      savedBusinessProfile.address.postalCode,
+                      savedBusinessProfile.address.countryCode,
+                    ].filter(Boolean).join(", ")}
+                  </span>
+                ) : null}
+                {savedBusinessProfile.phoneE164 ? <span>· Phone: {savedBusinessProfile.phoneE164}</span> : null}
                 {savedBusinessProfile.preferredLanguages?.length ? <span>· Preferred languages: {savedBusinessProfile.preferredLanguages.join(", ")}</span> : null}
                 {savedBusinessProfile.targetLocations?.length ? <span>· Saved target preferences: {savedBusinessProfile.targetLocations.join(", ")}</span> : null}
 
@@ -17600,18 +17672,20 @@ function CampaignBuilder({
               ref={bindFieldRef("objective")}
               {...nativeFieldProps("objective")}
             >
-              {templateMetaLaunchEnabled && (
+              {templateMetaLaunchEnabled && selectedPlatforms.includes("metaAds") && (
                 <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800 sm:col-span-2 lg:col-span-3">
-                  The objective is fixed by this template so the Google and Meta provider configurations remain compatible. Choose a different template to start with another objective.
+                  The objective is fixed by this template while Meta Ads is selected so the Google and Meta provider configurations remain compatible. Deselect Meta Ads or choose another template to use a different objective.
                 </p>
               )}
-              {objectives.map((item) => (
+              {objectives.map((item) => {
+                const objectiveLocked = templateMetaLaunchEnabled && selectedPlatforms.includes("metaAds");
+                return (
                 <button
                   key={item.value}
                   type="button"
-                  disabled={templateMetaLaunchEnabled}
+                  disabled={objectiveLocked}
                   onClick={() => {
-                    if (templateMetaLaunchEnabled) return;
+                    if (objectiveLocked) return;
                     objectiveTouchedRef.current = true;
                     markSharedBuilderFieldEdited("campaign.objective");
                     setObjective(item.value);
@@ -17621,7 +17695,7 @@ function CampaignBuilder({
                     );
                     clearPreview();
                   }}
-                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${templateMetaLaunchEnabled ? "cursor-not-allowed opacity-70" : ""}`}
+                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${objectiveLocked ? "cursor-not-allowed opacity-70" : ""}`}
                 >
                   <span className="flex items-center justify-between gap-2 text-sm font-bold">
                     {item.label}
@@ -17633,7 +17707,8 @@ function CampaignBuilder({
                     {item.description}
                   </span>
                 </button>
-              ))}
+                );
+              })}
             </div>
             {fieldError("objective")}
           </div>
@@ -19305,9 +19380,32 @@ function CampaignBuilder({
 
                         {supportsGoogleProximityTargeting && (
                           <Box sx={{ mt: 2, p: 2, border: 1, borderColor: "divider", borderRadius: 2, bgcolor: "background.paper", width: "100%" }} >
-                            <Typography variant="subtitle2" fontWeight={600}>
-                              Radius targeting
-                            </Typography>
+                            <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between" spacing={1}>
+                              <Typography variant="subtitle2" fontWeight={600}>
+                                Radius targeting
+                              </Typography>
+                              {savedBusinessProfile?.address?.locality && (
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  sx={{ textTransform: "none", borderRadius: 1.5 }}
+                                  onClick={() => {
+                                    setGoogleProximityDraft((current) => ({
+                                      ...current,
+                                      streetAddress: savedBusinessProfile.address?.line1 ?? current.streetAddress,
+                                      cityName: savedBusinessProfile.address?.locality ?? current.cityName,
+                                      provinceName: savedBusinessProfile.address?.administrativeArea ?? current.provinceName,
+                                      postalCode: savedBusinessProfile.address?.postalCode ?? current.postalCode,
+                                      countryCode: (savedBusinessProfile.address?.countryCode ?? savedBusinessProfile.countryCode ?? current.countryCode).toUpperCase(),
+                                      radius: current.radius || "10",
+                                    }));
+                                    setGoogleProximityError("");
+                                  }}
+                                >
+                                  Use saved business address
+                                </Button>
+                              )}
+                            </Stack>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
                               Add an address-based radius around a shop or service area. Google resolves the address to a centre point. Radius targets are inclusion-only; use the location selector above for exclusions.
                             </Typography>

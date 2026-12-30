@@ -1,20 +1,66 @@
 "use client";
 
-import type { CampaignTemplateMarketingPlaybook } from "./campaign-template-picker.types";
+import type {
+  CampaignTemplateIndustry,
+  CampaignTemplateMarketingPlaybook,
+} from "./campaign-template-picker.types";
+import { assessTemplateBusinessFit, type TemplateFitProfileInput } from "./campaign-template-fit";
+
+const VALID_INDUSTRIES = new Set<CampaignTemplateIndustry>([
+  "ECOMMERCE",
+  "LOCAL_SERVICES",
+  "EDUCATION",
+  "REAL_ESTATE",
+  "SAAS",
+  "HOSPITALITY",
+  "GENERAL",
+]);
 
 interface CampaignTemplateBuilderGuidanceProps {
   playbook: CampaignTemplateMarketingPlaybook;
+  businessProfile?: TemplateFitProfileInput | null;
+  selectedObjective?: string | null;
+  templateName?: string;
+  templateIndustry?: string | null;
 }
 
 const panelClass = "rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900";
 const bodyClass = "text-sm text-slate-700 dark:text-slate-200";
 
-export default function CampaignTemplateBuilderGuidance({ playbook }: CampaignTemplateBuilderGuidanceProps) {
+export default function CampaignTemplateBuilderGuidance({
+  playbook,
+  businessProfile,
+  selectedObjective,
+  templateName,
+  templateIndustry,
+}: CampaignTemplateBuilderGuidanceProps) {
   const google = playbook.providerPlans.googleAds;
   const meta = playbook.providerPlans.metaAds;
+  const normalizedIndustry: CampaignTemplateIndustry =
+    templateIndustry && VALID_INDUSTRIES.has(templateIndustry as CampaignTemplateIndustry)
+      ? (templateIndustry as CampaignTemplateIndustry)
+      : "GENERAL";
+  const fitAssessment = assessTemplateBusinessFit({
+    template: {
+      id: playbook.useCaseId,
+      name: templateName || playbook.useCaseLabel,
+      industry: normalizedIndustry,
+      objective: playbook.supportedObjectives?.[0] ?? "LEADS",
+      providers: [
+        ...(google ? ["googleAds" as const] : []),
+        ...(meta?.availability === "SUPPORTED" ? ["metaAds" as const] : []),
+      ],
+      googleCampaignType: google?.campaignType ?? "SEARCH",
+      marketingPlaybook: playbook,
+    },
+    profile: businessProfile,
+    selectedObjective,
+  });
   const hasOptionalGuidance = Boolean(
     playbook.audienceSegments.length ||
     playbook.strategy.messageAngles.length ||
+    playbook.businessFit.notSuitableFor.length ||
+    playbook.strategy.whenNotToUse.length ||
     google?.adGroups?.some(group => group.keywordThemes.length || (group.negativeKeywordThemes?.length ?? 0)) ||
     google?.assetGroup?.searchThemeSuggestions.length ||
     playbook.measurement.primaryOutcome
@@ -53,6 +99,32 @@ export default function CampaignTemplateBuilderGuidance({ playbook }: CampaignTe
           <strong>Campaign goal:</strong> {playbook.strategy.primaryAction}
         </p>
       </div>
+
+      {fitAssessment.domainMismatch && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <p className="font-semibold">{fitAssessment.domainMismatch.title}</p>
+          <p className="mt-1">{fitAssessment.domainMismatch.summary}</p>
+          {fitAssessment.domainMismatch.cautions.length > 0 && (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+              {fitAssessment.domainMismatch.cautions.slice(0, 4).map((caution) => (
+                <li key={caution}>{caution}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {fitAssessment.objectiveConflict && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <strong>Objective mismatch:</strong> {fitAssessment.objectiveConflict.message}
+        </div>
+      )}
 
       {meta && (meta.availability !== "SUPPORTED" || meta.limitation) && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
@@ -128,6 +200,17 @@ export default function CampaignTemplateBuilderGuidance({ playbook }: CampaignTe
               <div>
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white">What to measure</h4>
                 <p className={bodyClass}>{playbook.measurement.primaryOutcome}</p>
+              </div>
+            )}
+
+            {playbook.businessFit.notSuitableFor.length > 0 && (
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">When this template may not fit</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700 dark:text-slate-200">
+                  {playbook.businessFit.notSuitableFor.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>

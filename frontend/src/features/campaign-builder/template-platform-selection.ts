@@ -73,6 +73,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
   const parseList = (value: string) => value.split(/[\r\n,]+/).map(item => item.trim()).filter(Boolean);
   const metaList = (name: string) => meta ? parseList(field(name)) : EMPTY_STRING_LIST;
   const businessName = field("businessName").trim();
+  const businessDescription = field("businessDescription").trim();
   const websiteUrl = field("websiteUrl").trim();
   const templateName = start.kind === "manual" ? "" : field("templateName").trim() || "Campaign template";
   const pmax = campaign?.googleAds?.assetGroups?.[0];
@@ -110,7 +111,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
         metaOptimizationGoal === "APP_INSTALLS" ? "APP" : "WEBSITE");
   const ratios = ["1:1", "4:5", "9:16", "16:9", "1.91:1"] as const;
   return {
-    templateName, businessName, websiteUrl, objective,
+    templateName, businessName, businessDescription, websiteUrl, objective,
     campaignName: field("campaignName").trim() || [templateName, businessName].filter(Boolean).join(" - "),
     googleObjective: google ? objective : "",
     googleDraftAccountId: googleField("googleDraftAccountId"),

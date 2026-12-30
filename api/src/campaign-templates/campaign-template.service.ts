@@ -44,6 +44,7 @@ export interface CampaignTemplateQuery {
   objective?: CampaignTemplateObjective;
   query?: string;
   provider?: CampaignTemplateProvider;
+  browseAll?: boolean;
 }
 
 
@@ -1029,10 +1030,12 @@ export function searchCampaignTemplates(
   );
   const businessModel = normalizeBusinessModel(query.businessModel);
   const searchTerm = query.query?.toLocaleLowerCase() ?? "";
+  const browseAll = query.browseAll === true;
 
   const templates = CAMPAIGN_STARTER_TEMPLATES
     .filter(item => item.lifecycleStatus === "ACTIVE")
     .filter(item => {
+      if (browseAll) return true;
       const itemVertical = item.marketingPlaybook?.verticalId;
       if (verticalId) return itemVertical === verticalId;
       // Recognised but unsupported industries must not receive unrelated playbooks.
@@ -1045,7 +1048,7 @@ export function searchCampaignTemplates(
         ? Boolean(item.marketingPlaybook?.providerPlans.metaAds)
         : item.providers.includes(query.provider)))
     .filter(item => {
-      if (!businessModel) return true;
+      if (browseAll || !businessModel) return true;
       const supportedModels = item.marketingPlaybook?.businessFit.businessModels ?? [];
       return supportedModels.includes(businessModel) || item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK";
     })
@@ -1060,9 +1063,12 @@ export function searchCampaignTemplates(
       return haystack.includes(searchTerm);
     })
     .sort((left, right) => {
-      const rank = (item: CampaignStarterTemplate) =>
-        verticalId && item.marketingPlaybook?.verticalId === verticalId ? 0
-          : item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK" ? 2 : 1;
+      const rank = (item: CampaignStarterTemplate) => {
+        if (verticalId && item.marketingPlaybook?.verticalId === verticalId) return 0;
+        if (item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK") return browseAll ? 3 : 2;
+        if (businessModel && item.marketingPlaybook?.businessFit.businessModels.includes(businessModel)) return 1;
+        return browseAll ? 2 : 1;
+      };
       return rank(left) - rank(right) || left.name.localeCompare(right.name);
     });
 
@@ -1074,11 +1080,13 @@ export function searchCampaignTemplates(
       industryLabel: INDUSTRY_LABELS[industry],
       verticalId: verticalId ?? "GENERAL_FALLBACK",
       method: "KEYWORD_RULES",
-      explanation: verticalId && verticalId !== "GENERAL_FALLBACK"
-        ? `Rules-based match for ${verticalId.replace(/_/g, " ").toLowerCase()}; only active playbooks with compatible objective and business model metadata are shown.`
-        : industry !== "GENERAL"
-          ? `No dedicated playbook is currently available for the detected ${INDUSTRY_LABELS[industry]} category. The clearly labelled General fallback is shown instead.`
-          : "No specific vertical was identified. The clearly labelled General fallback is shown; confirm the business and customer inputs before building.",
+      explanation: browseAll
+        ? "Showing all active catalog templates across industries and business models. Review any domain-compatibility warnings before use."
+        : verticalId && verticalId !== "GENERAL_FALLBACK"
+          ? `Rules-based match for ${verticalId.replace(/_/g, " ").toLowerCase()}; only active playbooks with compatible objective and business model metadata are shown.`
+          : industry !== "GENERAL"
+            ? `No dedicated playbook is currently available for the detected ${INDUSTRY_LABELS[industry]} category. The clearly labelled General fallback is shown instead.`
+            : "No specific vertical was identified. The clearly labelled General fallback is shown; confirm the business and customer inputs before building.",
     },
     filters: {
       objective: query.objective ?? null,

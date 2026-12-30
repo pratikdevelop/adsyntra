@@ -649,6 +649,16 @@ export function prepareTemplateHandoff(
   setParam("businessName", businessName.trim(), 200);
   setParam("businessDescription", businessDescription.trim(), 500);
   setParam("websiteUrl", websiteUrl.trim(), 500);
+  setParam("businessModel", personalization.profile?.businessModel, 80);
+  const campaignLocationOverride = personalization.campaign?.locationOverride?.trim();
+  if (campaignLocationOverride) {
+    if (item.providers.includes("googleAds")) {
+      setParam("googleLocationSuggestions", campaignLocationOverride, 1000);
+    }
+    if (item.providers.includes("metaAds")) {
+      setParam("metaLocationSuggestions", campaignLocationOverride, 1000);
+    }
+  }
   if (item.providers.includes("googleAds")) {
     setParam("googleCampaignType", item.googleCampaignType);
     setParam("googlePerformanceGoal", item.googlePerformanceGoal);

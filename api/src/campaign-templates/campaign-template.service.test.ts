@@ -818,3 +818,24 @@ test("every active playbook placeholder maps to an advertiser input and setup re
   }
   assert.deepEqual(validateCampaignTemplateCatalog(), []);
 });
+
+test("browseAll surfaces cross-domain templates while ranking matching vertical/model templates first", () => {
+  const restricted = searchCampaignTemplates({
+    businessName: "Austin Dental Clinic",
+    businessDescription: "We operate a local dental clinic with in-person appointments.",
+    industry: "HEALTHCARE",
+    businessModel: "STORE_FRONT",
+  });
+  assert.deepEqual(restricted.templates.map(t => t.id), ["general-website-traffic"]);
+
+  const all = searchCampaignTemplates({
+    businessName: "Austin Dental Clinic",
+    businessDescription: "We operate a local dental clinic with in-person appointments.",
+    industry: "HEALTHCARE",
+    businessModel: "STORE_FRONT",
+    browseAll: true,
+  });
+  assert.ok(all.templates.length > 1);
+  assert.ok(all.templates.some(t => t.id === "saas-demo-leads"));
+  assert.equal(all.templates[all.templates.length - 1]?.id, "general-website-traffic");
+});

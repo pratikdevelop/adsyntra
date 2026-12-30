@@ -157,6 +157,7 @@ router.get("/", async (req: Request, res: Response) => {
     const objectiveValue = readOptionalQueryString(req.query.objective, "objective");
     const search = readOptionalQueryString(req.query.q, "q");
     const providerValue = readOptionalQueryString(req.query.provider, "provider");
+    const browseAllValue = readOptionalQueryString(req.query.browseAll, "browseAll");
 
     if (objectiveValue && !isCampaignTemplateObjective(objectiveValue)) {
       return res.status(400).json({
@@ -170,6 +171,12 @@ router.get("/", async (req: Request, res: Response) => {
         message: "provider must be googleAds or metaAds.",
       });
     }
+    if (browseAllValue !== undefined && !["1", "true", "0", "false"].includes(browseAllValue.toLowerCase())) {
+      return res.status(400).json({
+        success: false,
+        message: "browseAll must be 1, true, 0, or false.",
+      });
+    }
 
     const objective = objectiveValue && isCampaignTemplateObjective(objectiveValue)
       ? objectiveValue
@@ -177,6 +184,7 @@ router.get("/", async (req: Request, res: Response) => {
     const provider = providerValue && isCampaignTemplateProvider(providerValue)
       ? providerValue
       : undefined;
+    const browseAll = browseAllValue ? ["1", "true"].includes(browseAllValue.toLowerCase()) : false;
 
     const data = await searchCampaignTemplatesWithRecommendations({
       businessDescription,
@@ -191,6 +199,7 @@ router.get("/", async (req: Request, res: Response) => {
       ...(objective ? { objective } : {}),
       ...(search !== undefined ? { query: search } : {}),
       ...(provider ? { provider } : {}),
+      ...(browseAll ? { browseAll: true } : {}),
     }, { userId });
 
     res.setHeader("Cache-Control", "private, no-store");

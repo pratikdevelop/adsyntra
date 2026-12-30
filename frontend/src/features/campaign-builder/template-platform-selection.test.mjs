@@ -231,3 +231,12 @@ test("saved Google keyword prefill falls back to AI themes only when executable 
     ["custom keyword", "second keyword"],
   );
 });
+
+test("templatePrefill preserves businessDescription separately from templateName", () => {
+  const prefill = templatePrefill(restore(dual, "", {
+    templateName: "Get software demo requests",
+    businessDescription: "Local dental clinic offering preventive care in Austin.",
+  }));
+  assert.equal(prefill.templateName, "Get software demo requests");
+  assert.equal(prefill.businessDescription, "Local dental clinic offering preventive care in Austin.");
+});

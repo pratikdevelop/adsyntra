@@ -168,6 +168,25 @@ const providerCampaignSchema = new Schema<ProviderCampaignData>(
   }
 );
 
+const campaignAuditEntrySchema = new Schema<CampaignAuditEntry>(
+  {
+    at: { type: Date, required: true },
+    actorUserId: { type: String, required: true, trim: true, maxlength: 128 },
+    action: {
+      type: String,
+      enum: ["CREATE", "EDIT", "PAUSE", "RESUME", "DELETE", "RENAME"],
+      required: true,
+    },
+    provider: { type: String, enum: ADVERTISING_PROVIDERS, required: true },
+    providerCampaignId: { type: String, default: null, trim: true, maxlength: 100 },
+    providerResourceNames: { type: [String], default: () => [] },
+    requestId: { type: String, default: null, trim: true, maxlength: 200 },
+    outcome: { type: String, enum: ["SUCCEEDED", "FAILED"], required: true },
+    detail: { type: String, default: null, maxlength: 500 },
+  },
+  { _id: false, id: false, versionKey: false, strict: "throw" },
+);
+
 const campaignProvidersSchema = new Schema<CampaignProviders>(
   {
     googleAds: {
@@ -259,59 +278,9 @@ platforms: {
 },
 
 auditTrail: {
-  type: [
-    {
-      at: {
-        type: Date,
-        required: true,
-      },
-      actorUserId: {
-        type: String,
-        required: true,
-        trim: true,
-        maxlength: 128,
-      },
-      action: {
-        type: String,
-        enum: ["CREATE", "EDIT", "PAUSE", "RESUME", "DELETE", "RENAME"],
-        required: true,
-      },
-      provider: {
-        type: String,
-        enum: ADVERTISING_PROVIDERS,
-        required: true,
-      },
-      providerCampaignId: {
-        type: String,
-        default: null,
-        trim: true,
-        maxlength: 100,
-      },
-      providerResourceNames: {
-        type: [String],
-        default: [],
-      },
-      requestId: {
-        type: String,
-        default: null,
-        trim: true,
-        maxlength: 200,
-      },
-      outcome: {
-        type: String,
-        enum: ["SUCCEEDED", "FAILED"],
-        required: true,
-      },
-      detail: {
-        type: String,
-        default: null,
-        maxlength: 500,
-      },
-      _id: false,
+      type: [campaignAuditEntrySchema],
+      default: () => [],
     },
-  ],
-  default: [],
-},
 
     providers: {
       type: campaignProvidersSchema,

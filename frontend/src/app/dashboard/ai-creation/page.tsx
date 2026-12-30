@@ -1240,6 +1240,7 @@ function Page() {
                     const value = event.target.value;
                     if (value === "TEXT") {
                       setTextOnly(true);
+                      setCreativeKind("IMAGE");
                       return;
                     }
                     setTextOnly(false);

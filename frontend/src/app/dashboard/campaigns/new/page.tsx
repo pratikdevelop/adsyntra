@@ -154,6 +154,7 @@ import {
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import { mergeGoogleKeywordSuggestions } from "@/features/campaign-builder/google-keyword-suggestions";
+import { mergeAutoAppliedCopyBatch } from "@/features/campaign-builder/copy-suggestion-batch";
 import { mergeMetaLocationCountryContexts, resolveMetaLocationCountryContexts, type MetaLocationCountryContext } from "@/features/campaign-builder/meta-location-country-context";
 import { resolveGoogleProximityLocationPrefill } from "@/features/campaign-builder/google-location-proximity-prefill";
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
@@ -4779,6 +4780,7 @@ function CampaignBuilder({
     preview: CampaignBuilderPatchPreview;
     fieldPath: CampaignBuilderPatchFieldPath;
     copyKey: string;
+    copyKeys?: string[];
     label: string;
     source?: "AI" | "MANUAL";
     objectiveMappings?: Array<{ provider: "googleAds" | "metaAds"; label: string; objective: string }>;
@@ -4790,6 +4792,7 @@ function CampaignBuilder({
     campaignType: string;
     accountId: string;
     copyKey: string;
+    copyKeys?: string[];
     source?: "AI" | "MANUAL";
     objectiveProviderScopes?: Array<{ provider: "googleAds" | "metaAds"; campaignType: string; accountId: string }>;
   };
@@ -4857,6 +4860,9 @@ function CampaignBuilder({
             campaignType: stored.campaignType,
             accountId: stored.accountId,
             copyKey: stored.copyKey,
+            ...(Array.isArray(stored.copyKeys)
+              ? { copyKeys: stored.copyKeys.filter((key): key is string => typeof key === "string") }
+              : {}),
             ...(stored.source === "MANUAL" ? { source: "MANUAL" as const } : {}),
             ...(Array.isArray(stored.objectiveProviderScopes)
               ? { objectiveProviderScopes: stored.objectiveProviderScopes as AppliedBuilderPatchRecord["objectiveProviderScopes"] }
@@ -15211,8 +15217,12 @@ function CampaignBuilder({
   const prepareCapabilityCopyPatch = (
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],
     item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number],
+    relatedItems?: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"],
   ) => {
     const key = getCapabilityCopyKey(copy, item);
+    const relatedCopyKeys = [...new Set((relatedItems?.length ? relatedItems : [item]).map((candidate) =>
+      getCapabilityCopyKey(copy, candidate),
+    ))];
     const value = item.text.trim();
     if (!value) return;
 
@@ -15294,7 +15304,7 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey: key, label });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey: key, copyKeys: relatedCopyKeys, label });
     setAiCreativeError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -15313,10 +15323,12 @@ function CampaignBuilder({
   const autoApplyGeneratedCapabilityCopySuggestions = async (
     copies: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>,
   ): Promise<number> => {
-    const selectedFieldKeys = new Set<string>();
+    type Copy = NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number];
+    type CopyItem = Copy["texts"][number];
     const candidates: Array<{
-      copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number];
-      item: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number]["texts"][number];
+      copy: Copy;
+      item: CopyItem;
+      relatedItems?: CopyItem[];
     }> = [];
 
     for (const copy of copies) {
@@ -15326,13 +15338,54 @@ function CampaignBuilder({
       const orderedItems = [...copy.texts].sort((left, right) =>
         Number(left.textIndex ?? 0) - Number(right.textIndex ?? 0),
       );
-      for (const item of orderedItems) {
+      const supportedItems = orderedItems.filter((item) => {
         if (
           copy.platform === "metaAds" &&
           item.field === "CALL_TO_ACTION" &&
           (metaCatalogCreativeEnabled || metaDestinationType === "APP" || metaDestinationType === "MESSAGING")
-        ) continue;
-        if (!item.text?.trim() || !getCapabilityCopyActionLabel(copy, item)) continue;
+        ) return false;
+        return Boolean(item.text?.trim() && getCapabilityCopyActionLabel(copy, item));
+      });
+
+      if (copy.platform === "googleAds" && copy.campaignType === "SEARCH") {
+        for (const field of ["HEADLINE", "DESCRIPTION"] as const) {
+          const fieldItems = supportedItems.filter((item) => item.field === field);
+          if (!fieldItems.length) continue;
+          const fieldPath: CampaignBuilderPatchFieldPath = field === "HEADLINE"
+            ? "campaign.messaging.headline"
+            : "campaign.messaging.description";
+          const currentValue = builderPatchCurrentValue(fieldPath, "googleAds");
+          const batch = mergeAutoAppliedCopyBatch(
+            typeof currentValue === "string" ? currentValue : "",
+            fieldItems.map((item) => ({
+              text: item.text,
+              textIndex: item.textIndex,
+            })),
+            {
+              maxCount: field === "HEADLINE" ? 15 : 4,
+              maxCharacters: field === "HEADLINE" ? 30 : 90,
+            },
+          );
+          if (!batch.added.length) continue;
+          const selectedValues = new Set(batch.added.map((value) => value.toLocaleLowerCase()));
+          const relatedItems = fieldItems.filter((item) =>
+            selectedValues.has(item.text.trim().toLocaleLowerCase()),
+          );
+          if (!relatedItems.length) continue;
+          candidates.push({
+            copy,
+            item: { ...relatedItems[0], text: batch.added.join("\n") },
+            relatedItems,
+          });
+        }
+        continue;
+      }
+
+      // Meta's current create contract stores one text per creative field.
+      // Apply the first option as the default and leave alternate options
+      // individually selectable in the capability-specific copy panel.
+      const selectedFieldKeys = new Set<string>();
+      for (const item of supportedItems) {
         const fieldKey = copy.platform + ":" + (
           copy.platform === "googleAds" ? copy.campaignType : "CAMPAIGN"
         ) + ":" + item.field;
@@ -15345,12 +15398,14 @@ function CampaignBuilder({
     let appliedCount = 0;
     for (const candidate of candidates) {
       const historyLengthBefore = appliedBuilderPatchHistoryRef.current.length;
-      prepareCapabilityCopyPatch(candidate.copy, candidate.item);
+      prepareCapabilityCopyPatch(candidate.copy, candidate.item, candidate.relatedItems);
       await builderPatchApplyQueueRef.current;
       const key = getCapabilityCopyKey(candidate.copy, candidate.item);
       const applied = appliedBuilderPatchHistoryRef.current
         .slice(historyLengthBefore)
-        .some((receipt) => receipt.copyKey === key);
+        .some((receipt) =>
+          receipt.copyKey === key || receipt.copyKeys?.includes(key),
+        );
       if (!applied) {
         // Stop after a blocked or conflicting field so a later patch cannot
         // clear its review state or make the user miss the unresolved conflict.
@@ -15575,6 +15630,7 @@ function CampaignBuilder({
     const activePatch = preparedPatch ?? pendingBuilderPatch;
     if (!activePatch) return false;
     const { proposal, fieldPath, copyKey, label } = activePatch;
+    const relatedCopyKeys = [...new Set(activePatch.copyKeys?.length ? activePatch.copyKeys : [copyKey])];
     const eventSource = activePatch.source ?? "AI";
     const reportPatchError = (message: string) => {
       setAiCreativeError(message);
@@ -15688,7 +15744,10 @@ function CampaignBuilder({
         builderPatchRevisionsRef.current.set(otherScopeKey, currentBuilderPatchRevision(otherScopeKey) + 1);
       }
     }
-    setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: true }));
+    setAppliedCapabilityCopyKeys((current) => ({
+      ...current,
+      ...Object.fromEntries(relatedCopyKeys.map((key) => [key, true])),
+    }));
     const appliedReceipt = {
       receipt: result.receipt,
       fieldPath,
@@ -15696,6 +15755,7 @@ function CampaignBuilder({
       campaignType: proposal.campaignType,
       accountId: proposal.accountId,
       copyKey,
+      ...(relatedCopyKeys.length > 1 ? { copyKeys: relatedCopyKeys } : {}),
       source: eventSource,
       ...(fieldPath === "campaign.objective" ? {
         objectiveProviderScopes: selectedPlatforms.map((provider) => ({
@@ -15734,14 +15794,16 @@ function CampaignBuilder({
         reportPatchError("The location/campaign value was applied to this Builder draft, but its audit event could not be saved. The editable value remains in place.");
       }
     });
-    void recordBuilderEvent({
-      eventType: "SUGGESTION_ACCEPTED",
-      source: eventSource,
-      taskId: proposal.taskId,
-      suggestionId: copyKey,
-      fieldPath,
-      decision: "ACCEPTED",
-    });
+    for (const suggestionKey of relatedCopyKeys) {
+      void recordBuilderEvent({
+        eventType: "SUGGESTION_ACCEPTED",
+        source: eventSource,
+        taskId: proposal.taskId,
+        suggestionId: suggestionKey,
+        fieldPath,
+        decision: "ACCEPTED",
+      });
+    }
     return true;
   };
 
@@ -15826,7 +15888,10 @@ function CampaignBuilder({
     userEditedBuilderFieldsRef.current.delete(
       `${builderPatchScopeKey(provider, campaignType, accountId)}::${fieldPath}`,
     );
-    setAppliedCapabilityCopyKeys((current) => ({ ...current, [copyKey]: false }));
+    setAppliedCapabilityCopyKeys((current) => ({
+      ...current,
+      ...Object.fromEntries((appliedBuilderPatch.copyKeys?.length ? appliedBuilderPatch.copyKeys : [copyKey]).map((key) => [key, false])),
+    }));
     const nextAppliedHistory = appliedBuilderPatchHistoryRef.current.slice(0, -1);
     appliedBuilderPatchHistoryRef.current = nextAppliedHistory;
     setAppliedBuilderPatchHistory(nextAppliedHistory);
@@ -23240,7 +23305,7 @@ function CampaignBuilder({
                   <div>
                     <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
                     <p className="mt-1 text-xs text-slate-500">
-                      Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Use a supported copy item to add it directly to the editable campaign field; unsupported fields remain available as template-ad copy only. Nothing is submitted or published automatically.
+                      Each result belongs to its matching template ad. Google Search headlines and descriptions are added as a batch within RSA limits; Meta's current create flow uses one selected value per text field, so its other options remain available as alternatives. Edit any suggestion before applying it. Nothing is submitted or published automatically.
                     </p>
                   </div>
                   {creativeBrandIdentity && (

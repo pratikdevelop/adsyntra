@@ -2567,11 +2567,6 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   const blueprintMessaging = blueprint.messaging ?? {};
   const blueprintIncludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "INCLUDE");
   const blueprintExcludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "EXCLUDE");
-  const blueprintTargeting = blueprint.targeting ?? {};
-  const blueprintStrategy = blueprint.strategy ?? {};
-  const blueprintMessaging = blueprint.messaging ?? {};
-  const blueprintIncludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "INCLUDE");
-  const blueprintExcludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "EXCLUDE");
   const params = new URLSearchParams();
   params.set("fromTemplate", "1");
   params.set("templateId", "saved-ai-campaign-draft");
@@ -2613,9 +2608,9 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   const selectedProviders = requestedProviders.length
     ? requestedProviders
     : (["googleAds", "metaAds"] as const).filter((provider) => {
-        const status = providerDrafts[provider]?.status;
-        return Boolean(status && !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status));
-      });
+      const status = providerDrafts[provider]?.status;
+      return Boolean(status && !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status));
+    });
   const availableProviders = selectedProviders.filter((provider) => {
     const status = run.aiCampaignDraftConsumption?.providers?.[provider]?.status;
     return !status || status === "AVAILABLE";
@@ -4497,8 +4492,8 @@ function CampaignBuilder({
   const templateKeywordRequirements =
     templateCampaignHierarchy?.campaign.googleAds?.campaignType === "SEARCH"
       ? templateCampaignHierarchy.campaign.googleAds.adGroups.flatMap(
-          (group) => group.keywordRequirements ?? [],
-        )
+        (group) => group.keywordRequirements ?? [],
+      )
       : [];
   const savedAiKeywordThemeSuggestionValues = [...new Set(
     prefill.googleKeywordThemeSuggestions.split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean),
@@ -4890,7 +4885,7 @@ function CampaignBuilder({
     const nextDrafts: Record<string, TemplateTargetingDraft> = {};
     const addTargetingDraft = (key: string, suggestions: CampaignTargetingSuggestions | undefined) => {
       if (!suggestions || !Array.isArray(suggestions.audiencePersonas) ||
-          !suggestions.location || !suggestions.demographics || !Array.isArray(suggestions.placements)) return;
+        !suggestions.location || !suggestions.demographics || !Array.isArray(suggestions.placements)) return;
       nextDrafts[key] = {
         audiencePersonas: suggestions.audiencePersonas.map((persona) => ({
           ...persona, interestThemes: [...persona.interestThemes],
@@ -6988,8 +6983,8 @@ function CampaignBuilder({
           ];
           totalPages = Number(
             pagePayload?.pagination?.totalPages ??
-              pagePayload?.data?.pagination?.totalPages ??
-              totalPages,
+            pagePayload?.data?.pagination?.totalPages ??
+            totalPages,
           );
         }
         if (cancelled) return;
@@ -9532,7 +9527,7 @@ function CampaignBuilder({
       selectedPlatforms.includes("googleAds") &&
       prefill.googleDraftAccountId &&
       normalizeGoogleCustomerId(prefill.googleDraftAccountId) !==
-        normalizeGoogleCustomerId(connections.googleAds.selectedAccountId ?? "")
+      normalizeGoogleCustomerId(connections.googleAds.selectedAccountId ?? "")
     ) {
       return failField("googleAccountId", "The selected Google Ads account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
     }
@@ -9541,7 +9536,7 @@ function CampaignBuilder({
       selectedPlatforms.includes("metaAds") &&
       prefill.metaDraftAccountId &&
       prefill.metaDraftAccountId.replace(/\D/g, "") !==
-        String(connections.metaAds.selectedAccountId ?? "").replace(/\D/g, "")
+      String(connections.metaAds.selectedAccountId ?? "").replace(/\D/g, "")
     ) {
       return failField("metaAccountId", "The selected Meta Ad Account differs from the account resolved for this AI draft. Reopen the draft with its original account or resolve the draft again.");
     }
@@ -9562,7 +9557,7 @@ function CampaignBuilder({
         return failField("websiteUrl", "Enter a valid website URL, including https://.");
       }
     }
-    clearFieldErrors(["platforms","googleAccountId","metaAccountId","campaignName","businessName","objective","websiteUrl"]); setError("");
+    clearFieldErrors(["platforms", "googleAccountId", "metaAccountId", "campaignName", "businessName", "objective", "websiteUrl"]); setError("");
     return true;
   };
 
@@ -10055,7 +10050,7 @@ function CampaignBuilder({
         ], "Meta Minimum ROAS requires the VALUE optimization goal and a positive ROAS floor.");
       }
     }
-    clearFieldErrors(["googleDailyBudget","googleCampaignTotalBudget","googleDateRange","googleBiddingMode","googlePortfolioStrategyResourceName","googleEuPoliticalStatus","googleCustomConversionGoalResourceName","googleLocationTargets","googleLanguageTargets","googleAdGroupUserLists","googleAudienceSignals","googleCampaignType","googleMerchantCenterId","googleDemandGenChannels","googleHotelCenterId","googleHotelBidCeiling","googleHotelAdGroupName","googleHotelTargetCountry","googleHotelLanguage","googleHotelPropertyIds","googleAppIdentity","googleAppStore","googleAppEngagementAudienceResource","googleAppSelectiveConversionActions","googleAppTargetCost","googleAppTargetRoas","googlePerformanceGoal","googleImpressionSharePercent","googleImpressionShareMaxCpc","googleTargetCpa","googleTargetRoas","metaDailyBudget","metaLifetimeBudget","metaSchedule","metaBuyingType","metaPlacementPositions","metaOptimizationGoal","metaBillingEvent","metaAgeMin","metaAgeMax","metaIncludedLocations","metaExcludedLocations","metaCityRadius","metaExcludedCityRadius","metaBidStrategy","metaBidAmount","metaMinimumRoas"]); setError("");
+    clearFieldErrors(["googleDailyBudget", "googleCampaignTotalBudget", "googleDateRange", "googleBiddingMode", "googlePortfolioStrategyResourceName", "googleEuPoliticalStatus", "googleCustomConversionGoalResourceName", "googleLocationTargets", "googleLanguageTargets", "googleAdGroupUserLists", "googleAudienceSignals", "googleCampaignType", "googleMerchantCenterId", "googleDemandGenChannels", "googleHotelCenterId", "googleHotelBidCeiling", "googleHotelAdGroupName", "googleHotelTargetCountry", "googleHotelLanguage", "googleHotelPropertyIds", "googleAppIdentity", "googleAppStore", "googleAppEngagementAudienceResource", "googleAppSelectiveConversionActions", "googleAppTargetCost", "googleAppTargetRoas", "googlePerformanceGoal", "googleImpressionSharePercent", "googleImpressionShareMaxCpc", "googleTargetCpa", "googleTargetRoas", "metaDailyBudget", "metaLifetimeBudget", "metaSchedule", "metaBuyingType", "metaPlacementPositions", "metaOptimizationGoal", "metaBillingEvent", "metaAgeMin", "metaAgeMax", "metaIncludedLocations", "metaExcludedLocations", "metaCityRadius", "metaExcludedCityRadius", "metaBidStrategy", "metaBidAmount", "metaMinimumRoas"]); setError("");
     return true;
   };
 
@@ -10080,14 +10075,14 @@ function CampaignBuilder({
           const positiveIssue = googlePositiveKeywordValidation.issues[0];
           if (positiveIssue) {
             return failField("googleKeywordLines", positiveIssue.message.startsWith("AdSyntra")
-                ? positiveIssue.message
-                : "Google Ads keyword line " + positiveIssue.line + ": " + positiveIssue.message);
+              ? positiveIssue.message
+              : "Google Ads keyword line " + positiveIssue.line + ": " + positiveIssue.message);
           }
           const negativeIssue = googleNegativeKeywordValidation.issues[0];
           if (negativeIssue) {
             return failField("googleNegativeKeywordLines", negativeIssue.message.startsWith("AdSyntra")
-                ? negativeIssue.message
-                : "Google Ads negative keyword line " + negativeIssue.line + ": " + negativeIssue.message);
+              ? negativeIssue.message
+              : "Google Ads negative keyword line " + negativeIssue.line + ": " + negativeIssue.message);
           }
           if (
             googleCampaignType === "SEARCH" &&
@@ -10150,7 +10145,7 @@ function CampaignBuilder({
       }
     }
 
-    clearFieldErrors(["pmaxAssetGroupName","googleAdGroupName","googleKeywordLines","googleNegativeKeywordLines","googleDefaultCpcBid","googleHotelAdGroupName","metaAdSetName","metaPixelId","metaConversionEvent","metaCustomConversionId"]); setError("");
+    clearFieldErrors(["pmaxAssetGroupName", "googleAdGroupName", "googleKeywordLines", "googleNegativeKeywordLines", "googleDefaultCpcBid", "googleHotelAdGroupName", "metaAdSetName", "metaPixelId", "metaConversionEvent", "metaCustomConversionId"]); setError("");
     return true;
   };
 
@@ -10305,8 +10300,8 @@ function CampaignBuilder({
           invalidPmaxLogoCounts
         ) {
           return failField("pmaxAssetSlots", pmaxBrandGuidelinesEnabled
-              ? "With brand guidelines enabled, provide at least one square logo and no more than five total campaign logo assets (including up to four additional LOGO or Landscape Logo assets)."
-              : "Performance Max allows up to 5 square logos, 20 landscape images, 20 square images, 20 portrait images and 20 landscape logos per Asset Group.");
+            ? "With brand guidelines enabled, provide at least one square logo and no more than five total campaign logo assets (including up to four additional LOGO or Landscape Logo assets)."
+            : "Performance Max allows up to 5 square logos, 20 landscape images, 20 square images, 20 portrait images and 20 landscape logos per Asset Group.");
         }
         const pmaxVideoIds = pmaxYoutubeVideoIds
           .split(/[\n,]+/)
@@ -10378,8 +10373,8 @@ function CampaignBuilder({
 
         if (!hasLandscapeImage || !hasSquareImage) {
           return failField("googleDisplayImages", executionMode === "LIVE"
-              ? "Attach both a Landscape and a Square image from the Asset Library, or upload both images to Google Ads first."
-              : "Responsive Display requires an attached Landscape image and an attached Square image, or valid image URLs for validation.");
+            ? "Attach both a Landscape and a Square image from the Asset Library, or upload both images to Google Ads first."
+            : "Responsive Display requires an attached Landscape image and an attached Square image, or valid image URLs for validation.");
         }
       } else if (googleCampaignType === "DEMAND_GEN") {
         if (
@@ -10715,7 +10710,7 @@ function CampaignBuilder({
       }
     }
 
-    clearFieldErrors(["googleSearchFinalUrl","googleSearchHeadlines","googleSearchDescriptions","pmaxFinalUrl","pmaxHeadlines","pmaxLongHeadlines","pmaxDescriptions","pmaxBusinessName","pmaxLogoAssets","pmaxLandscapeAssets","pmaxSquareAssets","pmaxAssetSlots","pmaxYoutubeVideoIds","googleDisplayFinalUrl","googleDisplayHeadlines","googleDisplayLongHeadline","googleDisplayDescriptions","googleDisplayBusinessName","googleDisplayImages","googleDemandGenFinalUrl","googleDemandGenLogoResources","googleDemandGenAssets","googleDemandGenFormat","googleDemandGenVideoAssets","googleDemandGenCarousel","googleAppHeadlines","googleAppDescriptions","metaPageId","metaInstagramActorId","metaDestinationType","metaCallToAction","metaCatalogEnabled","metaCatalogId","metaProductSetId","metaPrimaryText","metaAdHeadline","metaExistingPostId","metaTemplateConfiguration","metaCreativeImage","metaCreativeVideo","metaCarouselCards","metaDestinationUrl","metaInstantFormId","metaMessagingDestinationId","metaAppId","metaAppStoreIdentity"]); setError("");
+    clearFieldErrors(["googleSearchFinalUrl", "googleSearchHeadlines", "googleSearchDescriptions", "pmaxFinalUrl", "pmaxHeadlines", "pmaxLongHeadlines", "pmaxDescriptions", "pmaxBusinessName", "pmaxLogoAssets", "pmaxLandscapeAssets", "pmaxSquareAssets", "pmaxAssetSlots", "pmaxYoutubeVideoIds", "googleDisplayFinalUrl", "googleDisplayHeadlines", "googleDisplayLongHeadline", "googleDisplayDescriptions", "googleDisplayBusinessName", "googleDisplayImages", "googleDemandGenFinalUrl", "googleDemandGenLogoResources", "googleDemandGenAssets", "googleDemandGenFormat", "googleDemandGenVideoAssets", "googleDemandGenCarousel", "googleAppHeadlines", "googleAppDescriptions", "metaPageId", "metaInstagramActorId", "metaDestinationType", "metaCallToAction", "metaCatalogEnabled", "metaCatalogId", "metaProductSetId", "metaPrimaryText", "metaAdHeadline", "metaExistingPostId", "metaTemplateConfiguration", "metaCreativeImage", "metaCreativeVideo", "metaCarouselCards", "metaDestinationUrl", "metaInstantFormId", "metaMessagingDestinationId", "metaAppId", "metaAppStoreIdentity"]); setError("");
     return true;
   };
 
@@ -14367,7 +14362,7 @@ function CampaignBuilder({
     clearFieldError("metaCarouselCards");
     clearPreview();
   };
-  
+
   const saveCampaignGeneratedLogoDraft = async (
 
 
@@ -15576,11 +15571,11 @@ function CampaignBuilder({
     );
     const context = baseContext && proposal.provider === "metaAds" && fieldPath === "campaign.locations"
       ? {
-          ...baseContext,
-          // Meta location patches are additive merges based on the latest current values.
-          // Allow the advertiser to add a verified match after editing other location fields.
-          userEditedFieldPaths: baseContext.userEditedFieldPaths.filter((editedPath) => editedPath !== "campaign.locations"),
-        }
+        ...baseContext,
+        // Meta location patches are additive merges based on the latest current values.
+        // Allow the advertiser to add a verified match after editing other location fields.
+        userEditedFieldPaths: baseContext.userEditedFieldPaths.filter((editedPath) => editedPath !== "campaign.locations"),
+      }
       : baseContext;
     if (!context) {
       reportPatchError("The provider account or campaign capability changed. Review a new patch before applying.");
@@ -15637,7 +15632,7 @@ function CampaignBuilder({
       if (crossProviderIssues.length) {
         reportPatchError(
           crossProviderIssues.join(" ")
-            + " The objective was not applied to either provider. Review the account and capability selections, then prepare a new suggestion preview.",
+          + " The objective was not applied to either provider. Review the account and capability selections, then prepare a new suggestion preview.",
         );
         return false;
       }
@@ -16268,18 +16263,18 @@ function CampaignBuilder({
         `Business: ${businessName.trim() || "Advertiser"}`,
         ...(creativeBriefFromTemplate
           ? [
-              `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
-              ...personalizationContextLines,
-              "Use the supplied saved-profile values and campaign-specific details as the only source for business facts. Use the selected template's group and ad descriptions as the ad-level intent.",
-              ...(locationOverride
-                ? ["The campaign location override is authoritative and supersedes all saved profile location and service-area references."]
-                : []),
-              "Do not infer missing products, services, target customers, differentiators, use cases, locations, prices, offers, discounts, guarantees, awards, testimonials or performance claims.",
-            ]
+            `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
+            ...personalizationContextLines,
+            "Use the supplied saved-profile values and campaign-specific details as the only source for business facts. Use the selected template's group and ad descriptions as the ad-level intent.",
+            ...(locationOverride
+              ? ["The campaign location override is authoritative and supersedes all saved profile location and service-area references."]
+              : []),
+            "Do not infer missing products, services, target customers, differentiators, use cases, locations, prices, offers, discounts, guarantees, awards, testimonials or performance claims.",
+          ]
           : [
-              `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
-              `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
-            ]),
+            `Product or service: ${description.trim() || "Use the exact product or service described in the creative brief"}`,
+            `Campaign: ${campaignName.trim() || "Advertising campaign"}`,
+          ]),
         "The visual must directly represent the product or service described in the brief. Do not introduce unrelated products, objects, industries, locations or stock-photo subjects.",
         "Create a polished commercial advertising image. Do not render text, logos, fake UI, watermarks, or unrelated objects inside the image.",
       ].join(". ");
@@ -16372,52 +16367,52 @@ function CampaignBuilder({
               }
             }
           } else {
-          for (const group of templateCampaign.googleAds.adGroups) {
-            for (const ad of group.ads) {
-              const templateAd: CreativeTemplateAdContext = {
-                campaignName: templateCampaign.name,
-                groupType: "GOOGLE_AD_GROUP",
-                groupId: group.id,
-                groupName: group.name,
-                adId: ad.id,
-                adName: ad.name,
-                adDescription: [group.description, ...ad.descriptions.slice(0, 1)].filter(Boolean).join(" "),
-                seedCopy: [...ad.headlines, ...ad.descriptions].slice(0, 12),
-              };
-              const targetId = `GOOGLE_AD_GROUP:${group.id}:${ad.id}`;
+            for (const group of templateCampaign.googleAds.adGroups) {
+              for (const ad of group.ads) {
+                const templateAd: CreativeTemplateAdContext = {
+                  campaignName: templateCampaign.name,
+                  groupType: "GOOGLE_AD_GROUP",
+                  groupId: group.id,
+                  groupName: group.name,
+                  adId: ad.id,
+                  adName: ad.name,
+                  adDescription: [group.description, ...ad.descriptions.slice(0, 1)].filter(Boolean).join(" "),
+                  seedCopy: [...ad.headlines, ...ad.descriptions].slice(0, 12),
+                };
+                const targetId = `GOOGLE_AD_GROUP:${group.id}:${ad.id}`;
 
-              if (ad.format === "RESPONSIVE_SEARCH_AD") {
-                addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH", googleMarketingObjective, templateAd);
-              } else if (ad.format === "RESPONSIVE_DISPLAY_AD") {
-                const capabilityId = "google-display-responsive-display";
-                addTarget(capabilityId, "googleAds", "DISPLAY", "RESPONSIVE_DISPLAY", googleMarketingObjective, templateAd);
-                if (!aiCreativeTextOnly) {
-                  addImageRequest(capabilityId, "google-display-landscape-images", 1, "1.91:1", targetId);
-                  addImageRequest(capabilityId, "google-display-square-images", 1, "1:1", targetId);
-                }
-              } else if (ad.format === "DEMAND_GEN_AD") {
-                if (googleDemandGenFormat === "CAROUSEL") {
-                  const capabilityId = "google-demand-gen-carousel";
-                  addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL", googleMarketingObjective, templateAd);
+                if (ad.format === "RESPONSIVE_SEARCH_AD") {
+                  addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH", googleMarketingObjective, templateAd);
+                } else if (ad.format === "RESPONSIVE_DISPLAY_AD") {
+                  const capabilityId = "google-display-responsive-display";
+                  addTarget(capabilityId, "googleAds", "DISPLAY", "RESPONSIVE_DISPLAY", googleMarketingObjective, templateAd);
                   if (!aiCreativeTextOnly) {
-                    addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
+                    addImageRequest(capabilityId, "google-display-landscape-images", 1, "1.91:1", targetId);
+                    addImageRequest(capabilityId, "google-display-square-images", 1, "1:1", targetId);
                   }
-                } else if (googleDemandGenFormat === "MULTI_ASSET") {
-                  const capabilityId = "google-demand-gen-single-image";
-                  addTarget(capabilityId, "googleAds", "DEMAND_GEN", "SINGLE_IMAGE", googleMarketingObjective, templateAd);
-                  if (!aiCreativeTextOnly) {
-                    addImageRequest(capabilityId, "google-demand-gen-landscape-images", 1, "1.91:1", targetId);
-                    addImageRequest(capabilityId, "google-demand-gen-square-images", 1, "1:1", targetId);
-                    addImageRequest(capabilityId, "google-demand-gen-portrait-images", 1, "4:5", targetId);
+                } else if (ad.format === "DEMAND_GEN_AD") {
+                  if (googleDemandGenFormat === "CAROUSEL") {
+                    const capabilityId = "google-demand-gen-carousel";
+                    addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL", googleMarketingObjective, templateAd);
+                    if (!aiCreativeTextOnly) {
+                      addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, Math.min(5, aiCreativeVariationCount)), "1:1", targetId);
+                    }
+                  } else if (googleDemandGenFormat === "MULTI_ASSET") {
+                    const capabilityId = "google-demand-gen-single-image";
+                    addTarget(capabilityId, "googleAds", "DEMAND_GEN", "SINGLE_IMAGE", googleMarketingObjective, templateAd);
+                    if (!aiCreativeTextOnly) {
+                      addImageRequest(capabilityId, "google-demand-gen-landscape-images", 1, "1.91:1", targetId);
+                      addImageRequest(capabilityId, "google-demand-gen-square-images", 1, "1:1", targetId);
+                      addImageRequest(capabilityId, "google-demand-gen-portrait-images", 1, "4:5", targetId);
+                    }
+                  } else {
+                    templateGenerationNotes.push(`Google ad “${ad.name}” requires the ${googleDemandGenFormat} format, which does not have an image-generation capability enabled yet.`);
                   }
                 } else {
-                  templateGenerationNotes.push(`Google ad “${ad.name}” requires the ${googleDemandGenFormat} format, which does not have an image-generation capability enabled yet.`);
+                  templateGenerationNotes.push(`Google ad “${ad.name}” uses ${ad.format}; AI generation for this format is not available yet.`);
                 }
-              } else {
-                templateGenerationNotes.push(`Google ad “${ad.name}” uses ${ad.format}; AI generation for this format is not available yet.`);
               }
             }
-          }
           }
         }
 
@@ -16466,185 +16461,185 @@ function CampaignBuilder({
           );
         }
       } else {
-      // Capability targets are always sent so text-only requests still receive
-      // copy that matches the selected ad format. Only media requests are gated
-      // by text-only mode.
-      if (selectedPlatforms.includes("googleAds")) {
-        if (googleCampaignType === "SEARCH") {
-          addTarget(
-            "google-search-responsive-search",
-            "googleAds",
-            "SEARCH",
-            "RESPONSIVE_SEARCH",
-          );
-        } else if (googleCampaignType === "DISPLAY") {
-          const capabilityId = "google-display-responsive-display";
-          addTarget(
-            capabilityId,
-            "googleAds",
-            "DISPLAY",
-            "RESPONSIVE_DISPLAY",
-          );
-          if (!aiCreativeTextOnly) {
-            addImageRequest(
-              capabilityId,
-              "google-display-landscape-images",
-              1,
-              "1.91:1",
+        // Capability targets are always sent so text-only requests still receive
+        // copy that matches the selected ad format. Only media requests are gated
+        // by text-only mode.
+        if (selectedPlatforms.includes("googleAds")) {
+          if (googleCampaignType === "SEARCH") {
+            addTarget(
+              "google-search-responsive-search",
+              "googleAds",
+              "SEARCH",
+              "RESPONSIVE_SEARCH",
             );
-            addImageRequest(
-              capabilityId,
-              "google-display-square-images",
-              1,
-              "1:1",
-            );
-          }
-        } else if (googleCampaignType === "PERFORMANCE_MAX") {
-          const capabilityId = "google-performance-max-asset-group";
-          addTarget(
-            capabilityId,
-            "googleAds",
-            "PERFORMANCE_MAX",
-            "ASSET_GROUP",
-          );
-          if (!aiCreativeTextOnly) {
-            addImageRequest(
-              capabilityId,
-              "google-pmax-landscape-images",
-              1,
-              "1.91:1",
-            );
-            addImageRequest(
-              capabilityId,
-              "google-pmax-square-images",
-              1,
-              "1:1",
-            );
-            addImageRequest(
-              capabilityId,
-              "google-pmax-portrait-images",
-              1,
-              "4:5",
-            );
-            if (aiCreativeGeneratePmaxLogoConcepts && businessName.trim()) {
-              addImageRequest(
-                capabilityId,
-                "google-pmax-square-logo",
-                1,
-                "1:1",
-              );
-              addImageRequest(
-                capabilityId,
-                "google-pmax-landscape-logo",
-                1,
-                "4:1" as CreativeAspectRatio,
-              );
-            }
-          }
-        } else if (googleCampaignType === "DEMAND_GEN") {
-          if (googleDemandGenFormat === "CAROUSEL") {
-            const capabilityId = "google-demand-gen-carousel";
-            addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL");
-            if (!aiCreativeTextOnly) {
-              addImageRequest(
-                capabilityId,
-                "google-demand-gen-carousel-card-images",
-                Math.max(2, aiCreativeVariationCount),
-                "1:1",
-              );
-            }
-          } else if (googleDemandGenFormat === "MULTI_ASSET") {
-            const capabilityId = "google-demand-gen-single-image";
+          } else if (googleCampaignType === "DISPLAY") {
+            const capabilityId = "google-display-responsive-display";
             addTarget(
               capabilityId,
               "googleAds",
-              "DEMAND_GEN",
-              "SINGLE_IMAGE",
+              "DISPLAY",
+              "RESPONSIVE_DISPLAY",
             );
             if (!aiCreativeTextOnly) {
               addImageRequest(
                 capabilityId,
-                "google-demand-gen-landscape-images",
+                "google-display-landscape-images",
                 1,
                 "1.91:1",
               );
               addImageRequest(
                 capabilityId,
-                "google-demand-gen-square-images",
+                "google-display-square-images",
+                1,
+                "1:1",
+              );
+            }
+          } else if (googleCampaignType === "PERFORMANCE_MAX") {
+            const capabilityId = "google-performance-max-asset-group";
+            addTarget(
+              capabilityId,
+              "googleAds",
+              "PERFORMANCE_MAX",
+              "ASSET_GROUP",
+            );
+            if (!aiCreativeTextOnly) {
+              addImageRequest(
+                capabilityId,
+                "google-pmax-landscape-images",
+                1,
+                "1.91:1",
+              );
+              addImageRequest(
+                capabilityId,
+                "google-pmax-square-images",
                 1,
                 "1:1",
               );
               addImageRequest(
                 capabilityId,
-                "google-demand-gen-portrait-images",
+                "google-pmax-portrait-images",
                 1,
                 "4:5",
               );
+              if (aiCreativeGeneratePmaxLogoConcepts && businessName.trim()) {
+                addImageRequest(
+                  capabilityId,
+                  "google-pmax-square-logo",
+                  1,
+                  "1:1",
+                );
+                addImageRequest(
+                  capabilityId,
+                  "google-pmax-landscape-logo",
+                  1,
+                  "4:1" as CreativeAspectRatio,
+                );
+              }
+            }
+          } else if (googleCampaignType === "DEMAND_GEN") {
+            if (googleDemandGenFormat === "CAROUSEL") {
+              const capabilityId = "google-demand-gen-carousel";
+              addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL");
+              if (!aiCreativeTextOnly) {
+                addImageRequest(
+                  capabilityId,
+                  "google-demand-gen-carousel-card-images",
+                  Math.max(2, aiCreativeVariationCount),
+                  "1:1",
+                );
+              }
+            } else if (googleDemandGenFormat === "MULTI_ASSET") {
+              const capabilityId = "google-demand-gen-single-image";
+              addTarget(
+                capabilityId,
+                "googleAds",
+                "DEMAND_GEN",
+                "SINGLE_IMAGE",
+              );
+              if (!aiCreativeTextOnly) {
+                addImageRequest(
+                  capabilityId,
+                  "google-demand-gen-landscape-images",
+                  1,
+                  "1.91:1",
+                );
+                addImageRequest(
+                  capabilityId,
+                  "google-demand-gen-square-images",
+                  1,
+                  "1:1",
+                );
+                addImageRequest(
+                  capabilityId,
+                  "google-demand-gen-portrait-images",
+                  1,
+                  "4:5",
+                );
+              }
+            }
+            // VIDEO_RESPONSIVE and PRODUCT_FEED remain copy-only/unmapped here.
+          }
+        }
+
+        // Meta Ads: capability text is generated in both modes; images only in image mode.
+        if (selectedPlatforms.includes("metaAds")) {
+          const metaObjective = objective
+            ? metaObjectiveMap[objective]
+            : undefined;
+
+          if (metaCreativeFormat === "SINGLE_IMAGE") {
+            const capabilityId = "meta-single-image";
+            const allowedMetaRatios: CreativeAspectRatio[] = [
+              "1:1",
+              "4:5",
+              "1.91:1",
+              "9:16",
+            ];
+            const ratio = allowedMetaRatios.includes(aiCreativeAspectRatio)
+              ? aiCreativeAspectRatio
+              : "1:1";
+
+            addTarget(
+              capabilityId,
+              "metaAds",
+              "OBJECTIVE_BASED",
+              "SINGLE_IMAGE",
+              metaObjective,
+            );
+            if (!aiCreativeTextOnly) {
+              addImageRequest(
+                capabilityId,
+                "meta-single-primary-image",
+                1,
+                ratio,
+              );
+            }
+          } else if (metaCreativeFormat === "CAROUSEL") {
+            const capabilityId = "meta-carousel";
+            const ratio: CreativeAspectRatio = ["1:1", "4:5"].includes(
+              aiCreativeAspectRatio,
+            )
+              ? aiCreativeAspectRatio
+              : "1:1";
+
+            addTarget(
+              capabilityId,
+              "metaAds",
+              "OBJECTIVE_BASED",
+              "CAROUSEL",
+              metaObjective,
+            );
+            if (!aiCreativeTextOnly) {
+              addImageRequest(
+                capabilityId,
+                "meta-carousel-card-images",
+                Math.max(2, aiCreativeVariationCount),
+                ratio,
+              );
             }
           }
-          // VIDEO_RESPONSIVE and PRODUCT_FEED remain copy-only/unmapped here.
+          // SINGLE_VIDEO is intentionally excluded until a real video provider exists.
         }
-      }
-
-      // Meta Ads: capability text is generated in both modes; images only in image mode.
-      if (selectedPlatforms.includes("metaAds")) {
-        const metaObjective = objective
-          ? metaObjectiveMap[objective]
-          : undefined;
-
-        if (metaCreativeFormat === "SINGLE_IMAGE") {
-          const capabilityId = "meta-single-image";
-          const allowedMetaRatios: CreativeAspectRatio[] = [
-            "1:1",
-            "4:5",
-            "1.91:1",
-            "9:16",
-          ];
-          const ratio = allowedMetaRatios.includes(aiCreativeAspectRatio)
-            ? aiCreativeAspectRatio
-            : "1:1";
-
-          addTarget(
-            capabilityId,
-            "metaAds",
-            "OBJECTIVE_BASED",
-            "SINGLE_IMAGE",
-            metaObjective,
-          );
-          if (!aiCreativeTextOnly) {
-            addImageRequest(
-              capabilityId,
-              "meta-single-primary-image",
-              1,
-              ratio,
-            );
-          }
-        } else if (metaCreativeFormat === "CAROUSEL") {
-          const capabilityId = "meta-carousel";
-          const ratio: CreativeAspectRatio = ["1:1", "4:5"].includes(
-            aiCreativeAspectRatio,
-          )
-            ? aiCreativeAspectRatio
-            : "1:1";
-
-          addTarget(
-            capabilityId,
-            "metaAds",
-            "OBJECTIVE_BASED",
-            "CAROUSEL",
-            metaObjective,
-          );
-          if (!aiCreativeTextOnly) {
-            addImageRequest(
-              capabilityId,
-              "meta-carousel-card-images",
-              Math.max(2, aiCreativeVariationCount),
-              ratio,
-            );
-          }
-        }
-        // SINGLE_VIDEO is intentionally excluded until a real video provider exists.
-      }
       }
 
       const requestBody: GenerateCreativeRequest = {
@@ -17828,8 +17823,8 @@ function CampaignBuilder({
                   inputRef={bindFieldRef("businessName")}
                   {...muiFieldProps("businessName")}
                 />
-                  
-                
+
+
               </div>
               <div>
                 <TextField
@@ -17848,8 +17843,8 @@ function CampaignBuilder({
                   inputRef={bindFieldRef("campaignName")}
                   {...muiFieldProps("campaignName")}
                 />
-                  
-                
+
+
               </div>
               <div className="sm:col-span-2">
                 <TextField
@@ -17869,8 +17864,8 @@ function CampaignBuilder({
                   inputRef={bindFieldRef("websiteUrl")}
                   {...muiFieldProps("websiteUrl")}
                 />
-                  
-                
+
+
               </div>
               <div className="sm:col-span-2">
                 <TextField
@@ -17961,18 +17956,18 @@ function CampaignBuilder({
             {!aiObjectiveSuggestion && (
               (isOnboardingAiDraft && !objective) || freshAiObjectiveRecommendation !== null
             ) && (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
-                  AI objective recommendation needs more information
-                </p>
-                <p className="mt-1 text-sm leading-6 text-amber-900">
-                  {aiObjectiveUnavailableReason || "The saved AI draft did not include a supported, evidence-backed business objective."}
-                </p>
-                <p className="mt-2 text-xs leading-5 text-amber-800">
-                  Add or verify your product/service, customer and purchase or enquiry workflow in your Business Profile, then generate a fresh AI campaign draft. You can also select an objective manually below.
-                </p>
-              </div>
-            )}
+                <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
+                    AI objective recommendation needs more information
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-amber-900">
+                    {aiObjectiveUnavailableReason || "The saved AI draft did not include a supported, evidence-backed business objective."}
+                  </p>
+                  <p className="mt-2 text-xs leading-5 text-amber-800">
+                    Add or verify your product/service, customer and purchase or enquiry workflow in your Business Profile, then generate a fresh AI campaign draft. You can also select an objective manually below.
+                  </p>
+                </div>
+              )}
             <div
               className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
               ref={bindFieldRef("objective")}
@@ -17986,34 +17981,34 @@ function CampaignBuilder({
               {objectives.map((item) => {
                 const objectiveLocked = templateMetaLaunchEnabled && selectedPlatforms.includes("metaAds");
                 return (
-                <button
-                  key={item.value}
-                  type="button"
-                  disabled={objectiveLocked}
-                  onClick={() => {
-                    if (objectiveLocked) return;
-                    objectiveTouchedRef.current = true;
-                    markSharedBuilderFieldEdited("campaign.objective");
-                    markDraftFieldEdited("objective", item.value);
-                    setObjective(item.value);
-                    clearFieldError("objective");
-                    setGoogleMarketingObjective(
-                      googleObjectiveFromShared[item.value],
-                    );
-                    clearPreview();
-                  }}
-                  className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${objectiveLocked ? "cursor-not-allowed opacity-70" : ""}`}
-                >
-                  <span className="flex items-center justify-between gap-2 text-sm font-bold">
-                    {item.label}
-                    {aiObjectiveSuggestion === item.value && (
-                      <Chip label="AI recommended" color="info" size="small" />
-                    )}
-                  </span>
-                  <span className="mt-2 block text-xs leading-5 text-slate-500">
-                    {item.description}
-                  </span>
-                </button>
+                  <button
+                    key={item.value}
+                    type="button"
+                    disabled={objectiveLocked}
+                    onClick={() => {
+                      if (objectiveLocked) return;
+                      objectiveTouchedRef.current = true;
+                      markSharedBuilderFieldEdited("campaign.objective");
+                      markDraftFieldEdited("objective", item.value);
+                      setObjective(item.value);
+                      clearFieldError("objective");
+                      setGoogleMarketingObjective(
+                        googleObjectiveFromShared[item.value],
+                      );
+                      clearPreview();
+                    }}
+                    className={`rounded-xl border p-4 text-left transition ${objective === item.value ? "border-blue-500 bg-blue-50" : "border-slate-200 hover:border-blue-300"} ${objectiveLocked ? "cursor-not-allowed opacity-70" : ""}`}
+                  >
+                    <span className="flex items-center justify-between gap-2 text-sm font-bold">
+                      {item.label}
+                      {aiObjectiveSuggestion === item.value && (
+                        <Chip label="AI recommended" color="info" size="small" />
+                      )}
+                    </span>
+                    <span className="mt-2 block text-xs leading-5 text-slate-500">
+                      {item.description}
+                    </span>
+                  </button>
                 );
               })}
             </div>
@@ -18056,35 +18051,35 @@ function CampaignBuilder({
                     <label className={labelClass}>
                       Google Marketing Objective *
                     </label>
-                  <select
-                    value={googleMarketingObjective}
-                    onChange={(e) => {
-                      setGoogleMarketingObjective(
-                        e.target.value as GoogleMarketingObjective,
-                      );
-                      clearPreview();
-                    }}
-                    className={inputClass}
-                  >
-                    {googleMarketingObjectiveOptions.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="mt-2 text-xs text-slate-500">
-                    This is a builder-level goal preset used to guide campaign
-                    setup; Google Ads does not have one universal campaign
-                    objective field.
-                  </p>
-                  {googleMarketingObjective === "LOCAL_STORES_VISITS" && (
-                    <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
-                      Local store goals require an eligible Performance Max
-                      setup, linked location assets and suitable store
-                      conversion goals.
+                    <select
+                      value={googleMarketingObjective}
+                      onChange={(e) => {
+                        setGoogleMarketingObjective(
+                          e.target.value as GoogleMarketingObjective,
+                        );
+                        clearPreview();
+                      }}
+                      className={inputClass}
+                    >
+                      {googleMarketingObjectiveOptions.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-2 text-xs text-slate-500">
+                      This is a builder-level goal preset used to guide campaign
+                      setup; Google Ads does not have one universal campaign
+                      objective field.
                     </p>
-                  )}
-                </div>
+                    {googleMarketingObjective === "LOCAL_STORES_VISITS" && (
+                      <p className="mt-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
+                        Local store goals require an eligible Performance Max
+                        setup, linked location assets and suitable store
+                        conversion goals.
+                      </p>
+                    )}
+                  </div>
                 )}
                 <div>
                   <label className={labelClass}>
@@ -18099,10 +18094,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  
-                  ref={bindFieldRef("googleEuPoliticalStatus")}
-                  {...nativeFieldProps("googleEuPoliticalStatus")}
-                >
+
+                    ref={bindFieldRef("googleEuPoliticalStatus")}
+                    {...nativeFieldProps("googleEuPoliticalStatus")}
+                  >
                     <option value="">Select a declaration</option>
                     <option value="DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING">
                       Does not contain EU political advertising
@@ -18112,7 +18107,7 @@ function CampaignBuilder({
                     </option>
                   </select>
                   {fieldError("googleEuPoliticalStatus")}
-                
+
                   <p className="mt-2 text-xs text-slate-500">
                     Google Ads API v26 requires this declaration when creating a
                     campaign. Select the answer that accurately describes the
@@ -18158,10 +18153,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  
-                  ref={bindFieldRef("googleCampaignType")}
-                  {...nativeFieldProps("googleCampaignType")}
-                >
+
+                    ref={bindFieldRef("googleCampaignType")}
+                    {...nativeFieldProps("googleCampaignType")}
+                  >
                     {googleCampaignTypes.map((item) => {
                       const capability = campaignCapabilityRegistry?.providers
                         .find((provider) => provider.provider === "googleAds")
@@ -18186,7 +18181,7 @@ function CampaignBuilder({
                     })}
                   </select>
                   {fieldError("googleCampaignType")}
-                
+
                   {campaignCapabilityRegistryLoading && (
                     <p className="mt-2 text-xs text-slate-500">
                       Loading campaign capability status...
@@ -18235,18 +18230,18 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googlePerformanceGoal")}
-                  {...nativeFieldProps("googlePerformanceGoal")}
-                >
+
+                        ref={bindFieldRef("googlePerformanceGoal")}
+                        {...nativeFieldProps("googlePerformanceGoal")}
+                      >
                         {availableGooglePerformanceGoals.map((item) => (
                           <option key={item.value} value={item.value}>
                             {item.label}
                           </option>
                         ))}
                       </select>
-                  {fieldError("googlePerformanceGoal")}
-                
+                      {fieldError("googlePerformanceGoal")}
+
                       <p className="mt-2 text-xs text-slate-500">
                         A builder-level goal mapped to a valid Google bidding
                         scheme. Google Ads has no universal
@@ -18275,10 +18270,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googleBiddingMode")}
-                  {...nativeFieldProps("googleBiddingMode")}
-                >
+
+                        ref={bindFieldRef("googleBiddingMode")}
+                        {...nativeFieldProps("googleBiddingMode")}
+                      >
                         <option value="AUTOMATED">
                           Automated (based on Performance Goal)
                         </option>
@@ -18287,8 +18282,8 @@ function CampaignBuilder({
                           <option value="MANUAL_CPM">Manual CPM</option>
                         )}
                       </select>
-                  {fieldError("googleBiddingMode")}
-                
+                      {fieldError("googleBiddingMode")}
+
                       <p className="mt-2 text-xs text-slate-500">
                         Manual CPC/CPM uses an Ad Group-level bid in the Google
                         Ads API. Manual CPM is only shown for Display. Manual CPV
@@ -18382,11 +18377,11 @@ function CampaignBuilder({
                         }}
                         placeholder="Leave blank to maximize conversions"
                         className={inputClass}
-                  ref={bindFieldRef("googleTargetCpa")}
-                  {...nativeFieldProps("googleTargetCpa")}
-                />
-                  {fieldError("googleTargetCpa")}
-                
+                        ref={bindFieldRef("googleTargetCpa")}
+                        {...nativeFieldProps("googleTargetCpa")}
+                      />
+                      {fieldError("googleTargetCpa")}
+
                       <p className="mt-2 text-xs text-slate-500">
                         Available for Search and Performance Max. The backend
                         maps this to the optional target CPA on Maximize
@@ -18411,11 +18406,11 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 3.0 = 300%"
                         className={inputClass}
-                  ref={bindFieldRef("googleTargetRoas")}
-                  {...nativeFieldProps("googleTargetRoas")}
-                />
-                  {fieldError("googleTargetRoas")}
-                
+                        ref={bindFieldRef("googleTargetRoas")}
+                        {...nativeFieldProps("googleTargetRoas")}
+                      />
+                      {fieldError("googleTargetRoas")}
+
                       <p className="mt-2 text-xs text-slate-500">
                         Enter a ratio (3.0 means 300%). The backend passes this
                         as the target ROAS parameter.
@@ -18463,11 +18458,11 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                  ref={bindFieldRef("googleImpressionSharePercent")}
-                  {...nativeFieldProps("googleImpressionSharePercent")}
-                />
-                  {fieldError("googleImpressionSharePercent")}
-                
+                          ref={bindFieldRef("googleImpressionSharePercent")}
+                          {...nativeFieldProps("googleImpressionSharePercent")}
+                        />
+                        {fieldError("googleImpressionSharePercent")}
+
                       </div>
                       <div>
                         <label className={labelClass}>
@@ -18484,11 +18479,11 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                  ref={bindFieldRef("googleImpressionShareMaxCpc")}
-                  {...nativeFieldProps("googleImpressionShareMaxCpc")}
-                />
-                  {fieldError("googleImpressionShareMaxCpc")}
-                
+                          ref={bindFieldRef("googleImpressionShareMaxCpc")}
+                          {...nativeFieldProps("googleImpressionShareMaxCpc")}
+                        />
+                        {fieldError("googleImpressionShareMaxCpc")}
+
                       </div>
                     </>
                   )}
@@ -18510,10 +18505,10 @@ function CampaignBuilder({
                           googleMerchantCenterOptions.length === 0
                         }
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googleMerchantCenterId")}
-                  {...nativeFieldProps("googleMerchantCenterId")}
-                >
+
+                        ref={bindFieldRef("googleMerchantCenterId")}
+                        {...nativeFieldProps("googleMerchantCenterId")}
+                      >
                         <option value="">
                           {googleMerchantCenterLoading
                             ? "Loading linked accounts..."
@@ -18531,8 +18526,8 @@ function CampaignBuilder({
                           );
                         })}
                       </select>
-                  {fieldError("googleMerchantCenterId")}
-                
+                      {fieldError("googleMerchantCenterId")}
+
                       {googleMerchantCenterLoading && (
                         <p className="mt-2 text-xs text-slate-500">
                           Loading Merchant Center accounts linked to the selected Google Ads customer...
@@ -18554,34 +18549,34 @@ function CampaignBuilder({
                     {(googleShoppingReadinessLoading ||
                       googleShoppingReadinessError ||
                       googleShoppingReadiness) && (
-                      <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                        <p className="font-semibold">Read-only Shopping prerequisite check</p>
-                        {googleShoppingReadinessLoading && (
-                          <p className="mt-1">Checking Merchant Center homepage and product-source settings...</p>
-                        )}
-                        {googleShoppingReadinessError && (
-                          <p role="alert" className="mt-1 text-red-700">{googleShoppingReadinessError}</p>
-                        )}
-                        {googleShoppingReadiness && (
-                          <>
-                            <p className="mt-1">{googleShoppingReadiness.message}</p>
-                            {googleShoppingReadiness.nextSteps.length > 0 && (
-                              <ul className="mt-1 list-disc space-y-1 pl-5">
-                                {googleShoppingReadiness.nextSteps.map((step) => (
-                                  <li key={step}>{step}</li>
-                                ))}
-                              </ul>
-                            )}
-                            {googleShoppingReadiness.limitations?.map((limitation) => (
-                              <p key={limitation} className="mt-1">{limitation}</p>
-                            ))}
-                          </>
-                        )}
-                        <p className="mt-1 font-medium">
-                          This check does not create a campaign; Shopping creation remains unavailable in AdSyntra.
-                        </p>
-                      </div>
-                    )}
+                        <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                          <p className="font-semibold">Read-only Shopping prerequisite check</p>
+                          {googleShoppingReadinessLoading && (
+                            <p className="mt-1">Checking Merchant Center homepage and product-source settings...</p>
+                          )}
+                          {googleShoppingReadinessError && (
+                            <p role="alert" className="mt-1 text-red-700">{googleShoppingReadinessError}</p>
+                          )}
+                          {googleShoppingReadiness && (
+                            <>
+                              <p className="mt-1">{googleShoppingReadiness.message}</p>
+                              {googleShoppingReadiness.nextSteps.length > 0 && (
+                                <ul className="mt-1 list-disc space-y-1 pl-5">
+                                  {googleShoppingReadiness.nextSteps.map((step) => (
+                                    <li key={step}>{step}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {googleShoppingReadiness.limitations?.map((limitation) => (
+                                <p key={limitation} className="mt-1">{limitation}</p>
+                              ))}
+                            </>
+                          )}
+                          <p className="mt-1 font-medium">
+                            This check does not create a campaign; Shopping creation remains unavailable in AdSyntra.
+                          </p>
+                        </div>
+                      )}
                     <div>
                       <label className={labelClass}>
                         Shopping Campaign Priority *
@@ -18924,10 +18919,10 @@ function CampaignBuilder({
                           googleHotelCenterLinks.length === 0
                         }
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googleHotelCenterId")}
-                  {...nativeFieldProps("googleHotelCenterId")}
-                >
+
+                        ref={bindFieldRef("googleHotelCenterId")}
+                        {...nativeFieldProps("googleHotelCenterId")}
+                      >
                         <option value="">
                           {googleHotelCenterLoading
                             ? "Loading linked Hotel Center accounts..."
@@ -18944,8 +18939,8 @@ function CampaignBuilder({
                           );
                         })}
                       </select>
-                  {fieldError("googleHotelCenterId")}
-                
+                      {fieldError("googleHotelCenterId")}
+
                       {googleHotelCenterLoading && (
                         <p className="mt-2 text-xs text-slate-500">
                           Loading Hotel Center links for the selected Google Ads account...
@@ -19013,11 +19008,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleHotelBidCeiling")}
-                  {...nativeFieldProps("googleHotelBidCeiling")}
-                />
-                  {fieldError("googleHotelBidCeiling")}
-                
+                        ref={bindFieldRef("googleHotelBidCeiling")}
+                        {...nativeFieldProps("googleHotelBidCeiling")}
+                      />
+                      {fieldError("googleHotelBidCeiling")}
+
                     </div>
                     <p className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                       A linked Hotel Center account does not prove Hotel Ads API
@@ -19072,10 +19067,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googleAppStore")}
-                  {...nativeFieldProps("googleAppStore")}
-                >
+
+                        ref={bindFieldRef("googleAppStore")}
+                        {...nativeFieldProps("googleAppStore")}
+                      >
                         <option value="GOOGLE_APP_STORE">Google Play</option>
                         <option
                           value="APPLE_APP_STORE"
@@ -19086,8 +19081,8 @@ function CampaignBuilder({
                           Apple App Store
                         </option>
                       </select>
-                  {fieldError("googleAppStore")}
-                
+                      {fieldError("googleAppStore")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -19106,11 +19101,11 @@ function CampaignBuilder({
                         }
                         autoComplete="off"
                         className={inputClass}
-                  ref={bindFieldRef("googleAppIdentity")}
-                  {...nativeFieldProps("googleAppIdentity")}
-                />
-                  {fieldError("googleAppIdentity")}
-                
+                        ref={bindFieldRef("googleAppIdentity")}
+                        {...nativeFieldProps("googleAppIdentity")}
+                      />
+                      {fieldError("googleAppIdentity")}
+
                       {googleAppId.trim() && (
                         <p
                           className={`mt-2 text-xs ${googleAppIdentityValidation.valid
@@ -19164,11 +19159,11 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                  ref={bindFieldRef("googleAppTargetCost")}
-                  {...nativeFieldProps("googleAppTargetCost")}
-                />
-                  {fieldError("googleAppTargetCost")}
-                
+                          ref={bindFieldRef("googleAppTargetCost")}
+                          {...nativeFieldProps("googleAppTargetCost")}
+                        />
+                        {fieldError("googleAppTargetCost")}
+
                       </div>
                     )}
                     {selectedGoogleAppGoal.targetKind === "ROAS" && (
@@ -19185,11 +19180,11 @@ function CampaignBuilder({
                           }}
                           placeholder="e.g. 3.0 = 300%"
                           className={inputClass}
-                  ref={bindFieldRef("googleAppTargetRoas")}
-                  {...nativeFieldProps("googleAppTargetRoas")}
-                />
-                  {fieldError("googleAppTargetRoas")}
-                
+                          ref={bindFieldRef("googleAppTargetRoas")}
+                          {...nativeFieldProps("googleAppTargetRoas")}
+                        />
+                        {fieldError("googleAppTargetRoas")}
+
                       </div>
                     )}
                     <p className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
@@ -19225,11 +19220,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleDateRange")}
-                  {...nativeFieldProps("googleDateRange")}
-                />
-                  {fieldError("googleDateRange")}
-                
+                        ref={bindFieldRef("googleDateRange")}
+                        {...nativeFieldProps("googleDateRange")}
+                      />
+                      {fieldError("googleDateRange")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -19247,11 +19242,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleDateRange")}
-                  {...nativeFieldProps("googleDateRange")}
-                />
-                  {fieldError("googleDateRange")}
-                
+                        ref={bindFieldRef("googleDateRange")}
+                        {...nativeFieldProps("googleDateRange")}
+                      />
+                      {fieldError("googleDateRange")}
+
                     </div>
 
                     <Stack
@@ -19364,7 +19359,7 @@ function CampaignBuilder({
                                     );
                                   })}
 
-                        </Box>
+                                </Box>
                               ) : null,
                               endAdornment: (
                                 <InputAdornment position="end">
@@ -19450,7 +19445,7 @@ function CampaignBuilder({
                                 <Typography variant="caption" color="text.secondary">Use the Exclude control in location search below to resolve and add these. No exclusion IDs are guessed.</Typography>
                               </Box>}
                             </Stack>
-{aiGoogleLocationError && (
+                            {aiGoogleLocationError && (
                               <Typography color="error" variant="caption" sx={{ display: "block", mt: 0.75 }}>
                                 {aiGoogleLocationError}
                               </Typography>
@@ -20056,7 +20051,7 @@ function CampaignBuilder({
                           </Box>
                         </>
                       ) : googleCampaignType === "SEARCH" ? (
-                        <Alert severity="info" sx={{ mt: 1 , flex: 1, minWidth: 0, marginY:"auto" }}>
+                        <Alert severity="info" sx={{ mt: 1, flex: 1, minWidth: 0, marginY: "auto" }}>
                           Manual language targeting is no longer available for new Google Search campaigns. Google matches Search ads using ad and landing-page language signals.
                         </Alert>
                       ) : null}
@@ -20077,10 +20072,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googleCustomConversionGoalResourceName")}
-                  {...nativeFieldProps("googleCustomConversionGoalResourceName")}
-                >
+
+                        ref={bindFieldRef("googleCustomConversionGoalResourceName")}
+                        {...nativeFieldProps("googleCustomConversionGoalResourceName")}
+                      >
                         <option value="">
                           Use account-level conversion goals
                         </option>
@@ -20098,8 +20093,8 @@ function CampaignBuilder({
                           );
                         })}
                       </select>
-                  {fieldError("googleCustomConversionGoalResourceName")}
-                
+                      {fieldError("googleCustomConversionGoalResourceName")}
+
 
                       {googleConversionGoalLoading && (
                         <p className="mt-2 text-xs text-slate-500">
@@ -20235,11 +20230,11 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 500"
                         className={inputClass}
-                  ref={bindFieldRef("googleDailyBudget")}
-                  {...nativeFieldProps("googleDailyBudget")}
-                />
-                  {fieldError("googleDailyBudget")}
-                
+                        ref={bindFieldRef("googleDailyBudget")}
+                        {...nativeFieldProps("googleDailyBudget")}
+                      />
+                      {fieldError("googleDailyBudget")}
+
                       {googleProfileDailyBudgetSuggestion && (
                         <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -20314,11 +20309,11 @@ function CampaignBuilder({
                         }}
                         placeholder="Total amount for the full campaign period"
                         className={inputClass}
-                  ref={bindFieldRef("googleCampaignTotalBudget")}
-                  {...nativeFieldProps("googleCampaignTotalBudget")}
-                />
-                  {fieldError("googleCampaignTotalBudget")}
-                
+                        ref={bindFieldRef("googleCampaignTotalBudget")}
+                        {...nativeFieldProps("googleCampaignTotalBudget")}
+                      />
+                      {fieldError("googleCampaignTotalBudget")}
+
                       <p className="mt-2 text-xs text-amber-700">
                         Campaign total budgets require start and end dates, use
                         period=CUSTOM_PERIOD and total_amount_micros, and cannot
@@ -20499,11 +20494,11 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 500"
                         className={inputClass}
-                  ref={bindFieldRef("metaDailyBudget")}
-                  {...nativeFieldProps("metaDailyBudget")}
-                />
-                  {fieldError("metaDailyBudget")}
-                
+                        ref={bindFieldRef("metaDailyBudget")}
+                        {...nativeFieldProps("metaDailyBudget")}
+                      />
+                      {fieldError("metaDailyBudget")}
+
                       {metaProfileDailyBudgetSuggestion && (
                         <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -20573,11 +20568,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("metaLifetimeBudget")}
-                  {...nativeFieldProps("metaLifetimeBudget")}
-                />
-                  {fieldError("metaLifetimeBudget")}
-                
+                        ref={bindFieldRef("metaLifetimeBudget")}
+                        {...nativeFieldProps("metaLifetimeBudget")}
+                      />
+                      {fieldError("metaLifetimeBudget")}
+
                       <div className="mt-2 grid gap-2 sm:grid-cols-2">
                         <div>
                           <label className={labelClass}>Start Time *</label>
@@ -20589,11 +20584,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("metaSchedule")}
-                  {...nativeFieldProps("metaSchedule")}
-                />
-                  {fieldError("metaSchedule")}
-                
+                            ref={bindFieldRef("metaSchedule")}
+                            {...nativeFieldProps("metaSchedule")}
+                          />
+                          {fieldError("metaSchedule")}
+
                         </div>
                         <div>
                           <label className={labelClass}>End Time *</label>
@@ -20605,11 +20600,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("metaSchedule")}
-                  {...nativeFieldProps("metaSchedule")}
-                />
-                  {fieldError("metaSchedule")}
-                
+                            ref={bindFieldRef("metaSchedule")}
+                            {...nativeFieldProps("metaSchedule")}
+                          />
+                          {fieldError("metaSchedule")}
+
                         </div>
                       </div>
                       <p className="mt-2 text-xs text-slate-500">
@@ -20636,11 +20631,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("metaSchedule")}
-                  {...nativeFieldProps("metaSchedule")}
-                />
-                  {fieldError("metaSchedule")}
-                
+                            ref={bindFieldRef("metaSchedule")}
+                            {...nativeFieldProps("metaSchedule")}
+                          />
+                          {fieldError("metaSchedule")}
+
                         </div>
                         <div>
                           <label className={labelClass}>
@@ -20654,11 +20649,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("metaSchedule")}
-                  {...nativeFieldProps("metaSchedule")}
-                />
-                  {fieldError("metaSchedule")}
-                
+                            ref={bindFieldRef("metaSchedule")}
+                            {...nativeFieldProps("metaSchedule")}
+                          />
+                          {fieldError("metaSchedule")}
+
                         </div>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
@@ -20770,18 +20765,18 @@ function CampaignBuilder({
                         clearPreview();
                       }}
                       className={inputClass}
-                    
-                  ref={bindFieldRef("metaBidStrategy")}
-                  {...nativeFieldProps("metaBidStrategy")}
-                >
+
+                      ref={bindFieldRef("metaBidStrategy")}
+                      {...nativeFieldProps("metaBidStrategy")}
+                    >
                       {availableMetaBidStrategies.map((item) => (
                         <option key={item.value} value={item.value}>
                           {item.label}
                         </option>
                       ))}
                     </select>
-                  {fieldError("metaBidStrategy")}
-                
+                    {fieldError("metaBidStrategy")}
+
                     <p className="mt-2 text-xs text-slate-500">
                       Applied at Campaign level for campaign budgets or Ad Set
                       level for ad set budgets.
@@ -20804,11 +20799,11 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                  ref={bindFieldRef("metaBidAmount")}
-                  {...nativeFieldProps("metaBidAmount")}
-                />
-                  {fieldError("metaBidAmount")}
-                
+                          ref={bindFieldRef("metaBidAmount")}
+                          {...nativeFieldProps("metaBidAmount")}
+                        />
+                        {fieldError("metaBidAmount")}
+
                         <p className="mt-2 text-xs text-slate-500">
                           The backend converts this amount to the currency's minor
                           units before sending bid_amount.
@@ -20829,11 +20824,11 @@ function CampaignBuilder({
                         }}
                         placeholder="e.g. 2.0"
                         className={inputClass}
-                  ref={bindFieldRef("metaMinimumRoas")}
-                  {...nativeFieldProps("metaMinimumRoas")}
-                />
-                  {fieldError("metaMinimumRoas")}
-                
+                        ref={bindFieldRef("metaMinimumRoas")}
+                        {...nativeFieldProps("metaMinimumRoas")}
+                      />
+                      {fieldError("metaMinimumRoas")}
+
                       <p className="mt-2 text-xs text-slate-500">
                         Requires Meta's VALUE optimization goal. The backend
                         converts this ratio to
@@ -20941,49 +20936,49 @@ function CampaignBuilder({
 
                         {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions || savedBusinessProfile?.targetLocations?.length > 0 || profileLocationSuggestion) && (
                           <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
-                              <Stack spacing={1.25}>
-                                <Typography variant="subtitle2" fontWeight={700}>Suggested locations to review</Typography>
-                                <Typography variant="caption" color="text.secondary">AI recommendations and saved Business Profile preferences are separate. Nothing is added until you review verified account matches and click Apply.</Typography>
-                                {savedBusinessProfile?.targetLocations?.length > 0 && <Box>
-                                  <Typography variant="caption" fontWeight={700}>Business Profile preferred locations</Typography>
-                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{savedBusinessProfile.targetLocations.slice(0, 10).map((value) => <Chip key={value} size="small" variant="outlined" label={value} />)}</Stack>
-                                  <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE", savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Match Business Profile locations</Button>
-                                </Box>}
-                                {profileLocationSuggestion && <Box>
-                                  <Typography variant="caption" fontWeight={700}>Business Profile address city + country</Typography>
-                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
-                                    <Chip size="small" color="secondary" variant="outlined" label={profileLocationSuggestion.label} />
-                                  </Stack>
+                            <Stack spacing={1.25}>
+                              <Typography variant="subtitle2" fontWeight={700}>Suggested locations to review</Typography>
+                              <Typography variant="caption" color="text.secondary">AI recommendations and saved Business Profile preferences are separate. Nothing is added until you review verified account matches and click Apply.</Typography>
+                              {savedBusinessProfile?.targetLocations?.length > 0 && <Box>
+                                <Typography variant="caption" fontWeight={700}>Business Profile preferred locations</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{savedBusinessProfile.targetLocations.slice(0, 10).map((value) => <Chip key={value} size="small" variant="outlined" label={value} />)}</Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE", savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Match Business Profile locations</Button>
+                              </Box>}
+                              {profileLocationSuggestion && <Box>
+                                <Typography variant="caption" fontWeight={700}>Business Profile address city + country</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
+                                  <Chip size="small" color="secondary" variant="outlined" label={profileLocationSuggestion.label} />
+                                </Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
+                                  disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
+                                  onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.label], "MANUAL")}>
+                                  Match Profile city + country
+                                </Button>
+                                {profileLocationSuggestion.postalCode && <>
+                                  <Typography variant="caption" fontWeight={700} sx={{ display: "block", mt: 0.75 }}>Business Profile postal code</Typography>
+                                  <Chip size="small" variant="outlined" label={profileLocationSuggestion.postalCode} sx={{ mt: 0.5 }} />
                                   <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
                                     disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                    onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.label], "MANUAL")}>
-                                    Match Profile city + country
+                                    onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.postalCode], "MANUAL")}>
+                                    Match Profile postal code
                                   </Button>
-                                  {profileLocationSuggestion.postalCode && <>
-                                    <Typography variant="caption" fontWeight={700} sx={{ display: "block", mt: 0.75 }}>Business Profile postal code</Typography>
-                                    <Chip size="small" variant="outlined" label={profileLocationSuggestion.postalCode} sx={{ mt: 0.5 }} />
-                                    <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
-                                      disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
-                                      onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.postalCode], "MANUAL")}>
-                                      Match Profile postal code
-                                    </Button>
-                                  </>}
-                                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                                    Meta city targeting needs a radius. After you apply a verified city match, AdSyntra suggests an editable 10 km starting radius; the country is shown as context and is not added as a whole-country target. Postal codes are matched against Meta's returned locations before use.
-                                  </Typography>
-                                </Box>}
-                                {prefill.metaLocationSuggestions && <Box>
-                                  <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
-                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{prefill.metaLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean).slice(0, 10).map((value) => <Chip key={value} size="small" color="info" variant="outlined" label={value} />)}</Stack>
-                                  <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Match AI included locations</Button>
-                                </Box>}
-                                {prefill.metaExcludedLocationSuggestions && <Box>
-                                  <Typography variant="caption" fontWeight={700}>AI-suggested excluded locations</Typography>
-                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{prefill.metaExcludedLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean).slice(0, 10).map((value) => <Chip key={value} size="small" color="warning" variant="outlined" label={value} />)}</Stack>
-                                  <Button size="small" variant="outlined" color="warning" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Match AI excluded locations</Button>
-                                </Box>}
-                              </Stack>
-{metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching location preferences with Meta…</Typography>}
+                                </>}
+                                <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                                  Meta city targeting needs a radius. After you apply a verified city match, AdSyntra suggests an editable 10 km starting radius; the country is shown as context and is not added as a whole-country target. Postal codes are matched against Meta's returned locations before use.
+                                </Typography>
+                              </Box>}
+                              {prefill.metaLocationSuggestions && <Box>
+                                <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{prefill.metaLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean).slice(0, 10).map((value) => <Chip key={value} size="small" color="info" variant="outlined" label={value} />)}</Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE")}>Match AI included locations</Button>
+                              </Box>}
+                              {prefill.metaExcludedLocationSuggestions && <Box>
+                                <Typography variant="caption" fontWeight={700}>AI-suggested excluded locations</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{prefill.metaExcludedLocationSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean).slice(0, 10).map((value) => <Chip key={value} size="small" color="warning" variant="outlined" label={value} />)}</Stack>
+                                <Button size="small" variant="outlined" color="warning" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("EXCLUDE")}>Match AI excluded locations</Button>
+                              </Box>}
+                            </Stack>
+                            {metaAiLocationLoading && <Typography variant="caption" sx={{ display: "block", mt: 1 }}>Matching location preferences with Meta…</Typography>}
                             {metaAiLocationError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>{metaAiLocationError}</Typography>}
                             {metaAiLocationMatches.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
@@ -21253,216 +21248,216 @@ function CampaignBuilder({
                     >
                       <summary className="cursor-pointer select-none text-sm font-semibold text-slate-700">Advanced targeting (Meta provider keys, country codes and radius)</summary>
                       <div className="pt-3">
-                    <div
-                      className="mt-3 grid gap-4 sm:grid-cols-2"
-                      {...nativeFieldProps("metaIncludedLocations")}
-                    >
-                      <div>
-                        <label className={labelClass}>Included Countries *</label>
-                        <input
-                          value={metaCountries}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaCountries(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Select countries from Meta location search"
-                          className={inputClass}
-                        />
-                        {fieldError("metaPlacementPositions")}
-                    {metaSpecialAdCategories.length > 0 && (
-                          <p className="mt-1 text-xs text-amber-700">
-                            These included country codes are also sent as Meta's special_ad_category_country values. Use Meta API country codes such as IN, US or GB (not UK). Add each applicable country even when the rest of your targeting uses only regions, cities or ZIP codes.
-                          </p>
-                        )}
-                      </div>
-                      <div>
-                        <label className={labelClass}>
-                          Included Region Keys (optional; one per line)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={metaRegionKeys}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaRegionKeys(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Resolved Meta region keys appear here"
-                          className={inputClass}
-                        />
-                      </div>
-                      <div>
-                        <label className={labelClass}>
-                          Included City Keys (optional; one per line)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={metaCityKeys}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaCityKeys(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Resolved Meta city keys appear here"
-                          className={inputClass}
-                        />
-                      </div>
-                      {metaCityKeys.trim() && (
-                        <div className="grid grid-cols-2 gap-2">
+                        <div
+                          className="mt-3 grid gap-4 sm:grid-cols-2"
+                          {...nativeFieldProps("metaIncludedLocations")}
+                        >
                           <div>
-                            <label className={labelClass}>Included city radius (suggested starting value: 10 km)</label>
+                            <label className={labelClass}>Included Countries *</label>
                             <input
-                              type="number"
-                              min="1"
-                              max="80"
-                              value={metaCityRadius}
-                              ref={bindFieldRef("metaCityRadius")}
-                              {...nativeFieldProps("metaCityRadius")}
+                              value={metaCountries}
                               onChange={(e) => {
-                                setMetaCityRadius(e.target.value);
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaCountries(e.target.value);
                                 clearPreview();
                               }}
+                              placeholder="Select countries from Meta location search"
                               className={inputClass}
                             />
-                            {fieldError("metaCityRadius")}
+                            {fieldError("metaPlacementPositions")}
+                            {metaSpecialAdCategories.length > 0 && (
+                              <p className="mt-1 text-xs text-amber-700">
+                                These included country codes are also sent as Meta's special_ad_category_country values. Use Meta API country codes such as IN, US or GB (not UK). Add each applicable country even when the rest of your targeting uses only regions, cities or ZIP codes.
+                              </p>
+                            )}
                           </div>
                           <div>
-                            <label className={labelClass}>Distance unit</label>
-                            <select
-                              value={metaCityDistanceUnit}
+                            <label className={labelClass}>
+                              Included Region Keys (optional; one per line)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={metaRegionKeys}
                               onChange={(e) => {
-                                setMetaCityDistanceUnit(
-                                  e.target.value as "kilometer" | "mile",
-                                );
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaRegionKeys(e.target.value);
                                 clearPreview();
                               }}
-                              className={inputClass}
-                            >
-                              <option value="kilometer">Kilometers</option>
-                              <option value="mile">Miles</option>
-                            </select>
-                          </div>
-                        </div>
-                      )}
-                      <div>
-                        <label className={labelClass}>
-                          Included ZIP Keys (optional; e.g. US:94103)
-                        </label>
-                        <textarea
-                          rows={2}
-                          value={metaZipKeys}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaZipKeys(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Select ZIP / postal areas from Meta location search"
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-                    {fieldError("metaIncludedLocations")}
-                    <div className="mt-5 rounded-xl border border-rose-100 bg-rose-50/40 p-3">
-                      <p className="text-sm font-semibold text-slate-800">Excluded locations (optional)</p>
-                      <p className="mt-1 text-xs text-slate-500">These areas are excluded from delivery, even when they fall inside a broader included area. Use the Include / Exclude selector above to add searched locations here.</p>
-                    </div>
-                    <div
-                      className="mt-3 grid gap-4 sm:grid-cols-2"
-                      {...nativeFieldProps("metaExcludedLocations")}
-                    >
-                      <div>
-                        <label className={labelClass}>Excluded Countries</label>
-                        <input
-                          value={metaExcludedCountries}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaExcludedCountries(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Select countries from Meta location search"
-                          className={inputClass}
-                        />
-                      </div>
-                      <div>
-                        <label className={labelClass}>Excluded Region Keys</label>
-                        <textarea
-                          rows={2}
-                          value={metaExcludedRegionKeys}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaExcludedRegionKeys(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Meta geo-location region keys"
-                          className={inputClass}
-                        />
-                      </div>
-                      <div>
-                        <label className={labelClass}>Excluded City Keys</label>
-                        <textarea
-                          rows={2}
-                          value={metaExcludedCityKeys}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaExcludedCityKeys(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Meta geo-location city keys"
-                          className={inputClass}
-                        />
-                      </div>
-                      {metaExcludedCityKeys.trim() && (
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <label className={labelClass}>Excluded city radius (suggested starting value: 10 km)</label>
-                            <input
-                              type="number"
-                              min="1"
-                              max="80"
-                              value={metaExcludedCityRadius}
-                              ref={bindFieldRef("metaExcludedCityRadius")}
-                              {...nativeFieldProps("metaExcludedCityRadius")}
-                              onChange={(e) => {
-                                setMetaExcludedCityRadius(e.target.value);
-                                clearPreview();
-                              }}
+                              placeholder="Resolved Meta region keys appear here"
                               className={inputClass}
                             />
-                            {fieldError("metaExcludedCityRadius")}
                           </div>
                           <div>
-                            <label className={labelClass}>Distance unit</label>
-                            <select
-                              value={metaExcludedCityDistanceUnit}
+                            <label className={labelClass}>
+                              Included City Keys (optional; one per line)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={metaCityKeys}
                               onChange={(e) => {
-                                setMetaExcludedCityDistanceUnit(e.target.value as "kilometer" | "mile");
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaCityKeys(e.target.value);
                                 clearPreview();
                               }}
+                              placeholder="Resolved Meta city keys appear here"
                               className={inputClass}
-                            >
-                              <option value="kilometer">Kilometers</option>
-                              <option value="mile">Miles</option>
-                            </select>
+                            />
+                          </div>
+                          {metaCityKeys.trim() && (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className={labelClass}>Included city radius (suggested starting value: 10 km)</label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="80"
+                                  value={metaCityRadius}
+                                  ref={bindFieldRef("metaCityRadius")}
+                                  {...nativeFieldProps("metaCityRadius")}
+                                  onChange={(e) => {
+                                    setMetaCityRadius(e.target.value);
+                                    clearPreview();
+                                  }}
+                                  className={inputClass}
+                                />
+                                {fieldError("metaCityRadius")}
+                              </div>
+                              <div>
+                                <label className={labelClass}>Distance unit</label>
+                                <select
+                                  value={metaCityDistanceUnit}
+                                  onChange={(e) => {
+                                    setMetaCityDistanceUnit(
+                                      e.target.value as "kilometer" | "mile",
+                                    );
+                                    clearPreview();
+                                  }}
+                                  className={inputClass}
+                                >
+                                  <option value="kilometer">Kilometers</option>
+                                  <option value="mile">Miles</option>
+                                </select>
+                              </div>
+                            </div>
+                          )}
+                          <div>
+                            <label className={labelClass}>
+                              Included ZIP Keys (optional; e.g. US:94103)
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={metaZipKeys}
+                              onChange={(e) => {
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaZipKeys(e.target.value);
+                                clearPreview();
+                              }}
+                              placeholder="Select ZIP / postal areas from Meta location search"
+                              className={inputClass}
+                            />
                           </div>
                         </div>
-                      )}
-                      <div>
-                        <label className={labelClass}>Excluded ZIP Keys</label>
-                        <textarea
-                          rows={2}
-                          value={metaExcludedZipKeys}
-                          onChange={(e) => {
-                            markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
-                            setMetaExcludedZipKeys(e.target.value);
-                            clearPreview();
-                          }}
-                          placeholder="Select ZIP / postal areas from Meta location search"
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-                    {fieldError("metaExcludedLocations")}
+                        {fieldError("metaIncludedLocations")}
+                        <div className="mt-5 rounded-xl border border-rose-100 bg-rose-50/40 p-3">
+                          <p className="text-sm font-semibold text-slate-800">Excluded locations (optional)</p>
+                          <p className="mt-1 text-xs text-slate-500">These areas are excluded from delivery, even when they fall inside a broader included area. Use the Include / Exclude selector above to add searched locations here.</p>
+                        </div>
+                        <div
+                          className="mt-3 grid gap-4 sm:grid-cols-2"
+                          {...nativeFieldProps("metaExcludedLocations")}
+                        >
+                          <div>
+                            <label className={labelClass}>Excluded Countries</label>
+                            <input
+                              value={metaExcludedCountries}
+                              onChange={(e) => {
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaExcludedCountries(e.target.value);
+                                clearPreview();
+                              }}
+                              placeholder="Select countries from Meta location search"
+                              className={inputClass}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelClass}>Excluded Region Keys</label>
+                            <textarea
+                              rows={2}
+                              value={metaExcludedRegionKeys}
+                              onChange={(e) => {
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaExcludedRegionKeys(e.target.value);
+                                clearPreview();
+                              }}
+                              placeholder="Meta geo-location region keys"
+                              className={inputClass}
+                            />
+                          </div>
+                          <div>
+                            <label className={labelClass}>Excluded City Keys</label>
+                            <textarea
+                              rows={2}
+                              value={metaExcludedCityKeys}
+                              onChange={(e) => {
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaExcludedCityKeys(e.target.value);
+                                clearPreview();
+                              }}
+                              placeholder="Meta geo-location city keys"
+                              className={inputClass}
+                            />
+                          </div>
+                          {metaExcludedCityKeys.trim() && (
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className={labelClass}>Excluded city radius (suggested starting value: 10 km)</label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="80"
+                                  value={metaExcludedCityRadius}
+                                  ref={bindFieldRef("metaExcludedCityRadius")}
+                                  {...nativeFieldProps("metaExcludedCityRadius")}
+                                  onChange={(e) => {
+                                    setMetaExcludedCityRadius(e.target.value);
+                                    clearPreview();
+                                  }}
+                                  className={inputClass}
+                                />
+                                {fieldError("metaExcludedCityRadius")}
+                              </div>
+                              <div>
+                                <label className={labelClass}>Distance unit</label>
+                                <select
+                                  value={metaExcludedCityDistanceUnit}
+                                  onChange={(e) => {
+                                    setMetaExcludedCityDistanceUnit(e.target.value as "kilometer" | "mile");
+                                    clearPreview();
+                                  }}
+                                  className={inputClass}
+                                >
+                                  <option value="kilometer">Kilometers</option>
+                                  <option value="mile">Miles</option>
+                                </select>
+                              </div>
+                            </div>
+                          )}
+                          <div>
+                            <label className={labelClass}>Excluded ZIP Keys</label>
+                            <textarea
+                              rows={2}
+                              value={metaExcludedZipKeys}
+                              onChange={(e) => {
+                                markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
+                                setMetaExcludedZipKeys(e.target.value);
+                                clearPreview();
+                              }}
+                              placeholder="Select ZIP / postal areas from Meta location search"
+                              className={inputClass}
+                            />
+                          </div>
+                        </div>
+                        {fieldError("metaExcludedLocations")}
                       </div>
                     </details>
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -21489,19 +21484,19 @@ function CampaignBuilder({
                           </div>
                           <div>
                             <label className={labelClass}>Minimum Age *</label>
-                            <input type="number" min="18" max="65" value={metaAgeMin} onChange={(e) => { setMetaAgeMin(e.target.value); clearPreview(); }} className={inputClass}                  ref={bindFieldRef("metaAgeMin")}
-                  {...nativeFieldProps("metaAgeMin")}
-                />
-                  {fieldError("metaAgeMin")}
-                
+                            <input type="number" min="18" max="65" value={metaAgeMin} onChange={(e) => { setMetaAgeMin(e.target.value); clearPreview(); }} className={inputClass} ref={bindFieldRef("metaAgeMin")}
+                              {...nativeFieldProps("metaAgeMin")}
+                            />
+                            {fieldError("metaAgeMin")}
+
                           </div>
                           <div>
                             <label className={labelClass}>Maximum Age *</label>
-                            <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass}                  ref={bindFieldRef("metaAgeMax")}
-                  {...nativeFieldProps("metaAgeMax")}
-                />
-                  {fieldError("metaAgeMax")}
-                
+                            <input type="number" min="18" max="65" value={metaAgeMax} onChange={(e) => { setMetaAgeMax(e.target.value); clearPreview(); }} className={inputClass} ref={bindFieldRef("metaAgeMax")}
+                              {...nativeFieldProps("metaAgeMax")}
+                            />
+                            {fieldError("metaAgeMax")}
+
                           </div>
                           <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3">
                             {metaAiAudienceSuggestionValues.length > 0 && (
@@ -21758,11 +21753,11 @@ function CampaignBuilder({
                         clearPreview();
                       }}
                       className={inputClass}
-                  ref={bindFieldRef("pmaxAssetGroupName")}
-                  {...nativeFieldProps("pmaxAssetGroupName")}
-                />
-                  {fieldError("pmaxAssetGroupName")}
-                
+                      ref={bindFieldRef("pmaxAssetGroupName")}
+                      {...nativeFieldProps("pmaxAssetGroupName")}
+                    />
+                    {fieldError("pmaxAssetGroupName")}
+
                   </div>
                   <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
                     Performance Max uses an Asset Group rather than a standard
@@ -21784,11 +21779,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleHotelAdGroupName")}
-                  {...nativeFieldProps("googleHotelAdGroupName")}
-                />
-                  {fieldError("googleHotelAdGroupName")}
-                
+                        ref={bindFieldRef("googleHotelAdGroupName")}
+                        {...nativeFieldProps("googleHotelAdGroupName")}
+                      />
+                      {fieldError("googleHotelAdGroupName")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -21805,11 +21800,11 @@ function CampaignBuilder({
                         placeholder="US"
                         maxLength={2}
                         className={inputClass}
-                  ref={bindFieldRef("googleHotelTargetCountry")}
-                  {...nativeFieldProps("googleHotelTargetCountry")}
-                />
-                  {fieldError("googleHotelTargetCountry")}
-                
+                        ref={bindFieldRef("googleHotelTargetCountry")}
+                        {...nativeFieldProps("googleHotelTargetCountry")}
+                      />
+                      {fieldError("googleHotelTargetCountry")}
+
                     </div>
                     <div>
                       <label className={labelClass}>Language Code *</label>
@@ -21821,11 +21816,11 @@ function CampaignBuilder({
                         }}
                         placeholder="en"
                         className={inputClass}
-                  ref={bindFieldRef("googleHotelLanguage")}
-                  {...nativeFieldProps("googleHotelLanguage")}
-                />
-                  {fieldError("googleHotelLanguage")}
-                
+                        ref={bindFieldRef("googleHotelLanguage")}
+                        {...nativeFieldProps("googleHotelLanguage")}
+                      />
+                      {fieldError("googleHotelLanguage")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -21863,11 +21858,11 @@ function CampaignBuilder({
                           }}
                           placeholder="Enter one Hotel Center property ID per line"
                           className={inputClass}
-                  ref={bindFieldRef("googleHotelPropertyIds")}
-                  {...nativeFieldProps("googleHotelPropertyIds")}
-                />
-                  {fieldError("googleHotelPropertyIds")}
-                
+                          ref={bindFieldRef("googleHotelPropertyIds")}
+                          {...nativeFieldProps("googleHotelPropertyIds")}
+                        />
+                        {fieldError("googleHotelPropertyIds")}
+
                       </div>
                     )}
                   </div>
@@ -21891,11 +21886,11 @@ function CampaignBuilder({
                         clearPreview();
                       }}
                       className={inputClass}
-                  ref={bindFieldRef("googleAdGroupName")}
-                  {...nativeFieldProps("googleAdGroupName")}
-                />
-                  {fieldError("googleAdGroupName")}
-                
+                      ref={bindFieldRef("googleAdGroupName")}
+                      {...nativeFieldProps("googleAdGroupName")}
+                    />
+                    {fieldError("googleAdGroupName")}
+
                   </div>
 
                   {["SEARCH", "DISPLAY", "SHOPPING"].includes(googleCampaignType) && (
@@ -22088,11 +22083,11 @@ function CampaignBuilder({
                             "project management software\nteam collaboration tool\nworkflow automation"
                           }
                           className={inputClass}
-                  ref={bindFieldRef("googleKeywordLines")}
-                  {...nativeFieldProps("googleKeywordLines")}
-                />
-                  {fieldError("googleKeywordLines")}
-                
+                          ref={bindFieldRef("googleKeywordLines")}
+                          {...nativeFieldProps("googleKeywordLines")}
+                        />
+                        {fieldError("googleKeywordLines")}
+
                         <p className="mt-1 text-xs text-slate-500">
                           {googlePositiveKeywordValidation.count} / 1,000 keywords · Each keyword: up to 80 characters, 10 words and 255 UTF-8 bytes.
                         </p>
@@ -22106,103 +22101,103 @@ function CampaignBuilder({
                           </Alert>
                         )}
                         <div className="mt-2 rounded-lg border border-violet-200 bg-violet-50 p-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-xs font-semibold text-violet-950">
-                                AI keyword suggestions
-                              </p>
-                              <div className="flex flex-wrap gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => void requestAiKeywordAssistance("REFINE_TEMPLATE_KEYWORDS")}
-                                  disabled={keywordAiLoading || templatePositiveKeywordThemes.length === 0}
-                                  className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                  {keywordAiLoading && keywordAiMode === "REFINE_TEMPLATE_KEYWORDS" ? "Refining…" : "Refine with AI"}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void requestAiKeywordAssistance("SUGGEST_MORE_KEYWORDS")}
-                                  disabled={keywordAiLoading || (!keywordAiHasBusinessContext && googlePositiveKeywordValidation.count === 0)}
-                                  className="rounded-md bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
-                                >
-                                  {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}
-                                </button>
-                                {templatePositiveKeywordThemes.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={addTemplateKeywordSuggestions}
-                                    disabled={keywordAiLoading}
-                                    className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
-                                  >
-                                    Restore AI keyword themes
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                            <p className="mt-1 text-xs text-violet-900">
-                              Saved AI Blueprint keyword themes are prefilled into the editable Search keyword list and shown here for review. You can edit or remove them, restore the original AI themes, or ask AI for more ideas; negative keywords and match type are never changed automatically.
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-violet-950">
+                              AI keyword suggestions
                             </p>
-                            {templatePositiveKeywordThemes.length > 0 && (
-                              <div className="mt-2 flex flex-wrap gap-1">
-                                {templatePositiveKeywordThemes.map((theme, index) => {
-                                  const issue = getGoogleAdsKeywordTextError(theme);
-                                  return (
-                                    <span
-                                      key={theme + index}
-                                      title={issue || "Template keyword idea"}
-                                      className={"rounded-md border px-2 py-1 text-[11px] " + (issue ? "border-amber-300 bg-amber-100 text-amber-900" : "border-violet-200 bg-white text-violet-950")}
-                                    >
-                                      {theme}{issue ? " · refine" : ""}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                            {keywordAiLoading && (
-                              <div className="mt-3 flex items-center gap-2 text-xs text-violet-900" aria-live="polite">
-                                <CircularProgress size={14} /> Preparing Google Ads-compliant keyword suggestions…
-                              </div>
-                            )}
-                            {keywordAiError && (
-                              <p className="mt-2 text-xs font-medium text-red-700" role="alert">{keywordAiError}</p>
-                            )}
-                            {keywordAiNotice && (
-                              <p className="mt-2 text-xs text-violet-900" aria-live="polite">{keywordAiNotice}</p>
-                            )}
-                            {keywordAiSuggestions.length > 0 && (
-                              <div className="mt-3 space-y-2 rounded-lg border border-violet-200 bg-white p-3">
-                                <p className="text-xs font-semibold text-violet-950">
-                                  {keywordAiMode === "REFINE_TEMPLATE_KEYWORDS" ? "AI-refined template keywords" : "Additional AI keyword ideas"}
-                                </p>
-                                {keywordAiSuggestions.map((suggestion, index) => {
-                                  const alreadyAdded = googleKeywordLines
-                                    .split(/\r?\n/)
-                                    .map((item) => item.trim().toLocaleLowerCase())
-                                    .includes(suggestion.keyword.toLocaleLowerCase());
-                                  return (
-                                    <div key={suggestion.keyword + index} className="flex flex-col gap-2 rounded-md border border-violet-100 p-2 sm:flex-row sm:items-center sm:justify-between">
-                                      <div className="min-w-0">
-                                        {suggestion.sourceKeyword && (
-                                          <p className="text-[10px] text-slate-500">
-                                            Rephrased from: {suggestion.sourceKeyword}
-                                          </p>
-                                        )}
-                                        <p className="break-words text-xs font-semibold text-slate-900">{suggestion.keyword}</p>
-                                        <p className="text-[11px] text-slate-500">{suggestion.reason}</p>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => addAiKeywordSuggestion(suggestion.keyword)}
-                                        disabled={alreadyAdded || googlePositiveKeywordValidation.count >= 1_000}
-                                        className="shrink-0 rounded-md border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
-                                      >
-                                        {alreadyAdded ? "Added" : "Add keyword"}
-                                      </button>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void requestAiKeywordAssistance("REFINE_TEMPLATE_KEYWORDS")}
+                                disabled={keywordAiLoading || templatePositiveKeywordThemes.length === 0}
+                                className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {keywordAiLoading && keywordAiMode === "REFINE_TEMPLATE_KEYWORDS" ? "Refining…" : "Refine with AI"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void requestAiKeywordAssistance("SUGGEST_MORE_KEYWORDS")}
+                                disabled={keywordAiLoading || (!keywordAiHasBusinessContext && googlePositiveKeywordValidation.count === 0)}
+                                className="rounded-md bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}
+                              </button>
+                              {templatePositiveKeywordThemes.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={addTemplateKeywordSuggestions}
+                                  disabled={keywordAiLoading}
+                                  className="rounded-md border border-violet-300 bg-white px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-100 disabled:opacity-50"
+                                >
+                                  Restore AI keyword themes
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="mt-1 text-xs text-violet-900">
+                            Saved AI Blueprint keyword themes are prefilled into the editable Search keyword list and shown here for review. You can edit or remove them, restore the original AI themes, or ask AI for more ideas; negative keywords and match type are never changed automatically.
+                          </p>
+                          {templatePositiveKeywordThemes.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {templatePositiveKeywordThemes.map((theme, index) => {
+                                const issue = getGoogleAdsKeywordTextError(theme);
+                                return (
+                                  <span
+                                    key={theme + index}
+                                    title={issue || "Template keyword idea"}
+                                    className={"rounded-md border px-2 py-1 text-[11px] " + (issue ? "border-amber-300 bg-amber-100 text-amber-900" : "border-violet-200 bg-white text-violet-950")}
+                                  >
+                                    {theme}{issue ? " · refine" : ""}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {keywordAiLoading && (
+                            <div className="mt-3 flex items-center gap-2 text-xs text-violet-900" aria-live="polite">
+                              <CircularProgress size={14} /> Preparing Google Ads-compliant keyword suggestions…
+                            </div>
+                          )}
+                          {keywordAiError && (
+                            <p className="mt-2 text-xs font-medium text-red-700" role="alert">{keywordAiError}</p>
+                          )}
+                          {keywordAiNotice && (
+                            <p className="mt-2 text-xs text-violet-900" aria-live="polite">{keywordAiNotice}</p>
+                          )}
+                          {keywordAiSuggestions.length > 0 && (
+                            <div className="mt-3 space-y-2 rounded-lg border border-violet-200 bg-white p-3">
+                              <p className="text-xs font-semibold text-violet-950">
+                                {keywordAiMode === "REFINE_TEMPLATE_KEYWORDS" ? "AI-refined template keywords" : "Additional AI keyword ideas"}
+                              </p>
+                              {keywordAiSuggestions.map((suggestion, index) => {
+                                const alreadyAdded = googleKeywordLines
+                                  .split(/\r?\n/)
+                                  .map((item) => item.trim().toLocaleLowerCase())
+                                  .includes(suggestion.keyword.toLocaleLowerCase());
+                                return (
+                                  <div key={suggestion.keyword + index} className="flex flex-col gap-2 rounded-md border border-violet-100 p-2 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="min-w-0">
+                                      {suggestion.sourceKeyword && (
+                                        <p className="text-[10px] text-slate-500">
+                                          Rephrased from: {suggestion.sourceKeyword}
+                                        </p>
+                                      )}
+                                      <p className="break-words text-xs font-semibold text-slate-900">{suggestion.keyword}</p>
+                                      <p className="text-[11px] text-slate-500">{suggestion.reason}</p>
                                     </div>
-                                  );
-                                })}
-                              </div>
-                            )}
+                                    <button
+                                      type="button"
+                                      onClick={() => addAiKeywordSuggestion(suggestion.keyword)}
+                                      disabled={alreadyAdded || googlePositiveKeywordValidation.count >= 1_000}
+                                      className="shrink-0 rounded-md border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-900 hover:bg-violet-50 disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                      {alreadyAdded ? "Added" : "Add keyword"}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="sm:col-span-2">
@@ -22218,28 +22213,28 @@ function CampaignBuilder({
                           }}
                           placeholder={"free\njobs\nused"}
                           className={inputClass}
-                  ref={bindFieldRef("googleNegativeKeywordLines")}
-                  {...nativeFieldProps("googleNegativeKeywordLines")}
-                />
-                  {fieldError("googleNegativeKeywordLines")}
-                  {googleNegativeKeywordThemeSuggestionValues.length > 0 && (
-                    <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
-                      <p className="text-xs font-semibold text-indigo-900">AI-suggested negative keyword themes · review before use</p>
-                      <div className="mt-2 flex flex-wrap gap-1.5">{googleNegativeKeywordThemeSuggestionValues.map((value) => <span key={value} className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-xs text-indigo-900">{value}</span>)}</div>
-                      <button type="button" className="mt-2 rounded-md border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
-                        onClick={() => {
-                          markBuilderFieldEdited("googleAds", googleCampaignType, "keywords.negative");
-                          setGoogleNegativeKeywordLines((current) => {
-                            const existing = current.split(/[\r\n,]+/).map((value) => value.trim()).filter(Boolean);
-                            return [...new Set([...existing, ...googleNegativeKeywordThemeSuggestionValues])].join("\n");
-                          });
-                          clearPreview();
-                        }}>
-                        Add suggestions to negative keywords
-                      </button>
-                    </div>
-                  )}
-                
+                          ref={bindFieldRef("googleNegativeKeywordLines")}
+                          {...nativeFieldProps("googleNegativeKeywordLines")}
+                        />
+                        {fieldError("googleNegativeKeywordLines")}
+                        {googleNegativeKeywordThemeSuggestionValues.length > 0 && (
+                          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50/50 p-3">
+                            <p className="text-xs font-semibold text-indigo-900">AI-suggested negative keyword themes · review before use</p>
+                            <div className="mt-2 flex flex-wrap gap-1.5">{googleNegativeKeywordThemeSuggestionValues.map((value) => <span key={value} className="rounded-full border border-indigo-200 bg-white px-2.5 py-1 text-xs text-indigo-900">{value}</span>)}</div>
+                            <button type="button" className="mt-2 rounded-md border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                              onClick={() => {
+                                markBuilderFieldEdited("googleAds", googleCampaignType, "keywords.negative");
+                                setGoogleNegativeKeywordLines((current) => {
+                                  const existing = current.split(/[\r\n,]+/).map((value) => value.trim()).filter(Boolean);
+                                  return [...new Set([...existing, ...googleNegativeKeywordThemeSuggestionValues])].join("\n");
+                                });
+                                clearPreview();
+                              }}>
+                              Add suggestions to negative keywords
+                            </button>
+                          </div>
+                        )}
+
                         <p className="mt-1 text-xs text-slate-500">
                           {googleNegativeKeywordValidation.count} / 1,000 negative keywords.
                         </p>
@@ -22274,11 +22269,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("googleDefaultCpcBid")}
-                  {...nativeFieldProps("googleDefaultCpcBid")}
-                />
-                  {fieldError("googleDefaultCpcBid")}
-                
+                            ref={bindFieldRef("googleDefaultCpcBid")}
+                            {...nativeFieldProps("googleDefaultCpcBid")}
+                          />
+                          {fieldError("googleDefaultCpcBid")}
+
                           <p className="mt-1 text-xs text-slate-500">
                             The backend converts this amount to micros for the
                             Ad Group bid field.
@@ -22309,11 +22304,11 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                  ref={bindFieldRef("googleDefaultCpcBid")}
-                  {...nativeFieldProps("googleDefaultCpcBid")}
-                />
-                  {fieldError("googleDefaultCpcBid")}
-                
+                          ref={bindFieldRef("googleDefaultCpcBid")}
+                          {...nativeFieldProps("googleDefaultCpcBid")}
+                        />
+                        {fieldError("googleDefaultCpcBid")}
+
                         <p className="mt-1 text-xs text-slate-500">
                           The backend converts this amount to micros and maps it
                           to the matching Ad Group bid field.
@@ -22346,11 +22341,11 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  ref={bindFieldRef("metaAdSetName")}
-                  {...nativeFieldProps("metaAdSetName")}
-                />
+                    ref={bindFieldRef("metaAdSetName")}
+                    {...nativeFieldProps("metaAdSetName")}
+                  />
                   {fieldError("metaAdSetName")}
-                
+
                 </div>
                 <div>
                   <label className={labelClass}>
@@ -22368,10 +22363,10 @@ function CampaignBuilder({
                     }}
                     disabled={metaPixelsLoading || metaPixelOptions.length === 0}
                     className={inputClass}
-                  
-                  ref={bindFieldRef("metaPixelId")}
-                  {...nativeFieldProps("metaPixelId")}
-                >
+
+                    ref={bindFieldRef("metaPixelId")}
+                    {...nativeFieldProps("metaPixelId")}
+                  >
                     <option value="">
                       {metaPixelsLoading
                         ? "Loading Pixels/Datasets..."
@@ -22389,7 +22384,7 @@ function CampaignBuilder({
                       ))}
                   </select>
                   {fieldError("metaPixelId")}
-                
+
 
                   <p className="mt-1 text-xs text-slate-500">
                     Select a Pixel/Dataset belonging to your currently connected Meta Ad Account.
@@ -22425,10 +22420,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  
-                  ref={bindFieldRef("metaConversionEvent")}
-                  {...nativeFieldProps("metaConversionEvent")}
-                >
+
+                    ref={bindFieldRef("metaConversionEvent")}
+                    {...nativeFieldProps("metaConversionEvent")}
+                  >
                     {metaPixelEventsLoading ? (
                       <option value="">Loading conversion events...</option>
                     ) : (
@@ -22450,7 +22445,7 @@ function CampaignBuilder({
                     )}
                   </select>
                   {fieldError("metaConversionEvent")}
-                
+
 
                   {metaPixelEventsError && (
                     <p className="mt-2 text-xs text-red-600">
@@ -22482,10 +22477,10 @@ function CampaignBuilder({
                       clearPreview();
                     }}
                     className={inputClass}
-                  
-                  ref={bindFieldRef("metaCustomConversionId")}
-                  {...nativeFieldProps("metaCustomConversionId")}
-                >
+
+                    ref={bindFieldRef("metaCustomConversionId")}
+                    {...nativeFieldProps("metaCustomConversionId")}
+                  >
                     <option value="">
                       Use standard conversion event
                     </option>
@@ -22515,7 +22510,7 @@ function CampaignBuilder({
                     })}
                   </select>
                   {fieldError("metaCustomConversionId")}
-                
+
 
                   {metaCustomConversionsLoading && (
                     <p className="mt-1 text-xs text-slate-500">
@@ -22567,997 +22562,997 @@ function CampaignBuilder({
               id="ai-creative-panel"
               className="mt-6 space-y-5 rounded-2xl border border-violet-200 bg-white p-6"
             >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
-                  AI Creative Studio · Step 4
-                </p>
-                <h2 className="mt-1 text-xl font-bold text-slate-900">
-                  Generate campaign-ready creative
-                </h2>
-                <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-                  Generate advertising copy variations and correctly sized image
-                  assets for this campaign's selected Google Ads and Meta Ads
-                  formats.
-                </p>
-              </div>
-              {creativeBriefFromTemplate && (
-                <div className="w-full rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm leading-6 text-violet-950">
-                  <p className="font-bold">
-                    “{campaignTemplateName}” creative direction loaded
-                  </p>
-                  <p className="mt-1 text-xs text-violet-800">
-                    The template has prefilled the visual brief, style and image ratio. Generate image variations below, then save and attach the version you want, or choose your own media from Asset Library. The preview in Template Finder is a layout concept—not a ready-to-publish image.
-                  </p>
-                  {templateCampaignHierarchy && (
-                    <div className="mt-3 rounded-xl border border-violet-200 bg-white/80 p-3">
-                      <p className="text-xs font-bold text-violet-900">Template campaign structure received</p>
-                      <p className="mt-1 text-xs text-violet-800">
-                        {templateCampaignHierarchy.campaign.name} · {templateCampaignHierarchy.campaign.objective.replace(/_/g, " ")}
-                      </p>
-                      {templateCampaignHierarchy.campaign.googleAds && (
-                        <div className="mt-3">
-                          <p className="text-xs font-semibold text-slate-800">
-                            Google Ads · {templateCampaignHierarchy.campaign.googleAds.campaignType.replace(/_/g, " ")}
-                          </p>
-                          <div className="mt-1 space-y-2">
-                            {templateCampaignHierarchy.campaign.googleAds.assetGroups?.map((assetGroup) => (
-                              <div key={assetGroup.id} className="rounded-lg bg-slate-50 p-2">
-                                <p className="text-xs font-semibold text-slate-800">{assetGroup.name} · Asset Group</p>
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
-                                    {assetGroup.headlines.length} headlines
-                                  </span>
-                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
-                                    {assetGroup.longHeadlines.length} long headlines
-                                  </span>
-                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
-                                    {assetGroup.descriptions.length} descriptions
-                                  </span>
-                                  <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
-                                    {assetGroup.mediaRequirements.length} media requirements
-                                  </span>
-                                </div>
-                              </div>
-                            ))}
-                            {templateCampaignHierarchy.campaign.googleAds.adGroups.map((group) => (
-                              <div key={group.id} className="rounded-lg bg-slate-50 p-2">
-                                <p className="text-xs font-semibold text-slate-800">{group.name}</p>
-                                <p className="text-[11px] text-slate-600">{group.description}</p>
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {group.ads.map((ad) => (
-                                    <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
-                                      {ad.name} · {ad.format.replace(/_/g, " ")}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {templateCampaignHierarchy.campaign.metaAds && (
-                        <div className="mt-3">
-                          <p className="text-xs font-semibold text-slate-800">
-                            Meta Ads · {templateCampaignHierarchy.campaign.metaAds.optimizationGoal.replace(/_/g, " ")}
-                          </p>
-                          <div className="mt-1 space-y-2">
-                            {templateCampaignHierarchy.campaign.metaAds.adSets.map((adSet) => (
-                              <div key={adSet.id} className="rounded-lg bg-slate-50 p-2">
-                                <p className="text-xs font-semibold text-slate-800">{adSet.name}</p>
-                                <p className="text-[11px] text-slate-600">{adSet.description}</p>
-                                <div className="mt-1 flex flex-wrap gap-1">
-                                  {adSet.ads.map((ad) => (
-                                    <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
-                                      {ad.name} · {ad.format.replace(/_/g, " ")}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      <p className="mt-2 text-[11px] text-slate-500">
-                        This is the complete template blueprint. Budgets, selected accounts, targeting, schedules and live media remain editable campaign-builder inputs.
-                      </p>
-                    </div>
-                  )}
-                  {templateCreativeFormats.length > 0 && (
-                    <div className="mt-3 border-t border-violet-200 pt-3">
-                      <p className="text-xs font-bold text-violet-900">Available template creative formats</p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {templateCreativeFormats.map((format, index) => (
-                          <span key={`${format.provider}-${format.format}-${index}`} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800">
-                            {format.provider === "googleAds" ? "Google" : "Meta"} · {format.format.replace(/_/g, " ")}
-                          </span>
-                        ))}
-                      </div>
-                      {templateCreativeFormats.map((format, index) => (
-                        <div key={`${format.provider}-${format.format}-details-${index}`} className="mt-2 rounded-lg bg-white/80 p-2">
-                          <p className="text-xs font-semibold text-violet-900">
-                            {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")}
-                            {format.deliveryModel === "ASSET_INPUT" ? " · asset input" : ""}
-                            {format.recommendedDurationSeconds ? ` · recommended ${format.recommendedDurationSeconds.min}–${format.recommendedDurationSeconds.max}s` : ""}
-                            {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
-                            {format.carouselCards?.maxWithMultiShareOptimization ? ` · up to ${format.carouselCards.maxWithMultiShareOptimization} with optimization` : ""}
-                          </p>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {format.placementRequirements.map((requirement) => (
-                              <span key={requirement.placement} className="rounded-md border border-violet-100 bg-white px-2 py-1 text-[10px] text-violet-800">
-                                {requirement.placement.replace(/_/g, " ")}: {requirement.aspectRatios.join(", ")}
-                                {requirement.minAssets !== undefined ? ` · min ${requirement.minAssets} assets` : ""}
-                              </span>
-                            ))}
-                          </div>
-                          <p className="mt-2 text-[10px] leading-5 text-slate-600">
-                            Copy fields: {[
-                              `Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`,
-                              `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`,
-                              `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`,
-                              `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`,
-                              `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`,
-                            ].join(" · ")}
-                          </p>
-                        </div>
-                      ))}
-                      <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
-                    </div>
-                  )}
-                </div>
-              )}
-              <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
-                {selectedPlatforms
-                  .map((p) => (p === "googleAds" ? "Google Ads" : "Meta Ads"))
-                  .join(" + ") || "No platform selected"}
-              </span>
-            </div>
-
-            <div className="grid gap-5 lg:grid-cols-2">
-              <div className="space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <label className={labelClass}>Creative brief *</label>
-                  <textarea
-                    rows={5}
-                    maxLength={2000}
-                    value={aiCreativePrompt}
-                    onChange={(e) => setAiCreativePrompt(e.target.value)}
-                    placeholder="Describe exactly what the business sells or offers, the audience, key benefit, message, mood and visual direction. Avoid broad instructions such as 'advertise my website'."
-                    className={inputClass}
-                  />
-                  <p className="mt-1 text-xs text-slate-500">
-                    {aiCreativePrompt.length}/2000 characters. The campaign
-                    description is also included as product/service context.
+                  <p className="text-xs font-bold uppercase tracking-wide text-violet-700">
+                    AI Creative Studio · Step 4
+                  </p>
+                  <h2 className="mt-1 text-xl font-bold text-slate-900">
+                    Generate campaign-ready creative
+                  </h2>
+                  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
+                    Generate advertising copy variations and correctly sized image
+                    assets for this campaign's selected Google Ads and Meta Ads
+                    formats.
                   </p>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className={labelClass}>Visual style</label>
-                    <select
-                      value={aiCreativeStyle}
-                      onChange={(e) => setAiCreativeStyle(e.target.value)}
-                      className={inputClass}
-                    >
-                      <option>Premium lifestyle</option>
-                      <option>Minimal product focus</option>
-                      <option>Bold promotional</option>
-                      <option>Editorial / magazine</option>
-                      <option>Playful and energetic</option>
-                    </select>
+                {creativeBriefFromTemplate && (
+                  <div className="w-full rounded-xl border border-violet-200 bg-violet-50 p-4 text-sm leading-6 text-violet-950">
+                    <p className="font-bold">
+                      “{campaignTemplateName}” creative direction loaded
+                    </p>
+                    <p className="mt-1 text-xs text-violet-800">
+                      The template has prefilled the visual brief, style and image ratio. Generate image variations below, then save and attach the version you want, or choose your own media from Asset Library. The preview in Template Finder is a layout concept—not a ready-to-publish image.
+                    </p>
+                    {templateCampaignHierarchy && (
+                      <div className="mt-3 rounded-xl border border-violet-200 bg-white/80 p-3">
+                        <p className="text-xs font-bold text-violet-900">Template campaign structure received</p>
+                        <p className="mt-1 text-xs text-violet-800">
+                          {templateCampaignHierarchy.campaign.name} · {templateCampaignHierarchy.campaign.objective.replace(/_/g, " ")}
+                        </p>
+                        {templateCampaignHierarchy.campaign.googleAds && (
+                          <div className="mt-3">
+                            <p className="text-xs font-semibold text-slate-800">
+                              Google Ads · {templateCampaignHierarchy.campaign.googleAds.campaignType.replace(/_/g, " ")}
+                            </p>
+                            <div className="mt-1 space-y-2">
+                              {templateCampaignHierarchy.campaign.googleAds.assetGroups?.map((assetGroup) => (
+                                <div key={assetGroup.id} className="rounded-lg bg-slate-50 p-2">
+                                  <p className="text-xs font-semibold text-slate-800">{assetGroup.name} · Asset Group</p>
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {assetGroup.headlines.length} headlines
+                                    </span>
+                                    <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {assetGroup.longHeadlines.length} long headlines
+                                    </span>
+                                    <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {assetGroup.descriptions.length} descriptions
+                                    </span>
+                                    <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                      {assetGroup.mediaRequirements.length} media requirements
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                              {templateCampaignHierarchy.campaign.googleAds.adGroups.map((group) => (
+                                <div key={group.id} className="rounded-lg bg-slate-50 p-2">
+                                  <p className="text-xs font-semibold text-slate-800">{group.name}</p>
+                                  <p className="text-[11px] text-slate-600">{group.description}</p>
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {group.ads.map((ad) => (
+                                      <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                        {ad.name} · {ad.format.replace(/_/g, " ")}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {templateCampaignHierarchy.campaign.metaAds && (
+                          <div className="mt-3">
+                            <p className="text-xs font-semibold text-slate-800">
+                              Meta Ads · {templateCampaignHierarchy.campaign.metaAds.optimizationGoal.replace(/_/g, " ")}
+                            </p>
+                            <div className="mt-1 space-y-2">
+                              {templateCampaignHierarchy.campaign.metaAds.adSets.map((adSet) => (
+                                <div key={adSet.id} className="rounded-lg bg-slate-50 p-2">
+                                  <p className="text-xs font-semibold text-slate-800">{adSet.name}</p>
+                                  <p className="text-[11px] text-slate-600">{adSet.description}</p>
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {adSet.ads.map((ad) => (
+                                      <span key={ad.id} className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] text-slate-700">
+                                        {ad.name} · {ad.format.replace(/_/g, " ")}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        <p className="mt-2 text-[11px] text-slate-500">
+                          This is the complete template blueprint. Budgets, selected accounts, targeting, schedules and live media remain editable campaign-builder inputs.
+                        </p>
+                      </div>
+                    )}
+                    {templateCreativeFormats.length > 0 && (
+                      <div className="mt-3 border-t border-violet-200 pt-3">
+                        <p className="text-xs font-bold text-violet-900">Available template creative formats</p>
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {templateCreativeFormats.map((format, index) => (
+                            <span key={`${format.provider}-${format.format}-${index}`} className="rounded-md border border-violet-200 bg-white px-2 py-1 text-[11px] font-semibold text-violet-800">
+                              {format.provider === "googleAds" ? "Google" : "Meta"} · {format.format.replace(/_/g, " ")}
+                            </span>
+                          ))}
+                        </div>
+                        {templateCreativeFormats.map((format, index) => (
+                          <div key={`${format.provider}-${format.format}-details-${index}`} className="mt-2 rounded-lg bg-white/80 p-2">
+                            <p className="text-xs font-semibold text-violet-900">
+                              {format.provider === "googleAds" ? "Google" : "Meta"} {format.format.replace(/_/g, " ")}
+                              {format.deliveryModel === "ASSET_INPUT" ? " · asset input" : ""}
+                              {format.recommendedDurationSeconds ? ` · recommended ${format.recommendedDurationSeconds.min}–${format.recommendedDurationSeconds.max}s` : ""}
+                              {format.carouselCards ? ` · ${format.carouselCards.min}–${format.carouselCards.max} cards` : ""}
+                              {format.carouselCards?.maxWithMultiShareOptimization ? ` · up to ${format.carouselCards.maxWithMultiShareOptimization} with optimization` : ""}
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {format.placementRequirements.map((requirement) => (
+                                <span key={requirement.placement} className="rounded-md border border-violet-100 bg-white px-2 py-1 text-[10px] text-violet-800">
+                                  {requirement.placement.replace(/_/g, " ")}: {requirement.aspectRatios.join(", ")}
+                                  {requirement.minAssets !== undefined ? ` · min ${requirement.minAssets} assets` : ""}
+                                </span>
+                              ))}
+                            </div>
+                            <p className="mt-2 text-[10px] leading-5 text-slate-600">
+                              Copy fields: {[
+                                `Primary text ${format.copyRequirements.primaryTextRequired ? "required" : "optional"}`,
+                                `Headline ${format.copyRequirements.headlineRequired ? "required" : "optional"}`,
+                                `Description ${format.copyRequirements.descriptionRequired ? "required" : "optional"}`,
+                                `Call to action ${format.copyRequirements.callToActionRequired ? "required" : "optional"}`,
+                                `Destination URL ${format.copyRequirements.destinationUrlRequired ? "required" : "optional"}`,
+                              ].join(" · ")}
+                            </p>
+                          </div>
+                        ))}
+                        <p className="mt-2 text-[11px] text-violet-700">These are template recommendations. They do not attach media or bypass provider and account capability checks.</p>
+                      </div>
+                    )}
                   </div>
+                )}
+                <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
+                  {selectedPlatforms
+                    .map((p) => (p === "googleAds" ? "Google Ads" : "Meta Ads"))
+                    .join(" + ") || "No platform selected"}
+                </span>
+              </div>
+
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div className="space-y-4">
                   <div>
-                    <label className={labelClass}>Number of variations</label>
-                    <select
-                      value={aiCreativeVariationCount}
-                      onChange={(e) =>
-                        setAiCreativeVariationCount(
-                          Number(e.target.value) as 1 | 2 | 3,
-                        )
-                      }
+                    <label className={labelClass}>Creative brief *</label>
+                    <textarea
+                      rows={5}
+                      maxLength={2000}
+                      value={aiCreativePrompt}
+                      onChange={(e) => setAiCreativePrompt(e.target.value)}
+                      placeholder="Describe exactly what the business sells or offers, the audience, key benefit, message, mood and visual direction. Avoid broad instructions such as 'advertise my website'."
                       className={inputClass}
-                    >
-                      <option value={1}>1 variation</option>
-                      <option value={2}>2 variations</option>
-                      <option value={3}>3 variations</option>
-                    </select>
+                    />
+                    <p className="mt-1 text-xs text-slate-500">
+                      {aiCreativePrompt.length}/2000 characters. The campaign
+                      description is also included as product/service context.
+                    </p>
                   </div>
-                  <div>
-                    <label className={labelClass}>Image aspect ratio</label>
-                    <select
-                      value={aiCreativeAspectRatio}
-                      onChange={(e) =>
-                        setAiCreativeAspectRatio(
-                          e.target.value as CreativeAspectRatio,
-                        )
-                      }
-                      disabled={aiCreativeTextOnly}
-                      className={inputClass}
-                    >
-                      <option value="1:1">Square · 1:1</option>
-                      <option value="4:5">Portrait feed · 4:5</option>
-                      <option value="9:16">Stories / Reels · 9:16</option>
-                      <option value="16:9">Landscape · 16:9</option>
-                      <option value="1.91:1">Landscape · 1.91:1</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClass}>Generation mode</label>
-                    <select
-                      value={aiCreativeTextOnly ? "TEXT" : "IMAGE"}
-                      onChange={(e) =>
-                        setAiCreativeTextOnly(e.target.value === "TEXT")
-                      }
-                      className={inputClass}
-                    >
-                      <option value="IMAGE">Copy + image</option>
-                      <option value="TEXT">Copy only</option>
-                    </select>
-                  </div>
-                </div>
-                {selectedPlatforms.includes("googleAds") &&
-                  !aiCreativeTextOnly &&
-                  !["SEARCH", "SHOPPING", "HOTEL"].includes(
-                    googleCampaignType,
-                  ) &&
-                  !(
-                    googleCampaignType === "DEMAND_GEN" &&
-                    ["VIDEO_RESPONSIVE", "PRODUCT_FEED"].includes(
-                      googleDemandGenFormat,
-                    )
-                  ) && (
+                  <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className={labelClass}>
-                        Google image aspect ratio
-                      </label>
+                      <label className={labelClass}>Visual style</label>
                       <select
-                        value={googleCreativeAspectRatio}
+                        value={aiCreativeStyle}
+                        onChange={(e) => setAiCreativeStyle(e.target.value)}
+                        className={inputClass}
+                      >
+                        <option>Premium lifestyle</option>
+                        <option>Minimal product focus</option>
+                        <option>Bold promotional</option>
+                        <option>Editorial / magazine</option>
+                        <option>Playful and energetic</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Number of variations</label>
+                      <select
+                        value={aiCreativeVariationCount}
                         onChange={(e) =>
-                          setGoogleCreativeAspectRatio(
-                            e.target.value as CreativeAspectRatio,
+                          setAiCreativeVariationCount(
+                            Number(e.target.value) as 1 | 2 | 3,
                           )
                         }
                         className={inputClass}
                       >
-                        <option value="1.91:1">Landscape · 1.91:1</option>
-                        <option value="1:1">Square · 1:1</option>
-                        <option value="4:5">Portrait · 4:5</option>
-                        <option value="16:9">Landscape · 16:9</option>
+                        <option value={1}>1 variation</option>
+                        <option value={2}>2 variations</option>
+                        <option value={3}>3 variations</option>
                       </select>
                     </div>
-                  )}
-                {selectedPlatforms.includes("googleAds") &&
-                  googleCampaignType === "PERFORMANCE_MAX" &&
-                  Boolean(businessName.trim()) &&
-                  !aiCreativeTextOnly && (
-                    <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-                      <input
-                        type="checkbox"
-                        checked={aiCreativeGeneratePmaxLogoConcepts}
-                        onChange={(event) =>
-                          setAiCreativeGeneratePmaxLogoConcepts(event.target.checked)
+                    <div>
+                      <label className={labelClass}>Image aspect ratio</label>
+                      <select
+                        value={aiCreativeAspectRatio}
+                        onChange={(e) =>
+                          setAiCreativeAspectRatio(
+                            e.target.value as CreativeAspectRatio,
+                          )
                         }
-                        className="mt-0.5 h-4 w-4 accent-violet-700"
-                      />
-                      <span>
-                        <span className="block text-xs font-semibold text-amber-900">
-                          Generate optional PMax logo concepts
-                        </span>
-                        <span className="mt-1 block text-[10px] leading-4 text-amber-800">
-                          Generates square and landscape draft concepts. Save them to the Asset Library for review; they remain ineligible for official campaign logo slots until approved.
-
-                        </span>
-                      </span>
-                    </label>
-                  )}
-                <div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-                  <strong>Campaign context:</strong>{" "}
-                  {businessName || "Business not set"} ·{" "}
-                  {description || "Product/service not set"} · {campaignName}
-                  <p className="mt-1">
-                    Website: {websiteUrl || "Not provided"}
-                  </p>
-                  <p className="mt-1">
-                    Google format: {googleCampaignType}
-                    {googleCampaignType === "DEMAND_GEN"
-                      ? ` / ${googleDemandGenFormat}`
-                      : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void generateCampaignCreatives()}
-                  disabled={
-                    aiCreativeGenerating ||
-                    loadingConnections ||
-                    selectedPlatforms.length === 0
-                  }
-                  className="rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {aiCreativeGenerating
-                    ? "Generating campaign creatives…"
-                    : "Generate campaign creatives"}
-                </button>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-bold text-slate-900">
-                      Generated concepts
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Select a variation to review its image and provider copy.
-                    </p>
+                        disabled={aiCreativeTextOnly}
+                        className={inputClass}
+                      >
+                        <option value="1:1">Square · 1:1</option>
+                        <option value="4:5">Portrait feed · 4:5</option>
+                        <option value="9:16">Stories / Reels · 9:16</option>
+                        <option value="16:9">Landscape · 16:9</option>
+                        <option value="1.91:1">Landscape · 1.91:1</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Generation mode</label>
+                      <select
+                        value={aiCreativeTextOnly ? "TEXT" : "IMAGE"}
+                        onChange={(e) =>
+                          setAiCreativeTextOnly(e.target.value === "TEXT")
+                        }
+                        className={inputClass}
+                      >
+                        <option value="IMAGE">Copy + image</option>
+                        <option value="TEXT">Copy only</option>
+                      </select>
+                    </div>
                   </div>
-                  {creativeVariations.length > 0 && (
-                    <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-600">
-                      {creativeVariations.length} generated
-                    </span>
-                  )}
-                </div>
-                {creativeVariations.length === 0 ? (
-                  <div className="mt-4 flex min-h-48 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
-                    Your generated concepts will appear here.
-                  </div>
-                ) : (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    {creativeVariations.map((variation) => {
-                      const active = selectedCreativeId === variation.id;
-                      return (
-                        <button
-                          key={variation.id}
-                          type="button"
-                          onClick={() => setSelectedCreativeId(variation.id)}
-                          className={`overflow-hidden rounded-xl border bg-white text-left transition ${active ? "border-violet-600 ring-2 ring-violet-200" : "border-slate-200 hover:border-violet-300"}`}
+                  {selectedPlatforms.includes("googleAds") &&
+                    !aiCreativeTextOnly &&
+                    !["SEARCH", "SHOPPING", "HOTEL"].includes(
+                      googleCampaignType,
+                    ) &&
+                    !(
+                      googleCampaignType === "DEMAND_GEN" &&
+                      ["VIDEO_RESPONSIVE", "PRODUCT_FEED"].includes(
+                        googleDemandGenFormat,
+                      )
+                    ) && (
+                      <div>
+                        <label className={labelClass}>
+                          Google image aspect ratio
+                        </label>
+                        <select
+                          value={googleCreativeAspectRatio}
+                          onChange={(e) =>
+                            setGoogleCreativeAspectRatio(
+                              e.target.value as CreativeAspectRatio,
+                            )
+                          }
+                          className={inputClass}
                         >
-                          <div className="flex aspect-square items-center justify-center overflow-hidden bg-slate-100">
-                            {variation.url ? (
-                              <img
-                                src={variation.url}
-                                alt={variation.name}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              <span className="p-4 text-center text-xs text-slate-500">
-                                Copy-only concept
-                              </span>
-                            )}
-                          </div>
-                          <div className="p-3">
-                            <p className="text-xs font-bold text-slate-900">
-                              {variation.name}
-                            </p>
-                            <p className="mt-1 line-clamp-2 text-xs text-slate-600">
-                              {variation.headline}
-                            </p>
-                            <p
-                              className={`mt-2 text-[10px] font-bold ${active ? "text-violet-700" : "text-slate-400"}`}
-                            >
-                              {variation.status ||
-                                (active
-                                  ? "Selected for review"
-                                  : "Select concept")}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
+                          <option value="1.91:1">Landscape · 1.91:1</option>
+                          <option value="1:1">Square · 1:1</option>
+                          <option value="4:5">Portrait · 4:5</option>
+                          <option value="16:9">Landscape · 16:9</option>
+                        </select>
+                      </div>
+                    )}
+                  {selectedPlatforms.includes("googleAds") &&
+                    googleCampaignType === "PERFORMANCE_MAX" &&
+                    Boolean(businessName.trim()) &&
+                    !aiCreativeTextOnly && (
+                      <label className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                        <input
+                          type="checkbox"
+                          checked={aiCreativeGeneratePmaxLogoConcepts}
+                          onChange={(event) =>
+                            setAiCreativeGeneratePmaxLogoConcepts(event.target.checked)
+                          }
+                          className="mt-0.5 h-4 w-4 accent-violet-700"
+                        />
+                        <span>
+                          <span className="block text-xs font-semibold text-amber-900">
+                            Generate optional PMax logo concepts
+                          </span>
+                          <span className="mt-1 block text-[10px] leading-4 text-amber-800">
+                            Generates square and landscape draft concepts. Save them to the Asset Library for review; they remain ineligible for official campaign logo slots until approved.
+
+                          </span>
+                        </span>
+                      </label>
+                    )}
+                  <div className="rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
+                    <strong>Campaign context:</strong>{" "}
+                    {businessName || "Business not set"} ·{" "}
+                    {description || "Product/service not set"} · {campaignName}
+                    <p className="mt-1">
+                      Website: {websiteUrl || "Not provided"}
+                    </p>
+                    <p className="mt-1">
+                      Google format: {googleCampaignType}
+                      {googleCampaignType === "DEMAND_GEN"
+                        ? ` / ${googleDemandGenFormat}`
+                        : ""}
+                    </p>
                   </div>
-                )}
-                {aiCreativeMeta && (
-                  <div className="mt-4 grid gap-2 rounded-lg bg-white p-3 text-[11px] text-slate-600 sm:grid-cols-2">
-                    <p>
-                      <strong>Text model:</strong>{" "}
-                      {aiCreativeMeta.model || "Not reported"}
-                    </p>
-                    <p>
-                      <strong>Image provider:</strong>{" "}
-                      {aiCreativeMeta.imageProvider || "Not reported"}
-                    </p>
-                    <p>
-                      <strong>Copy variations generated:</strong>{" "}
-                      {aiCreativeMeta.generatedCount ??
-                        creativeVariations.length}
-                    </p>
-                    <p>
-                      <strong>Failed copy attempts:</strong>{" "}
-                      {aiCreativeMeta.failedCount ?? 0}
-                    </p>
-                    <p>
-                      <strong>Campaign assets:</strong>{" "}
-                      {aiCreativeMeta.generatedAssetCount ?? 0} /{" "}
-                      {aiCreativeMeta.requestedAssetCount ?? 0}
-                    </p>
-                    <p>
-                      <strong>Failed assets:</strong>{" "}
-                      {aiCreativeMeta.failedAssetCount ?? 0}
-                    </p>
-                    {aiCreativeMeta.generationId && (
-                      <p className="break-all sm:col-span-2">
-                        <strong>Generation ID:</strong>{" "}
-                        {aiCreativeMeta.generationId}
+                  <button
+                    type="button"
+                    onClick={() => void generateCampaignCreatives()}
+                    disabled={
+                      aiCreativeGenerating ||
+                      loadingConnections ||
+                      selectedPlatforms.length === 0
+                    }
+                    className="rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {aiCreativeGenerating
+                      ? "Generating campaign creatives…"
+                      : "Generate campaign creatives"}
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-slate-900">
+                        Generated concepts
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Select a variation to review its image and provider copy.
                       </p>
+                    </div>
+                    {creativeVariations.length > 0 && (
+                      <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-600">
+                        {creativeVariations.length} generated
+                      </span>
                     )}
                   </div>
-                )}
-              </div>
-            </div>
-
-            {campaignGeneratedAssets.length > 0 && (
-              <div className="rounded-xl border border-violet-200 bg-white p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-bold text-slate-900">
-                      Campaign-ready generated assets
-                    </h3>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Images are grouped by the selected provider campaign
-                      format and asset requirement.
-                    </p>
-                  </div>
-                  <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
-                    {campaignGeneratedAssets.length} image(s)
-                  </span>
-                </div>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {campaignGeneratedAssets.map((asset) => (
-                    <div
-                      key={asset.id}
-                      className="overflow-hidden rounded-xl border border-slate-200 bg-white"
-                    >
-                      <div className="flex aspect-[4/3] items-center justify-center bg-slate-100">
-                        {asset.media.url ? (
-                          <img
-                            src={asset.media.url}
-                            alt={asset.name}
-                            className="h-full w-full object-contain"
-                          />
-                        ) : (
-                          <span className="text-xs text-slate-500">
-                            Preview unavailable
-                          </span>
-                        )}
-                      </div>
-                      <div className="space-y-1 p-3">
-                        <p className="text-sm font-semibold text-slate-900">
-                          {asset.name}
-                        </p>
-                        {asset.templateAd && (
-                          <p className="text-[11px] font-medium text-blue-800">
-                            {asset.templateAd.groupName} → {asset.templateAd.adName}
-                          </p>
-                        )}
-                        <p className="text-xs text-slate-600">
-                          {asset.role.replaceAll("_", " ")} ·{" "}
-                          {asset.media.aspectRatio}
-                        </p>
-                        {(asset.role === "SQUARE_LOGO" || asset.role === "LANDSCAPE_LOGO") && (
-                          <p className="rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">
-                            AI logo concept — draft only. Save it to the Asset Library for review; do not assign it as an official campaign logo until approved.
-
-                          </p>
-                        )}
-                        <p className="break-all text-[10px] text-slate-400">
-                          {asset.capabilityId} / {asset.requirementId}
-                        </p>
-                        {asset.media.isPlaceholder && (
-                          <p className="text-[10px] font-semibold text-amber-700">
-                            Development placeholder — not for publishing
-                          </p>
-                        )}
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          {(() => {
-                            const isLogoDraft =
-                              asset.role === "SQUARE_LOGO" ||
-                              asset.role === "LANDSCAPE_LOGO";
-                            const isSaving = savingCampaignAssetIds.includes(asset.id);
-                            const isSaved = Boolean(savedCampaignAssetIds[asset.id]);
-
-                            return (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void (isLogoDraft
-                                    ? saveCampaignGeneratedLogoDraft(asset)
-                                    : saveAndAttachCampaignGeneratedAsset(asset))
-                                }
-                                disabled={
-                                  asset.media.isPlaceholder ||
-                                  isSaving ||
-                                  isSaved
-                                }
-                                className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  {creativeVariations.length === 0 ? (
+                    <div className="mt-4 flex min-h-48 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+                      Your generated concepts will appear here.
+                    </div>
+                  ) : (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {creativeVariations.map((variation) => {
+                        const active = selectedCreativeId === variation.id;
+                        return (
+                          <button
+                            key={variation.id}
+                            type="button"
+                            onClick={() => setSelectedCreativeId(variation.id)}
+                            className={`overflow-hidden rounded-xl border bg-white text-left transition ${active ? "border-violet-600 ring-2 ring-violet-200" : "border-slate-200 hover:border-violet-300"}`}
+                          >
+                            <div className="flex aspect-square items-center justify-center overflow-hidden bg-slate-100">
+                              {variation.url ? (
+                                <img
+                                  src={variation.url}
+                                  alt={variation.name}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span className="p-4 text-center text-xs text-slate-500">
+                                  Copy-only concept
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-3">
+                              <p className="text-xs font-bold text-slate-900">
+                                {variation.name}
+                              </p>
+                              <p className="mt-1 line-clamp-2 text-xs text-slate-600">
+                                {variation.headline}
+                              </p>
+                              <p
+                                className={`mt-2 text-[10px] font-bold ${active ? "text-violet-700" : "text-slate-400"}`}
                               >
-                                {isSaving
-                                  ? "Saving…"
-                                  : isSaved
-                                    ? isLogoDraft
-                                      ? "Saved as draft"
-                                      : "Saved & attached"
-                                    : isLogoDraft
-                                      ? "Save logo draft to Asset Library"
-                                      : "Save to Library & attach"}
-                              </button>
-                            );
-                          })()}
-                          {asset.role === "SQUARE_LOGO" ||
-                            asset.role === "LANDSCAPE_LOGO" ? (
-                            <span className="text-[10px] text-amber-700">
-                              Saving creates a draft; approve it in the Asset Library before campaign use.
-                            </span>
-                          ) : null}
-                          {savedCampaignAssetIds[asset.id] && (
-                            <span className="text-[10px] font-semibold text-emerald-700">
-                              Asset Library ID:{" "}
-                              {savedCampaignAssetIds[asset.id]}
+                                {variation.status ||
+                                  (active
+                                    ? "Selected for review"
+                                    : "Select concept")}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {aiCreativeMeta && (
+                    <div className="mt-4 grid gap-2 rounded-lg bg-white p-3 text-[11px] text-slate-600 sm:grid-cols-2">
+                      <p>
+                        <strong>Text model:</strong>{" "}
+                        {aiCreativeMeta.model || "Not reported"}
+                      </p>
+                      <p>
+                        <strong>Image provider:</strong>{" "}
+                        {aiCreativeMeta.imageProvider || "Not reported"}
+                      </p>
+                      <p>
+                        <strong>Copy variations generated:</strong>{" "}
+                        {aiCreativeMeta.generatedCount ??
+                          creativeVariations.length}
+                      </p>
+                      <p>
+                        <strong>Failed copy attempts:</strong>{" "}
+                        {aiCreativeMeta.failedCount ?? 0}
+                      </p>
+                      <p>
+                        <strong>Campaign assets:</strong>{" "}
+                        {aiCreativeMeta.generatedAssetCount ?? 0} /{" "}
+                        {aiCreativeMeta.requestedAssetCount ?? 0}
+                      </p>
+                      <p>
+                        <strong>Failed assets:</strong>{" "}
+                        {aiCreativeMeta.failedAssetCount ?? 0}
+                      </p>
+                      {aiCreativeMeta.generationId && (
+                        <p className="break-all sm:col-span-2">
+                          <strong>Generation ID:</strong>{" "}
+                          {aiCreativeMeta.generationId}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {campaignGeneratedAssets.length > 0 && (
+                <div className="rounded-xl border border-violet-200 bg-white p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold text-slate-900">
+                        Campaign-ready generated assets
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Images are grouped by the selected provider campaign
+                        format and asset requirement.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
+                      {campaignGeneratedAssets.length} image(s)
+                    </span>
+                  </div>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {campaignGeneratedAssets.map((asset) => (
+                      <div
+                        key={asset.id}
+                        className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                      >
+                        <div className="flex aspect-[4/3] items-center justify-center bg-slate-100">
+                          {asset.media.url ? (
+                            <img
+                              src={asset.media.url}
+                              alt={asset.name}
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <span className="text-xs text-slate-500">
+                              Preview unavailable
                             </span>
                           )}
                         </div>
+                        <div className="space-y-1 p-3">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {asset.name}
+                          </p>
+                          {asset.templateAd && (
+                            <p className="text-[11px] font-medium text-blue-800">
+                              {asset.templateAd.groupName} → {asset.templateAd.adName}
+                            </p>
+                          )}
+                          <p className="text-xs text-slate-600">
+                            {asset.role.replaceAll("_", " ")} ·{" "}
+                            {asset.media.aspectRatio}
+                          </p>
+                          {(asset.role === "SQUARE_LOGO" || asset.role === "LANDSCAPE_LOGO") && (
+                            <p className="rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">
+                              AI logo concept — draft only. Save it to the Asset Library for review; do not assign it as an official campaign logo until approved.
+
+                            </p>
+                          )}
+                          <p className="break-all text-[10px] text-slate-400">
+                            {asset.capabilityId} / {asset.requirementId}
+                          </p>
+                          {asset.media.isPlaceholder && (
+                            <p className="text-[10px] font-semibold text-amber-700">
+                              Development placeholder — not for publishing
+                            </p>
+                          )}
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            {(() => {
+                              const isLogoDraft =
+                                asset.role === "SQUARE_LOGO" ||
+                                asset.role === "LANDSCAPE_LOGO";
+                              const isSaving = savingCampaignAssetIds.includes(asset.id);
+                              const isSaved = Boolean(savedCampaignAssetIds[asset.id]);
+
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void (isLogoDraft
+                                      ? saveCampaignGeneratedLogoDraft(asset)
+                                      : saveAndAttachCampaignGeneratedAsset(asset))
+                                  }
+                                  disabled={
+                                    asset.media.isPlaceholder ||
+                                    isSaving ||
+                                    isSaved
+                                  }
+                                  className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {isSaving
+                                    ? "Saving…"
+                                    : isSaved
+                                      ? isLogoDraft
+                                        ? "Saved as draft"
+                                        : "Saved & attached"
+                                      : isLogoDraft
+                                        ? "Save logo draft to Asset Library"
+                                        : "Save to Library & attach"}
+                                </button>
+                              );
+                            })()}
+                            {asset.role === "SQUARE_LOGO" ||
+                              asset.role === "LANDSCAPE_LOGO" ? (
+                              <span className="text-[10px] text-amber-700">
+                                Saving creates a draft; approve it in the Asset Library before campaign use.
+                              </span>
+                            ) : null}
+                            {savedCampaignAssetIds[asset.id] && (
+                              <span className="text-[10px] font-semibold text-emerald-700">
+                                Asset Library ID:{" "}
+                                {savedCampaignAssetIds[asset.id]}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {campaignAssetErrors.length > 0 && (
+                <Alert
+                  severity="warning"
+                  sx={{ borderRadius: 2, whiteSpace: "pre-line" }}
+                >
+                  {campaignAssetErrors
+                    .map(
+                      (item) =>
+                        `${item.requirementId} · asset ${item.assetIndex}: ${item.message}`,
+                    )
+                    .join("\n")}
+                </Alert>
+              )}
+
+              {aiCreativeError && (
+                <Alert
+                  severity="error"
+                  sx={{ borderRadius: 2, whiteSpace: "pre-line" }}
+                >
+                  {aiCreativeError}
+                </Alert>
+              )}
+              {aiCreativeNotice && (
+                <Alert
+                  severity="success"
+                  sx={{ borderRadius: 2, whiteSpace: "pre-line" }}
+                >
+                  {aiCreativeNotice}
+                </Alert>
+              )}
+
+              {(generatedCapabilityCopies.length > 0 || creativeBrandIdentity) && (
+                <div className="space-y-4 rounded-xl border border-blue-200 bg-white p-4">
+                  <div>
+                    <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Use a supported copy item to add it directly to the editable campaign field; unsupported fields remain available as template-ad copy only. Nothing is submitted or published automatically.
+                    </p>
+                  </div>
+                  {creativeBrandIdentity && (
+                    <div className="rounded-lg bg-slate-50 p-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Brand identity supplied to AI</p>
+                      <p className="mt-1 text-sm font-semibold text-slate-900">{creativeBrandIdentity.businessName}</p>
+                      {creativeBrandIdentity.websiteUrl && (
+                        <p className="mt-1 break-all text-xs text-slate-500">{creativeBrandIdentity.websiteUrl}</p>
+                      )}
+                      <p className="mt-1 text-[10px] text-slate-400">User-provided context; not independently verified.</p>
+                    </div>
+                  )}
+                  {generatedCapabilityCopies.map((copy) => (
+                    <div key={copy.targetId ?? copy.capabilityId} className="rounded-lg border border-slate-200 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-900">
+                          {copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}
+                        </p>
+                        <span className="text-[10px] text-slate-400">{copy.capabilityId}</span>
+                      </div>
+                      {copy.templateAd && (
+                        <div className="mt-2 rounded-md bg-blue-50 px-3 py-2">
+                          <p className="text-xs font-semibold text-blue-900">
+                            {copy.templateAd.groupName} → {copy.templateAd.adName}
+                          </p>
+                          {copy.templateAd.adDescription && (
+                            <p className="mt-1 text-[11px] text-blue-800">{copy.templateAd.adDescription}</p>
+                          )}
+                        </div>
+                      )}
+                      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                        {copy.texts.map((item) => {
+                          const copyKey = getCapabilityCopyKey(copy, item);
+                          const actionLabel = getCapabilityCopyActionLabel(copy, item);
+                          const isApplied = Boolean(appliedCapabilityCopyKeys[copyKey]);
+                          return (
+                            <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
+                              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
+                              <textarea rows={2} value={item.text} onChange={(event) => { manuallyEditedCapabilityCopyKeysRef.current.add(copyKey); setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} onBlur={() => { if (manuallyEditedCapabilityCopyKeysRef.current.delete(copyKey)) { void recordBuilderEvent({ eventType: "SUGGESTION_EDITED", source: "AI", taskId: "ai-creative.copy", suggestionId: copyKey, decision: "EDITED" }); } }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
+                                {actionLabel && (
+                                  <Button
+                                    size="small"
+                                    variant={isApplied ? "contained" : "outlined"}
+                                    color={isApplied ? "success" : "primary"}
+                                    onClick={() => applyCapabilitySpecificCopy(copy, item)}
+                                    disabled={isApplied}
+                                  >
+                                    {isApplied ? "Applied to ad" : actionLabel}
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
 
-            {campaignAssetErrors.length > 0 && (
-              <Alert
-                severity="warning"
-                sx={{ borderRadius: 2, whiteSpace: "pre-line" }}
-              >
-                {campaignAssetErrors
-                  .map(
-                    (item) =>
-                      `${item.requirementId} · asset ${item.assetIndex}: ${item.message}`,
-                  )
-                  .join("\n")}
-              </Alert>
-            )}
-
-            {aiCreativeError && (
-              <Alert
-                severity="error"
-                sx={{ borderRadius: 2, whiteSpace: "pre-line" }}
-              >
-                {aiCreativeError}
-              </Alert>
-            )}
-            {aiCreativeNotice && (
-              <Alert
-                severity="success"
-                sx={{ borderRadius: 2, whiteSpace: "pre-line" }}
-              >
-                {aiCreativeNotice}
-              </Alert>
-            )}
-
-            {(generatedCapabilityCopies.length > 0 || creativeBrandIdentity) && (
-              <div className="space-y-4 rounded-xl border border-blue-200 bg-white p-4">
-                <div>
-                  <h3 className="font-bold text-slate-900">Capability-specific ad copy</h3>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Each result belongs to its matching template ad. Edit the text here to keep it specific to that ad. Use a supported copy item to add it directly to the editable campaign field; unsupported fields remain available as template-ad copy only. Nothing is submitted or published automatically.
-                  </p>
-                </div>
-                {creativeBrandIdentity && (
-                  <div className="rounded-lg bg-slate-50 p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Brand identity supplied to AI</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-900">{creativeBrandIdentity.businessName}</p>
-                    {creativeBrandIdentity.websiteUrl && (
-                      <p className="mt-1 break-all text-xs text-slate-500">{creativeBrandIdentity.websiteUrl}</p>
-                    )}
-                    <p className="mt-1 text-[10px] text-slate-400">User-provided context; not independently verified.</p>
-                  </div>
-                )}
-                {generatedCapabilityCopies.map((copy) => (
-                  <div key={copy.targetId ?? copy.capabilityId} className="rounded-lg border border-slate-200 p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-sm font-semibold text-slate-900">
-                        {copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}
-                      </p>
-                      <span className="text-[10px] text-slate-400">{copy.capabilityId}</span>
-                    </div>
-                    {copy.templateAd && (
-                      <div className="mt-2 rounded-md bg-blue-50 px-3 py-2">
-                        <p className="text-xs font-semibold text-blue-900">
-                          {copy.templateAd.groupName} → {copy.templateAd.adName}
-                        </p>
-                        {copy.templateAd.adDescription && (
-                          <p className="mt-1 text-[11px] text-blue-800">{copy.templateAd.adDescription}</p>
-                        )}
-                      </div>
-                    )}
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {copy.texts.map((item) => {
-                        const copyKey = getCapabilityCopyKey(copy, item);
-                        const actionLabel = getCapabilityCopyActionLabel(copy, item);
-                        const isApplied = Boolean(appliedCapabilityCopyKeys[copyKey]);
-                        return (
-                          <div key={copyKey} className="rounded-lg bg-slate-50 p-3">
-                            <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                            <textarea rows={2} value={item.text} onChange={(event) => { manuallyEditedCapabilityCopyKeysRef.current.add(copyKey); setGeneratedCapabilityCopies((current) => current.map((currentCopy) => (currentCopy.targetId ?? currentCopy.capabilityId) === (copy.targetId ?? copy.capabilityId) ? { ...currentCopy, texts: currentCopy.texts.map((currentItem) => currentItem.requirementId === item.requirementId && currentItem.textIndex === item.textIndex ? { ...currentItem, text: event.target.value } : currentItem) } : currentCopy)); }} onBlur={() => { if (manuallyEditedCapabilityCopyKeysRef.current.delete(copyKey)) { void recordBuilderEvent({ eventType: "SUGGESTION_EDITED", source: "AI", taskId: "ai-creative.copy", suggestionId: copyKey, decision: "EDITED" }); } }} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800" />
-                            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-[10px] text-slate-400">{item.text.length} characters</p>
-                              {actionLabel && (
-                                <Button
-                                  size="small"
-                                  variant={isApplied ? "contained" : "outlined"}
-                                  color={isApplied ? "success" : "primary"}
-                                  onClick={() => applyCapabilitySpecificCopy(copy, item)}
-                                  disabled={isApplied}
-                                >
-                                  {isApplied ? "Applied to ad" : actionLabel}
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {appliedBuilderPatch && (
-              <Alert
-                severity="success"
-                action={(
-                  <Button color="inherit" size="small" onClick={() => void undoCapabilityCopyPatch()}>
-                    Undo latest
+              {appliedBuilderPatch && (
+                <Alert
+                  severity="success"
+                  action={(
+                    <Button color="inherit" size="small" onClick={() => void undoCapabilityCopyPatch()}>
+                      Undo latest
+                    </Button>
+                  )}
+                  sx={{ borderRadius: 2, alignItems: "center" }}
+                >
+                  Latest AI suggestion is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
+                </Alert>
+              )}
+              {builderPatchHistory.some((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")) && (
+                <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3">
+                  <Button
+                    size="small"
+                    onClick={() => setShowBuilderPatchHistory((value) => !value)}
+                    sx={{ textTransform: "none", fontWeight: 700 }}
+                  >
+                    {showBuilderPatchHistory ? "Hide" : "View"} patch history ({builderPatchHistory.filter((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")).length})
                   </Button>
-                )}
-                sx={{ borderRadius: 2, alignItems: "center" }}
-              >
-                Latest AI suggestion is applied to {appliedBuilderPatch.fieldPath.replace("campaign.messaging.", "").replace("campaign.", "").replace(/([A-Z])/g, " $1")}. Undo remains available until this field is edited.
-              </Alert>
-            )}
-            {builderPatchHistory.some((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")) && (
-              <div className="mt-2 rounded-xl border border-slate-200 bg-white p-3">
-                <Button
-                  size="small"
-                  onClick={() => setShowBuilderPatchHistory((value) => !value)}
-                  sx={{ textTransform: "none", fontWeight: 700 }}
-                >
-                  {showBuilderPatchHistory ? "Hide" : "View"} patch history ({builderPatchHistory.filter((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_")).length})
-                </Button>
-                <Collapse in={showBuilderPatchHistory}>
-                  <div className="mt-2 space-y-2">
-                    {builderPatchHistory
-                      .filter((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_"))
-                      .slice(-8)
-                      .reverse()
-                      .map((event, index) => {
-                        const changes = Array.isArray(event.changes) ? event.changes : [];
-                        const at = typeof event.createdAt === "string" ? new Date(event.createdAt).toLocaleString() : "";
-                        const eventLabel = String(event.eventType ?? "PATCH").replace("PATCH_", "").toLowerCase();
-                        return (
-                          <div key={String(event.eventId ?? index)} className="rounded-lg bg-slate-50 px-3 py-2">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-                                {eventLabel} · {String(event.fieldPath ?? "campaign field").replace("campaign.messaging.", "").replace("campaign.", "")}
-                              </span>
-                              {at && <span className="text-[11px] text-slate-500">{at}</span>}
+                  <Collapse in={showBuilderPatchHistory}>
+                    <div className="mt-2 space-y-2">
+                      {builderPatchHistory
+                        .filter((event) => typeof event.eventType === "string" && String(event.eventType).startsWith("PATCH_"))
+                        .slice(-8)
+                        .reverse()
+                        .map((event, index) => {
+                          const changes = Array.isArray(event.changes) ? event.changes : [];
+                          const at = typeof event.createdAt === "string" ? new Date(event.createdAt).toLocaleString() : "";
+                          const eventLabel = String(event.eventType ?? "PATCH").replace("PATCH_", "").toLowerCase();
+                          return (
+                            <div key={String(event.eventId ?? index)} className="rounded-lg bg-slate-50 px-3 py-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                                  {eventLabel} · {String(event.fieldPath ?? "campaign field").replace("campaign.messaging.", "").replace("campaign.", "")}
+                                </span>
+                                {at && <span className="text-[11px] text-slate-500">{at}</span>}
+                              </div>
+                              {changes.slice(0, 3).map((change, changeIndex) => {
+                                const row = change && typeof change === "object" ? change as Record<string, unknown> : {};
+                                const decode = (value: unknown) => {
+                                  if (typeof value !== "string") return "—";
+                                  try {
+                                    const parsed = JSON.parse(value);
+                                    const printable = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
+                                    return String(printable ?? "—").slice(0, 180);
+                                  } catch {
+                                    return value.slice(0, 180);
+                                  }
+                                };
+                                return (
+                                  <p key={changeIndex} className="mt-1 break-words text-xs text-slate-600">
+                                    {String(row.fieldPath ?? event.fieldPath ?? "Field")}: {decode(row.beforeValueJson)} → {decode(row.afterValueJson)}
+                                  </p>
+                                );
+                              })}
                             </div>
-                            {changes.slice(0, 3).map((change, changeIndex) => {
-                              const row = change && typeof change === "object" ? change as Record<string, unknown> : {};
-                              const decode = (value: unknown) => {
-                                if (typeof value !== "string") return "—";
-                                try {
-                                  const parsed = JSON.parse(value);
-                                  const printable = typeof parsed === "string" ? parsed : JSON.stringify(parsed);
-                                  return String(printable ?? "—").slice(0, 180);
-                                } catch {
-                                  return value.slice(0, 180);
-                                }
-                              };
-                              return (
-                                <p key={changeIndex} className="mt-1 break-words text-xs text-slate-600">
-                                  {String(row.fieldPath ?? event.fieldPath ?? "Field")}: {decode(row.beforeValueJson)} → {decode(row.afterValueJson)}
-                                </p>
-                              );
-                            })}
+                          );
+                        })}
+                    </div>
+                  </Collapse>
+                </div>
+              )}
+
+              <Dialog
+                open={Boolean(pendingBuilderPatch)}
+                onClose={dismissPendingCapabilityCopyPatch}
+                fullWidth
+                maxWidth="sm"
+              >
+                <DialogTitle>
+                  {pendingBuilderPatch?.fieldPath === "campaign.objective"
+                    ? "Confirm campaign objective"
+                    : "Review AI campaign change"}
+                </DialogTitle>
+                <DialogContent dividers>
+                  {pendingBuilderPatch && (
+                    <Stack spacing={1.5}>
+                      <Typography variant="body2" color="text.secondary">
+                        {pendingBuilderPatch.proposal.provider === "googleAds" ? "Google Ads" : "Meta Ads"} · {pendingBuilderPatch.proposal.campaignType.replaceAll("_", " ")} · {pendingBuilderPatch.label}
+                      </Typography>
+                      {pendingBuilderPatch.fieldPath === "campaign.objective" && pendingBuilderPatch.objectiveMappings?.length ? (
+                        <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                          <Typography variant="caption" color="text.secondary">Provider-specific mapping from the shared business goal</Typography>
+                          <Stack spacing={1} sx={{ mt: 1 }}>
+                            {pendingBuilderPatch.objectiveMappings.map((mapping) => (
+                              <Box key={mapping.provider}>
+                                <Typography variant="body2" fontWeight={700}>{mapping.label}</Typography>
+                                <Typography variant="body2">{mapping.provider === "googleAds" ? "Google business objective" : "Meta campaign objective"}: {mapping.objective.replaceAll("_", " ")}</Typography>
+                              </Box>
+                            ))}
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary">Meta conversion focus remains a separate provider setting and is validated against the selected Meta objective.</Typography>
+                        </Box>
+                      ) : null}
+                      <Alert severity={pendingBuilderPatch.preview.status === "READY" ? "info" : "warning"}>
+                        {pendingBuilderPatch.preview.status === "READY"
+                          ? "Review the before and after values. Nothing changes until you confirm Apply."
+                          : "This suggestion cannot be applied automatically. Resolve the conflict or capability limitation first."}
+                      </Alert>
+                      {pendingBuilderPatch.preview.changes.map((change) => (
+                        <Box key={change.fieldPath} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
+                          <Typography variant="caption" color="text.secondary">{change.fieldPath}</Typography>
+                          <Typography variant="subtitle2" sx={{ mt: 0.5 }}>Current value</Typography>
+                          <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
+                            {formatBuilderPatchValue(change.currentValue)}
+                          </Box>
+                          <Typography variant="subtitle2" sx={{ mt: 1 }}>Proposed value</Typography>
+                          <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
+                            {formatBuilderPatchValue(change.proposedValue)}
+                          </Box>
+                          {change.reason && <Typography variant="caption" color="warning.main">{change.reason}</Typography>}
+                        </Box>
+                      ))}
+                      {pendingBuilderPatch.preview.blockers.length > 0 && (
+                        <Alert severity="error">
+                          {pendingBuilderPatch.preview.blockers.join(" ")}
+                        </Alert>
+                      )}
+                      {pendingBuilderPatch.preview.conflicts.length > 0 && (
+                        <Alert severity="warning">
+                          {pendingBuilderPatch.preview.conflicts.join(" ")}
+                        </Alert>
+                      )}
+                      {pendingBuilderPatch.preview.warnings.length > 0 && (
+                        <Alert severity="info">
+                          {pendingBuilderPatch.preview.warnings.join(" ")}
+                        </Alert>
+                      )}
+                    </Stack>
+                  )}
+                </DialogContent>
+                <DialogActions>
+                  <Button onClick={rejectPendingCapabilityCopyPatch}>
+                    {pendingBuilderPatch?.fieldPath === "campaign.objective" ? "Choose another objective" : "Reject suggestion"}
+                  </Button>
+                  <Button
+                    variant="contained"
+                    onClick={() => void commitCapabilityCopyPatch()}
+                    disabled={pendingBuilderPatch?.preview.status !== "READY"}
+                  >
+                    {pendingBuilderPatch?.fieldPath === "campaign.objective" ? "Confirm and use objective" : "Apply reviewed change"}
+                  </Button>
+                </DialogActions>
+              </Dialog>
+
+              {templateCampaignHierarchy && (
+                <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">
+                  <div>
+                    <h3 className="font-bold text-slate-900">Template ad copy drafts</h3>
+                    <p className="mt-1 text-xs text-slate-500">Every template ad has its own editable draft. Generated copy fills the matching ad when available; otherwise the template seed copy remains editable. These drafts are included in the prepared provider request, but live provider ad creation still needs its own execution support.</p>
+                  </div>
+                  {templateCampaignHierarchy.campaign.googleAds?.assetGroups?.map((assetGroup) => {
+                    const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
+                    const fallback: TemplateAdCopyDraft = {
+                      primaryTexts: [],
+                      headlines: assetGroup.headlines,
+                      longHeadlines: assetGroup.longHeadlines,
+                      descriptions: assetGroup.descriptions,
+                      callToAction: "",
+                    };
+                    const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                    return (
+                      <div key={assetGroup.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                        <p className="text-sm font-semibold text-slate-900">Google Performance Max · {assetGroup.name}</p>
+                        {templateTargetingDrafts["GOOGLE_ASSET_GROUP:" + assetGroup.id] && (
+                          <TemplateTargetingSuggestionsEditor title={assetGroup.name}
+                            draft={templateTargetingDrafts["GOOGLE_ASSET_GROUP:" + assetGroup.id]}
+                            onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["GOOGLE_ASSET_GROUP:" + assetGroup.id]: next }))} />
+                        )}
+                        <label className="block text-xs font-medium text-slate-600">Headlines
+                          <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                        </label>
+                        <label className="block text-xs font-medium text-slate-600">Long headlines
+                          <textarea rows={2} value={draft.longHeadlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, longHeadlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                        </label>
+                        <label className="block text-xs font-medium text-slate-600">Descriptions
+                          <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                        </label>
+                      </div>
+                    );
+                  })}
+                  {templateCampaignHierarchy.campaign.googleAds?.adGroups.map((group) => (
+                    <div key={group.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                      <p className="text-sm font-semibold text-slate-900">Google Ads · {group.name}</p>
+                      {templateTargetingDrafts["GOOGLE_AD_GROUP:" + group.id] && (
+                        <TemplateTargetingSuggestionsEditor title={group.name}
+                          draft={templateTargetingDrafts["GOOGLE_AD_GROUP:" + group.id]}
+                          onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["GOOGLE_AD_GROUP:" + group.id]: next }))} />
+                      )}
+                      {group.ads.map((ad) => {
+                        const targetId = "GOOGLE_AD_GROUP:" + group.id + ":" + ad.id;
+                        const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "" };
+                        const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                        return (
+                          <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
+                            <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
+                            <label className="block text-xs font-medium text-slate-600">Headlines
+                              <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-medium text-slate-600">Descriptions
+                              <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                            </label>
                           </div>
                         );
                       })}
-                  </div>
-                </Collapse>
-              </div>
-            )}
-
-            <Dialog
-              open={Boolean(pendingBuilderPatch)}
-              onClose={dismissPendingCapabilityCopyPatch}
-              fullWidth
-              maxWidth="sm"
-            >
-              <DialogTitle>
-                {pendingBuilderPatch?.fieldPath === "campaign.objective"
-                  ? "Confirm campaign objective"
-                  : "Review AI campaign change"}
-              </DialogTitle>
-              <DialogContent dividers>
-                {pendingBuilderPatch && (
-                  <Stack spacing={1.5}>
-                    <Typography variant="body2" color="text.secondary">
-                      {pendingBuilderPatch.proposal.provider === "googleAds" ? "Google Ads" : "Meta Ads"} · {pendingBuilderPatch.proposal.campaignType.replaceAll("_", " ")} · {pendingBuilderPatch.label}
-                    </Typography>
-                    {pendingBuilderPatch.fieldPath === "campaign.objective" && pendingBuilderPatch.objectiveMappings?.length ? (
-                      <Box sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                        <Typography variant="caption" color="text.secondary">Provider-specific mapping from the shared business goal</Typography>
-                        <Stack spacing={1} sx={{ mt: 1 }}>
-                          {pendingBuilderPatch.objectiveMappings.map((mapping) => (
-                            <Box key={mapping.provider}>
-                              <Typography variant="body2" fontWeight={700}>{mapping.label}</Typography>
-                              <Typography variant="body2">{mapping.provider === "googleAds" ? "Google business objective" : "Meta campaign objective"}: {mapping.objective.replaceAll("_", " ")}</Typography>
-                            </Box>
-                          ))}
-                        </Stack>
-                        <Typography variant="caption" color="text.secondary">Meta conversion focus remains a separate provider setting and is validated against the selected Meta objective.</Typography>
-                      </Box>
-                    ) : null}
-                    <Alert severity={pendingBuilderPatch.preview.status === "READY" ? "info" : "warning"}>
-                      {pendingBuilderPatch.preview.status === "READY"
-                        ? "Review the before and after values. Nothing changes until you confirm Apply."
-                        : "This suggestion cannot be applied automatically. Resolve the conflict or capability limitation first."}
-                    </Alert>
-                    {pendingBuilderPatch.preview.changes.map((change) => (
-                      <Box key={change.fieldPath} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                        <Typography variant="caption" color="text.secondary">{change.fieldPath}</Typography>
-                        <Typography variant="subtitle2" sx={{ mt: 0.5 }}>Current value</Typography>
-                        <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
-                          {formatBuilderPatchValue(change.currentValue)}
-                        </Box>
-                        <Typography variant="subtitle2" sx={{ mt: 1 }}>Proposed value</Typography>
-                        <Box sx={{ p: 1, borderRadius: 1, bgcolor: "action.hover", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: 13 }}>
-                          {formatBuilderPatchValue(change.proposedValue)}
-                        </Box>
-                        {change.reason && <Typography variant="caption" color="warning.main">{change.reason}</Typography>}
-                      </Box>
-                    ))}
-                    {pendingBuilderPatch.preview.blockers.length > 0 && (
-                      <Alert severity="error">
-                        {pendingBuilderPatch.preview.blockers.join(" ")}
-                      </Alert>
-                    )}
-                    {pendingBuilderPatch.preview.conflicts.length > 0 && (
-                      <Alert severity="warning">
-                        {pendingBuilderPatch.preview.conflicts.join(" ")}
-                      </Alert>
-                    )}
-                    {pendingBuilderPatch.preview.warnings.length > 0 && (
-                      <Alert severity="info">
-                        {pendingBuilderPatch.preview.warnings.join(" ")}
-                      </Alert>
-                    )}
-                  </Stack>
-                )}
-              </DialogContent>
-              <DialogActions>
-                <Button onClick={rejectPendingCapabilityCopyPatch}>
-                  {pendingBuilderPatch?.fieldPath === "campaign.objective" ? "Choose another objective" : "Reject suggestion"}
-                </Button>
-                <Button
-                  variant="contained"
-                  onClick={() => void commitCapabilityCopyPatch()}
-                  disabled={pendingBuilderPatch?.preview.status !== "READY"}
-                >
-                  {pendingBuilderPatch?.fieldPath === "campaign.objective" ? "Confirm and use objective" : "Apply reviewed change"}
-                </Button>
-              </DialogActions>
-            </Dialog>
-
-            {templateCampaignHierarchy && (
-              <div className="space-y-4 rounded-xl border border-emerald-200 bg-white p-4">
-                <div>
-                  <h3 className="font-bold text-slate-900">Template ad copy drafts</h3>
-                  <p className="mt-1 text-xs text-slate-500">Every template ad has its own editable draft. Generated copy fills the matching ad when available; otherwise the template seed copy remains editable. These drafts are included in the prepared provider request, but live provider ad creation still needs its own execution support.</p>
-                </div>
-                {templateCampaignHierarchy.campaign.googleAds?.assetGroups?.map((assetGroup) => {
-                  const targetId = "GOOGLE_ASSET_GROUP:" + assetGroup.id + ":" + assetGroup.id;
-                  const fallback: TemplateAdCopyDraft = {
-                    primaryTexts: [],
-                    headlines: assetGroup.headlines,
-                    longHeadlines: assetGroup.longHeadlines,
-                    descriptions: assetGroup.descriptions,
-                    callToAction: "",
-                  };
-                  const draft = templateAdCopyDrafts[targetId] ?? fallback;
-                  return (
-                    <div key={assetGroup.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
-                      <p className="text-sm font-semibold text-slate-900">Google Performance Max · {assetGroup.name}</p>
-                      {templateTargetingDrafts["GOOGLE_ASSET_GROUP:" + assetGroup.id] && (
-                        <TemplateTargetingSuggestionsEditor title={assetGroup.name}
-                          draft={templateTargetingDrafts["GOOGLE_ASSET_GROUP:" + assetGroup.id]}
-                          onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["GOOGLE_ASSET_GROUP:" + assetGroup.id]: next }))} />
+                    </div>
+                  ))}
+                  {templateCampaignHierarchy.campaign.metaAds?.adSets.map((adSet) => (
+                    <div key={adSet.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
+                      <p className="text-sm font-semibold text-slate-900">Meta Ads · {adSet.name}</p>
+                      {templateTargetingDrafts["META_AD_SET:" + adSet.id] && (
+                        <TemplateTargetingSuggestionsEditor title={adSet.name}
+                          draft={templateTargetingDrafts["META_AD_SET:" + adSet.id]}
+                          onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["META_AD_SET:" + adSet.id]: next }))} />
                       )}
-                      <label className="block text-xs font-medium text-slate-600">Headlines
-                        <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                      </label>
-                      <label className="block text-xs font-medium text-slate-600">Long headlines
-                        <textarea rows={2} value={draft.longHeadlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, longHeadlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                      </label>
-                      <label className="block text-xs font-medium text-slate-600">Descriptions
-                        <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                      </label>
+                      {adSet.ads.map((ad) => {
+                        const targetId = "META_AD_SET:" + adSet.id + ":" + ad.id;
+                        const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], longHeadlines: [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };
+                        const draft = templateAdCopyDrafts[targetId] ?? fallback;
+                        return (
+                          <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
+                            <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
+                            <label className="block text-xs font-medium text-slate-600">Primary text
+                              <textarea rows={3} value={draft.primaryTexts.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, primaryTexts: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-medium text-slate-600">Headline
+                              <input value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: [event.target.value] } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-medium text-slate-600">Description
+                              <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-medium text-slate-600">Call to action
+                              <input value={draft.callToAction} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, callToAction: event.target.value } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {creativeVariations.some((v) => v.id === selectedCreativeId) &&
+                (() => {
+                  const variation = creativeVariations.find(
+                    (v) => v.id === selectedCreativeId,
+                  )!;
+                  return (
+                    <div className="rounded-xl border border-violet-100 bg-violet-50/40 p-4">
+                      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+                        <div>
+                          {variation.url ? (
+                            <img
+                              src={variation.url}
+                              alt={variation.name}
+                              className="max-h-80 w-full rounded-lg bg-white object-contain"
+                            />
+                          ) : (
+                            <div className="flex min-h-48 items-center justify-center rounded-lg bg-white p-5 text-sm text-slate-500">
+                              No image generated for this copy-only variation.
+                            </div>
+                          )}
+                        </div>
+                        <div className="space-y-3">
+                          <div>
+                            <p className="text-[10px] font-bold uppercase text-slate-500">
+                              Headline
+                            </p>
+                            <p className="mt-1 font-bold text-slate-900">
+                              {variation.headline}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-bold uppercase text-slate-500">
+                              Primary text
+                            </p>
+                            <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                              {variation.primaryText}
+                            </p>
+                          </div>
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <div className="rounded-lg bg-white p-3">
+                              <p className="text-[10px] font-bold uppercase text-slate-500">
+                                CTA
+                              </p>
+                              <p className="mt-1 text-sm font-semibold text-slate-800">
+                                {String(
+                                  variation.callToAction || "LEARN_MORE",
+                                ).replaceAll("_", " ")}
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-white p-3">
+                              <p className="text-[10px] font-bold uppercase text-slate-500">
+                                Aspect ratio
+                              </p>
+                              <p className="mt-1 text-sm font-semibold text-slate-800">
+                                {variation.aspectRatio}
+                              </p>
+                            </div>
+                          </div>
+                          {variation.googlePack && (
+                            <div className="space-y-2 text-xs text-blue-800">
+                              <p>
+                                Google pack: {variation.googlePack.formatLabel} ·{" "}
+                                {variation.googlePack.headlines.length} headline(s)
+                              </p>
+                              {variation.googlePack.businessName && (
+                                <p>Business name: {variation.googlePack.businessName}</p>
+                              )}
+                              {((variation.googlePack.squareLogoUrls?.length ?? 0) > 0 ||
+                                (variation.googlePack.landscapeLogoUrls?.length ?? 0) > 0) && (
+                                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                                    <p className="font-semibold text-amber-900">AI logo concepts · draft only</p>
+                                    <p className="mt-1 text-[10px] leading-4 text-amber-800">These concepts can be saved to the Asset Library for review, but must be approved before use as official campaign logos.</p>
+
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                      {(variation.googlePack.squareLogoUrls ?? []).map((url, index) => (
+                                        <img key={`sq-${index}`} src={url} alt={`Square logo draft ${index + 1}`} className="h-16 w-16 rounded bg-white object-contain p-1" />
+                                      ))}
+                                      {(variation.googlePack.landscapeLogoUrls ?? []).map((url, index) => (
+                                        <img key={`land-${index}`} src={url} alt={`Landscape logo draft ${index + 1}`} className="h-16 w-32 rounded bg-white object-contain p-1" />
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+                            </div>
+                          )}
+                          {variation.metaPack && (
+                            <p className="text-xs text-fuchsia-800">
+                              Meta pack:{" "}
+                              {variation.metaPack.format.replaceAll("_", " ")}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="max-w-3xl text-xs leading-5 text-slate-500">
+                          Save & attach stores media and copy in the Asset
+                          Library, adds stable asset IDs to this campaign draft,
+                          and fills supported ad-copy fields. Private media still
+                          requires provider-specific upload before publishing.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void saveAndApplyCreativeVariation()}
+                          disabled={aiCreativeSaving}
+                          className="rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {aiCreativeSaving
+                            ? "Saving & applying…"
+                            : "Save & attach to campaign"}
+                        </button>
+                      </div>
                     </div>
                   );
-                })}
-                {templateCampaignHierarchy.campaign.googleAds?.adGroups.map((group) => (
-                  <div key={group.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
-                    <p className="text-sm font-semibold text-slate-900">Google Ads · {group.name}</p>
-                    {templateTargetingDrafts["GOOGLE_AD_GROUP:" + group.id] && (
-                      <TemplateTargetingSuggestionsEditor title={group.name}
-                        draft={templateTargetingDrafts["GOOGLE_AD_GROUP:" + group.id]}
-                        onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["GOOGLE_AD_GROUP:" + group.id]: next }))} />
-                    )}
-                    {group.ads.map((ad) => {
-                      const targetId = "GOOGLE_AD_GROUP:" + group.id + ":" + ad.id;
-                      const fallback: TemplateAdCopyDraft = { primaryTexts: [], headlines: ad.headlines, longHeadlines: [], descriptions: ad.descriptions, callToAction: "" };
-                      const draft = templateAdCopyDrafts[targetId] ?? fallback;
-                      return (
-                        <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
-                          <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
-                          <label className="block text-xs font-medium text-slate-600">Headlines
-                            <textarea rows={3} value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                          </label>
-                          <label className="block text-xs font-medium text-slate-600">Descriptions
-                            <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                          </label>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-                {templateCampaignHierarchy.campaign.metaAds?.adSets.map((adSet) => (
-                  <div key={adSet.id} className="space-y-3 rounded-lg border border-slate-200 p-3">
-                    <p className="text-sm font-semibold text-slate-900">Meta Ads · {adSet.name}</p>
-                    {templateTargetingDrafts["META_AD_SET:" + adSet.id] && (
-                      <TemplateTargetingSuggestionsEditor title={adSet.name}
-                        draft={templateTargetingDrafts["META_AD_SET:" + adSet.id]}
-                        onChange={(next) => setTemplateTargetingDrafts((current) => ({ ...current, ["META_AD_SET:" + adSet.id]: next }))} />
-                    )}
-                    {adSet.ads.map((ad) => {
-                      const targetId = "META_AD_SET:" + adSet.id + ":" + ad.id;
-                      const fallback: TemplateAdCopyDraft = { primaryTexts: ad.primaryText ? [ad.primaryText] : [], headlines: ad.headline ? [ad.headline] : [], longHeadlines: [], descriptions: ad.description ? [ad.description] : [], callToAction: ad.callToAction };
-                      const draft = templateAdCopyDrafts[targetId] ?? fallback;
-                      return (
-                        <div key={ad.id} className="space-y-2 rounded-md bg-slate-50 p-3">
-                          <p className="text-xs font-semibold text-slate-800">{ad.name} · {ad.format.replace(/_/g, " ")}</p>
-                          <label className="block text-xs font-medium text-slate-600">Primary text
-                            <textarea rows={3} value={draft.primaryTexts.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, primaryTexts: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                          </label>
-                          <label className="block text-xs font-medium text-slate-600">Headline
-                            <input value={draft.headlines.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, headlines: [event.target.value] } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                          </label>
-                          <label className="block text-xs font-medium text-slate-600">Description
-                            <textarea rows={2} value={draft.descriptions.join("\n")} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, descriptions: event.target.value.split("\n") } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                          </label>
-                          <label className="block text-xs font-medium text-slate-600">Call to action
-                            <input value={draft.callToAction} onChange={(event) => setTemplateAdCopyDrafts((current) => ({ ...current, [targetId]: { ...draft, callToAction: event.target.value } }))} className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs" />
-                          </label>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {creativeVariations.some((v) => v.id === selectedCreativeId) &&
-              (() => {
-                const variation = creativeVariations.find(
-                  (v) => v.id === selectedCreativeId,
-                )!;
-                return (
-                  <div className="rounded-xl border border-violet-100 bg-violet-50/40 p-4">
-                    <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-                      <div>
-                        {variation.url ? (
-                          <img
-                            src={variation.url}
-                            alt={variation.name}
-                            className="max-h-80 w-full rounded-lg bg-white object-contain"
-                          />
-                        ) : (
-                          <div className="flex min-h-48 items-center justify-center rounded-lg bg-white p-5 text-sm text-slate-500">
-                            No image generated for this copy-only variation.
-                          </div>
-                        )}
-                      </div>
-                      <div className="space-y-3">
-                        <div>
-                          <p className="text-[10px] font-bold uppercase text-slate-500">
-                            Headline
-                          </p>
-                          <p className="mt-1 font-bold text-slate-900">
-                            {variation.headline}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] font-bold uppercase text-slate-500">
-                            Primary text
-                          </p>
-                          <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
-                            {variation.primaryText}
-                          </p>
-                        </div>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <div className="rounded-lg bg-white p-3">
-                            <p className="text-[10px] font-bold uppercase text-slate-500">
-                              CTA
-                            </p>
-                            <p className="mt-1 text-sm font-semibold text-slate-800">
-                              {String(
-                                variation.callToAction || "LEARN_MORE",
-                              ).replaceAll("_", " ")}
-                            </p>
-                          </div>
-                          <div className="rounded-lg bg-white p-3">
-                            <p className="text-[10px] font-bold uppercase text-slate-500">
-                              Aspect ratio
-                            </p>
-                            <p className="mt-1 text-sm font-semibold text-slate-800">
-                              {variation.aspectRatio}
-                            </p>
-                          </div>
-                        </div>
-                        {variation.googlePack && (
-                          <div className="space-y-2 text-xs text-blue-800">
-                            <p>
-                              Google pack: {variation.googlePack.formatLabel} ·{" "}
-                              {variation.googlePack.headlines.length} headline(s)
-                            </p>
-                            {variation.googlePack.businessName && (
-                              <p>Business name: {variation.googlePack.businessName}</p>
-                            )}
-                            {((variation.googlePack.squareLogoUrls?.length ?? 0) > 0 ||
-                              (variation.googlePack.landscapeLogoUrls?.length ?? 0) > 0) && (
-                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
-                                  <p className="font-semibold text-amber-900">AI logo concepts · draft only</p>
-                                  <p className="mt-1 text-[10px] leading-4 text-amber-800">These concepts can be saved to the Asset Library for review, but must be approved before use as official campaign logos.</p>
-
-                                  <div className="mt-2 flex flex-wrap gap-2">
-                                    {(variation.googlePack.squareLogoUrls ?? []).map((url, index) => (
-                                      <img key={`sq-${index}`} src={url} alt={`Square logo draft ${index + 1}`} className="h-16 w-16 rounded bg-white object-contain p-1" />
-                                    ))}
-                                    {(variation.googlePack.landscapeLogoUrls ?? []).map((url, index) => (
-                                      <img key={`land-${index}`} src={url} alt={`Landscape logo draft ${index + 1}`} className="h-16 w-32 rounded bg-white object-contain p-1" />
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-                          </div>
-                        )}
-                        {variation.metaPack && (
-                          <p className="text-xs text-fuchsia-800">
-                            Meta pack:{" "}
-                            {variation.metaPack.format.replaceAll("_", " ")}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                      <p className="max-w-3xl text-xs leading-5 text-slate-500">
-                        Save & attach stores media and copy in the Asset
-                        Library, adds stable asset IDs to this campaign draft,
-                        and fills supported ad-copy fields. Private media still
-                        requires provider-specific upload before publishing.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => void saveAndApplyCreativeVariation()}
-                        disabled={aiCreativeSaving}
-                        className="rounded-xl bg-violet-700 px-5 py-3 text-sm font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {aiCreativeSaving
-                          ? "Saving & applying…"
-                          : "Save & attach to campaign"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
+                })()}
             </section>
           )}
 
@@ -24189,11 +24184,11 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("googleSearchFinalUrl")}
-                  {...nativeFieldProps("googleSearchFinalUrl")}
-                />
-                  {fieldError("googleSearchFinalUrl")}
-                
+                        ref={bindFieldRef("googleSearchFinalUrl")}
+                        {...nativeFieldProps("googleSearchFinalUrl")}
+                      />
+                      {fieldError("googleSearchFinalUrl")}
+
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
@@ -24242,11 +24237,11 @@ function CampaignBuilder({
                           "Build better workflows\nManage projects in one place\nStart your free trial"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("googleSearchHeadlines")}
-                  {...nativeFieldProps("googleSearchHeadlines")}
-                />
-                  {fieldError("googleSearchHeadlines")}
-                
+                        ref={bindFieldRef("googleSearchHeadlines")}
+                        {...nativeFieldProps("googleSearchHeadlines")}
+                      />
+                      {fieldError("googleSearchHeadlines")}
+
                       <p className="mt-1 text-xs text-slate-500">
                         {
                           googleSearchHeadlines
@@ -24273,11 +24268,11 @@ function CampaignBuilder({
                           "Plan work, collaborate and deliver projects faster.\nTry the workspace built for growing teams."
                         }
                         className={inputClass}
-                  ref={bindFieldRef("googleSearchDescriptions")}
-                  {...nativeFieldProps("googleSearchDescriptions")}
-                />
-                  {fieldError("googleSearchDescriptions")}
-                
+                        ref={bindFieldRef("googleSearchDescriptions")}
+                        {...nativeFieldProps("googleSearchDescriptions")}
+                      />
+                      {fieldError("googleSearchDescriptions")}
+
                       <p className="mt-1 text-xs text-slate-500">
                         {
                           googleSearchDescriptions
@@ -24323,11 +24318,11 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("pmaxFinalUrl")}
-                  {...nativeFieldProps("pmaxFinalUrl")}
-                />
-                  {fieldError("pmaxFinalUrl")}
-                
+                        ref={bindFieldRef("pmaxFinalUrl")}
+                        {...nativeFieldProps("pmaxFinalUrl")}
+                      />
+                      {fieldError("pmaxFinalUrl")}
+
                     </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div>
@@ -24341,11 +24336,11 @@ function CampaignBuilder({
                           maxLength={25}
                           placeholder="Your business name (max 25 characters)"
                           className={inputClass}
-                  ref={bindFieldRef("pmaxBusinessName")}
-                  {...nativeFieldProps("pmaxBusinessName")}
-                />
-                  {fieldError("pmaxBusinessName")}
-                
+                          ref={bindFieldRef("pmaxBusinessName")}
+                          {...nativeFieldProps("pmaxBusinessName")}
+                        />
+                        {fieldError("pmaxBusinessName")}
+
                       </div>
                       <div className="rounded-xl border border-slate-200 p-4">
                         <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">
@@ -24384,11 +24379,11 @@ function CampaignBuilder({
                           "Your first headline\nYour second headline\nYour third headline"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("pmaxHeadlines")}
-                  {...nativeFieldProps("pmaxHeadlines")}
-                />
-                  {fieldError("pmaxHeadlines")}
-                
+                        ref={bindFieldRef("pmaxHeadlines")}
+                        {...nativeFieldProps("pmaxHeadlines")}
+                      />
+                      {fieldError("pmaxHeadlines")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24403,11 +24398,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("pmaxLongHeadlines")}
-                  {...nativeFieldProps("pmaxLongHeadlines")}
-                />
-                  {fieldError("pmaxLongHeadlines")}
-                
+                        ref={bindFieldRef("pmaxLongHeadlines")}
+                        {...nativeFieldProps("pmaxLongHeadlines")}
+                      />
+                      {fieldError("pmaxLongHeadlines")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24424,11 +24419,11 @@ function CampaignBuilder({
                         }}
                         placeholder={"First description\nSecond description"}
                         className={inputClass}
-                  ref={bindFieldRef("pmaxDescriptions")}
-                  {...nativeFieldProps("pmaxDescriptions")}
-                />
-                  {fieldError("pmaxDescriptions")}
-                
+                        ref={bindFieldRef("pmaxDescriptions")}
+                        {...nativeFieldProps("pmaxDescriptions")}
+                      />
+                      {fieldError("pmaxDescriptions")}
+
                     </div>
                     <div
                       className="grid gap-4 sm:grid-cols-2"
@@ -24591,11 +24586,11 @@ function CampaignBuilder({
                           }}
                           placeholder="YouTube video ID"
                           className={inputClass}
-                  ref={bindFieldRef("pmaxYoutubeVideoIds")}
-                  {...nativeFieldProps("pmaxYoutubeVideoIds")}
-                />
-                  {fieldError("pmaxYoutubeVideoIds")}
-                
+                          ref={bindFieldRef("pmaxYoutubeVideoIds")}
+                          {...nativeFieldProps("pmaxYoutubeVideoIds")}
+                        />
+                        {fieldError("pmaxYoutubeVideoIds")}
+
                         <p className="mt-1 text-xs text-slate-500">
                           Use an existing YouTube-hosted video of at least 10
                           seconds. A private Asset Library MP4 is not a YouTube
@@ -24694,11 +24689,11 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("googleDemandGenFinalUrl")}
-                  {...nativeFieldProps("googleDemandGenFinalUrl")}
-                />
-                  {fieldError("googleDemandGenFinalUrl")}
-                
+                        ref={bindFieldRef("googleDemandGenFinalUrl")}
+                        {...nativeFieldProps("googleDemandGenFinalUrl")}
+                      />
+                      {fieldError("googleDemandGenFinalUrl")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24713,11 +24708,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayHeadlines")}
-                  {...nativeFieldProps("googleDisplayHeadlines")}
-                />
-                  {fieldError("googleDisplayHeadlines")}
-                
+                        ref={bindFieldRef("googleDisplayHeadlines")}
+                        {...nativeFieldProps("googleDisplayHeadlines")}
+                      />
+                      {fieldError("googleDisplayHeadlines")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24730,11 +24725,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayLongHeadline")}
-                  {...nativeFieldProps("googleDisplayLongHeadline")}
-                />
-                  {fieldError("googleDisplayLongHeadline")}
-                
+                        ref={bindFieldRef("googleDisplayLongHeadline")}
+                        {...nativeFieldProps("googleDisplayLongHeadline")}
+                      />
+                      {fieldError("googleDisplayLongHeadline")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24749,11 +24744,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayDescriptions")}
-                  {...nativeFieldProps("googleDisplayDescriptions")}
-                />
-                  {fieldError("googleDisplayDescriptions")}
-                
+                        ref={bindFieldRef("googleDisplayDescriptions")}
+                        {...nativeFieldProps("googleDisplayDescriptions")}
+                      />
+                      {fieldError("googleDisplayDescriptions")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -24767,11 +24762,11 @@ function CampaignBuilder({
                         }}
                         placeholder={businessName}
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayBusinessName")}
-                  {...nativeFieldProps("googleDisplayBusinessName")}
-                />
-                  {fieldError("googleDisplayBusinessName")}
-                
+                        ref={bindFieldRef("googleDisplayBusinessName")}
+                        {...nativeFieldProps("googleDisplayBusinessName")}
+                      />
+                      {fieldError("googleDisplayBusinessName")}
+
                     </div>
                     <div
                       className="grid gap-4 sm:grid-cols-2"
@@ -24939,10 +24934,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("googleDemandGenFormat")}
-                  {...nativeFieldProps("googleDemandGenFormat")}
-                >
+
+                        ref={bindFieldRef("googleDemandGenFormat")}
+                        {...nativeFieldProps("googleDemandGenFormat")}
+                      >
                         <option value="MULTI_ASSET">
                           Multi-asset image ad
                         </option>
@@ -24951,8 +24946,8 @@ function CampaignBuilder({
                         </option>
                         <option value="CAROUSEL">Carousel ad</option>
                       </select>
-                  {fieldError("googleDemandGenFormat")}
-                
+                      {fieldError("googleDemandGenFormat")}
+
                     </div>
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -24967,11 +24962,11 @@ function CampaignBuilder({
                           websiteUrl || "https://www.example.com/landing-page"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayFinalUrl")}
-                  {...nativeFieldProps("googleDisplayFinalUrl")}
-                />
-                  {fieldError("googleDisplayFinalUrl")}
-                
+                        ref={bindFieldRef("googleDisplayFinalUrl")}
+                        {...nativeFieldProps("googleDisplayFinalUrl")}
+                      />
+                      {fieldError("googleDisplayFinalUrl")}
+
                     </div>
                     <div>
                       <label className={labelClass}>Business Name *</label>
@@ -24983,22 +24978,22 @@ function CampaignBuilder({
                         }}
                         placeholder={businessName}
                         className={inputClass}
-                  ref={bindFieldRef("googleDisplayBusinessName")}
-                  {...nativeFieldProps("googleDisplayBusinessName")}
-                />
-                  {fieldError("googleDisplayBusinessName")}
-                
+                        ref={bindFieldRef("googleDisplayBusinessName")}
+                        {...nativeFieldProps("googleDisplayBusinessName")}
+                      />
+                      {fieldError("googleDisplayBusinessName")}
+
                     </div>
                     <div
                       className="sm:col-span-2"
                       ref={bindFieldRefs("googleDemandGenAssets", "googleDemandGenLogoResources")}
                       {...nativeFieldProps("googleDemandGenAssets")}
                     >
-                    <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
-                      Account assets carried from AI Campaign Setup: {googleDemandGenLogoResources.length} logo(s), {googleDemandGenLandscapeImageResources.length + googleDemandGenSquareImageResources.length} marketing image(s), {googleDemandGenVideoResources.length} YouTube video(s), and {googleDemandGenCarouselCardResources.length} carousel card(s). Live Demand Gen creation requires account-owned assets; logo and format-specific assets must be selected and confirmed in AI Campaign Setup.
-                    </p>
-                    {fieldError("googleDemandGenAssets")}
-                    {fieldError("googleDemandGenLogoResources")}
+                      <p className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-800">
+                        Account assets carried from AI Campaign Setup: {googleDemandGenLogoResources.length} logo(s), {googleDemandGenLandscapeImageResources.length + googleDemandGenSquareImageResources.length} marketing image(s), {googleDemandGenVideoResources.length} YouTube video(s), and {googleDemandGenCarouselCardResources.length} carousel card(s). Live Demand Gen creation requires account-owned assets; logo and format-specific assets must be selected and confirmed in AI Campaign Setup.
+                      </p>
+                      {fieldError("googleDemandGenAssets")}
+                      {fieldError("googleDemandGenLogoResources")}
                     </div>
                     {googleDemandGenFormat === "MULTI_ASSET" && (
                       <>
@@ -25013,11 +25008,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("googleDisplayHeadlines")}
-                  {...nativeFieldProps("googleDisplayHeadlines")}
-                />
-                  {fieldError("googleDisplayHeadlines")}
-                
+                            ref={bindFieldRef("googleDisplayHeadlines")}
+                            {...nativeFieldProps("googleDisplayHeadlines")}
+                          />
+                          {fieldError("googleDisplayHeadlines")}
+
                         </div>
                         <div>
                           <label className={labelClass}>Descriptions *</label>
@@ -25030,11 +25025,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("googleDisplayDescriptions")}
-                  {...nativeFieldProps("googleDisplayDescriptions")}
-                />
-                  {fieldError("googleDisplayDescriptions")}
-                
+                            ref={bindFieldRef("googleDisplayDescriptions")}
+                            {...nativeFieldProps("googleDisplayDescriptions")}
+                          />
+                          {fieldError("googleDisplayDescriptions")}
+
                         </div>
                         <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                           Select at least one landscape or square marketing Image Asset in AI Campaign Setup, or attach a compatible image through Creative Studio. A pasted image URL alone is not uploaded as a Google Ads Asset.
@@ -25055,11 +25050,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("googleDemandGenVideoAssets")}
-                  {...nativeFieldProps("googleDemandGenVideoAssets")}
-                />
-                  {fieldError("googleDemandGenVideoAssets")}
-                
+                            ref={bindFieldRef("googleDemandGenVideoAssets")}
+                            {...nativeFieldProps("googleDemandGenVideoAssets")}
+                          />
+                          {fieldError("googleDemandGenVideoAssets")}
+
                         </div>
                         <div>
                           <label className={labelClass}>
@@ -25086,11 +25081,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("googleDisplayHeadlines")}
-                  {...nativeFieldProps("googleDisplayHeadlines")}
-                />
-                  {fieldError("googleDisplayHeadlines")}
-                
+                            ref={bindFieldRef("googleDisplayHeadlines")}
+                            {...nativeFieldProps("googleDisplayHeadlines")}
+                          />
+                          {fieldError("googleDisplayHeadlines")}
+
                         </div>
                         <div>
                           <label className={labelClass}>Video Descriptions *</label>
@@ -25103,11 +25098,11 @@ function CampaignBuilder({
                               clearPreview();
                             }}
                             className={inputClass}
-                  ref={bindFieldRef("googleDisplayDescriptions")}
-                  {...nativeFieldProps("googleDisplayDescriptions")}
-                />
-                  {fieldError("googleDisplayDescriptions")}
-                
+                            ref={bindFieldRef("googleDisplayDescriptions")}
+                            {...nativeFieldProps("googleDisplayDescriptions")}
+                          />
+                          {fieldError("googleDisplayDescriptions")}
+
                         </div>
                       </>
                     )}
@@ -25128,10 +25123,10 @@ function CampaignBuilder({
                               googleMerchantCenterOptions.length === 0
                             }
                             className={inputClass}
-                          
-                  ref={bindFieldRef("googleMerchantCenterId")}
-                  {...nativeFieldProps("googleMerchantCenterId")}
-                >
+
+                            ref={bindFieldRef("googleMerchantCenterId")}
+                            {...nativeFieldProps("googleMerchantCenterId")}
+                          >
                             <option value="">
                               {googleMerchantCenterLoading
                                 ? "Loading linked accounts..."
@@ -25149,8 +25144,8 @@ function CampaignBuilder({
                               );
                             })}
                           </select>
-                  {fieldError("googleMerchantCenterId")}
-                
+                          {fieldError("googleMerchantCenterId")}
+
                           {googleMerchantCenterLoading && (
                             <p className="mt-2 text-xs text-slate-500">
                               Loading Merchant Center accounts linked to the selected Google Ads customer...
@@ -25266,11 +25261,11 @@ function CampaignBuilder({
                             }}
                             maxLength={40}
                             className={inputClass}
-                  ref={bindFieldRef("googleDemandGenCarousel")}
-                  {...nativeFieldProps("googleDemandGenCarousel")}
-                />
-                  {fieldError("googleDemandGenCarousel")}
-                
+                            ref={bindFieldRef("googleDemandGenCarousel")}
+                            {...nativeFieldProps("googleDemandGenCarousel")}
+                          />
+                          {fieldError("googleDemandGenCarousel")}
+
                         </div>
                         <div>
                           <label className={labelClass}>Carousel Description * (40 characters max)</label>
@@ -25282,11 +25277,11 @@ function CampaignBuilder({
                             }}
                             maxLength={40}
                             className={inputClass}
-                  ref={bindFieldRef("googleDemandGenCarousel")}
-                  {...nativeFieldProps("googleDemandGenCarousel")}
-                />
-                  {fieldError("googleDemandGenCarousel")}
-                
+                            ref={bindFieldRef("googleDemandGenCarousel")}
+                            {...nativeFieldProps("googleDemandGenCarousel")}
+                          />
+                          {fieldError("googleDemandGenCarousel")}
+
                         </div>
                         <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                           Carousel cards must be native Demand Gen carousel-card Assets selected in AI Campaign Setup, or 2–10 compatible images attached through Creative Studio. URL-only card rows are not provider assets and cannot be used for live creation.
@@ -25318,11 +25313,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleAppHeadlines")}
-                  {...nativeFieldProps("googleAppHeadlines")}
-                />
-                  {fieldError("googleAppHeadlines")}
-                
+                        ref={bindFieldRef("googleAppHeadlines")}
+                        {...nativeFieldProps("googleAppHeadlines")}
+                      />
+                      {fieldError("googleAppHeadlines")}
+
                     </div>
                     <div>
                       <label className={labelClass}>
@@ -25337,11 +25332,11 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                  ref={bindFieldRef("googleAppDescriptions")}
-                  {...nativeFieldProps("googleAppDescriptions")}
-                />
-                  {fieldError("googleAppDescriptions")}
-                
+                        ref={bindFieldRef("googleAppDescriptions")}
+                        {...nativeFieldProps("googleAppDescriptions")}
+                      />
+                      {fieldError("googleAppDescriptions")}
+
                     </div>
                     <p className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700">
                       Image and YouTube video assets are optional for this App campaign creation flow. The current form creates the required text assets; pasted media URLs or video IDs are not treated as Google Ads Asset resources.
@@ -25658,10 +25653,10 @@ function CampaignBuilder({
                           }}
                           disabled={!connections.metaAds.selectedAccountId || metaCatalogLoading || metaCatalogOptions.length === 0}
                           className={inputClass}
-                        
-                  ref={bindFieldRef("metaCatalogId")}
-                  {...nativeFieldProps("metaCatalogId")}
-                >
+
+                          ref={bindFieldRef("metaCatalogId")}
+                          {...nativeFieldProps("metaCatalogId")}
+                        >
                           <option value="">
                             {metaCatalogLoading
                               ? "Loading available catalogs..."
@@ -25678,8 +25673,8 @@ function CampaignBuilder({
                             </option>
                           ))}
                         </select>
-                  {fieldError("metaCatalogId")}
-                
+                        {fieldError("metaCatalogId")}
+
                         {metaCatalogLoading && (
                           <p className="mt-1 text-xs text-slate-500">Loading catalogs available through the selected account's Business relationships...</p>
                         )}
@@ -25699,10 +25694,10 @@ function CampaignBuilder({
                           }}
                           disabled={!metaCatalogId || metaProductSetsLoading || metaProductSetOptions.length === 0}
                           className={inputClass}
-                        
-                  ref={bindFieldRef("metaProductSetId")}
-                  {...nativeFieldProps("metaProductSetId")}
-                >
+
+                          ref={bindFieldRef("metaProductSetId")}
+                          {...nativeFieldProps("metaProductSetId")}
+                        >
                           <option value="">
                             {metaProductSetsLoading
                               ? "Loading Product Sets..."
@@ -25719,8 +25714,8 @@ function CampaignBuilder({
                             </option>
                           ))}
                         </select>
-                  {fieldError("metaProductSetId")}
-                
+                        {fieldError("metaProductSetId")}
+
                         {metaProductSetsError && <p className="mt-1 text-xs text-red-600">{metaProductSetsError}</p>}
                         {metaCatalogId && !metaProductSetsLoading && !metaProductSetsError && metaProductSetOptions.length === 0 && (
                           <p className="mt-1 text-xs text-slate-500">This catalog has no Product Sets available to the selected account.</p>
@@ -25777,10 +25772,10 @@ function CampaignBuilder({
                       }}
                       disabled={metaPagesLoading || metaPageOptions.length === 0}
                       className={inputClass}
-                    
-                  ref={bindFieldRef("metaPageId")}
-                  {...nativeFieldProps("metaPageId")}
-                >
+
+                      ref={bindFieldRef("metaPageId")}
+                      {...nativeFieldProps("metaPageId")}
+                    >
                       <option value="">
                         {metaPagesLoading
                           ? "Loading Facebook Pages..."
@@ -25803,8 +25798,8 @@ function CampaignBuilder({
                         );
                       })}
                     </select>
-                  {fieldError("metaPageId")}
-                
+                    {fieldError("metaPageId")}
+
                     <p className="mt-1 text-xs text-slate-500">
                       Pages are loaded from the connected Meta identity. Page IDs are stored automatically; they are not entered manually.
                     </p>
@@ -26004,7 +25999,7 @@ function CampaignBuilder({
                       </div>
                     )}
                   </div>
-                                    <div>
+                  <div>
                     <label className={labelClass}>
                       Linked Instagram Professional Account (optional)
                     </label>
@@ -26016,10 +26011,10 @@ function CampaignBuilder({
                       }}
                       disabled={!selectedMetaInstagram}
                       className={inputClass}
-                    
-                  ref={bindFieldRef("metaInstagramActorId")}
-                  {...nativeFieldProps("metaInstagramActorId")}
-                >
+
+                      ref={bindFieldRef("metaInstagramActorId")}
+                      {...nativeFieldProps("metaInstagramActorId")}
+                    >
                       <option value="">Do not use Instagram identity</option>
                       {selectedMetaInstagram && (
                         <option value={selectedMetaInstagram.id}>
@@ -26029,8 +26024,8 @@ function CampaignBuilder({
                         </option>
                       )}
                     </select>
-                  {fieldError("metaInstagramActorId")}
-                
+                    {fieldError("metaInstagramActorId")}
+
                     <p className="mt-1 text-xs text-slate-500">
                       {selectedMetaInstagram
                         ? "This Instagram professional account is linked to the selected Facebook Page."
@@ -26052,11 +26047,11 @@ function CampaignBuilder({
                       }}
                       placeholder={metaUseExistingPagePost ? "Meta will use the post's published copy." : "Write the main message users will see in the ad..."}
                       className={inputClass}
-                  ref={bindFieldRef("metaPrimaryText")}
-                  {...nativeFieldProps("metaPrimaryText")}
-                />
-                  {fieldError("metaPrimaryText")}
-                
+                      ref={bindFieldRef("metaPrimaryText")}
+                      {...nativeFieldProps("metaPrimaryText")}
+                    />
+                    {fieldError("metaPrimaryText")}
+
                   </div>
                   <div>
                     <label className={labelClass}>{metaUseExistingPagePost ? "Ad Headline (from published Page post)" : metaCatalogCreativeEnabled ? "Ad Headline Template *" : "Ad Headline *"}</label>
@@ -26070,11 +26065,11 @@ function CampaignBuilder({
                       }}
                       placeholder={metaUseExistingPagePost ? "Meta will use the post's published headline." : "A short compelling headline"}
                       className={inputClass}
-                  ref={bindFieldRef("metaAdHeadline")}
-                  {...nativeFieldProps("metaAdHeadline")}
-                />
-                  {fieldError("metaAdHeadline")}
-                
+                      ref={bindFieldRef("metaAdHeadline")}
+                      {...nativeFieldProps("metaAdHeadline")}
+                    />
+                    {fieldError("metaAdHeadline")}
+
                   </div>
                   <div>
                     <label className={labelClass}>
@@ -26118,10 +26113,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("metaCallToAction")}
-                  {...nativeFieldProps("metaCallToAction")}
-                >
+
+                        ref={bindFieldRef("metaCallToAction")}
+                        {...nativeFieldProps("metaCallToAction")}
+                      >
                         {metaDestinationType === "INSTANT_FORM" ? (
                           <>
                             <option value="APPLY_NOW">Apply Now</option>
@@ -26158,8 +26153,8 @@ function CampaignBuilder({
                           </div>
                         </div>
                       )}
-                  {fieldError("metaCallToAction")}
-                
+                      {fieldError("metaCallToAction")}
+
                     </div>
                   )}
                   {!metaUseExistingPagePost && !metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_IMAGE" && (
@@ -26177,11 +26172,11 @@ function CampaignBuilder({
                         }}
                         placeholder="Optional when an Asset Library image is selected"
                         className={inputClass}
-                  ref={bindFieldRef("metaCreativeImage")}
-                  {...nativeFieldProps("metaCreativeImage")}
-                />
-                  {fieldError("metaCreativeImage")}
-                
+                        ref={bindFieldRef("metaCreativeImage")}
+                        {...nativeFieldProps("metaCreativeImage")}
+                      />
+                      {fieldError("metaCreativeImage")}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -26290,11 +26285,11 @@ function CampaignBuilder({
                           websiteUrl || "https://example.com/landing-page"
                         }
                         className={inputClass}
-                  ref={bindFieldRef("metaDestinationUrl")}
-                  {...nativeFieldProps("metaDestinationUrl")}
-                />
-                  {fieldError("metaDestinationUrl")}
-                
+                        ref={bindFieldRef("metaDestinationUrl")}
+                        {...nativeFieldProps("metaDestinationUrl")}
+                      />
+                      {fieldError("metaDestinationUrl")}
+
                     </div>
                   )}
                   {metaDestinationType === "INSTANT_FORM" && (
@@ -26318,10 +26313,10 @@ function CampaignBuilder({
                           clearPreview();
                         }}
                         className={inputClass}
-                      
-                  ref={bindFieldRef("metaInstantFormId")}
-                  {...nativeFieldProps("metaInstantFormId")}
-                >
+
+                        ref={bindFieldRef("metaInstantFormId")}
+                        {...nativeFieldProps("metaInstantFormId")}
+                      >
                         <option value="">
                           {metaInstantFormsLoading
                             ? "Loading Instant Forms..."
@@ -26345,8 +26340,8 @@ function CampaignBuilder({
                           </option>
                         ))}
                       </select>
-                  {fieldError("metaInstantFormId")}
-                
+                      {fieldError("metaInstantFormId")}
+
 
                       {metaInstantFormsLoading && (
                         <p className="mt-1 text-xs text-slate-500">
@@ -26437,10 +26432,10 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        
-                  ref={bindFieldRef("metaMessagingDestinationId")}
-                  {...nativeFieldProps("metaMessagingDestinationId")}
-                >
+
+                          ref={bindFieldRef("metaMessagingDestinationId")}
+                          {...nativeFieldProps("metaMessagingDestinationId")}
+                        >
                           <option value="">
                             {metaMessagingDestinationsLoading
                               ? "Loading messaging identities..."
@@ -26464,8 +26459,8 @@ function CampaignBuilder({
                               </option>
                             ))}
                         </select>
-                  {fieldError("metaMessagingDestinationId")}
-                
+                        {fieldError("metaMessagingDestinationId")}
+
 
                         {metaMessagingDestinationsLoading && (
                           <p className="mt-1 text-xs text-slate-500">
@@ -26534,10 +26529,10 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        
-                  ref={bindFieldRef("metaAppId")}
-                  {...nativeFieldProps("metaAppId")}
-                >
+
+                          ref={bindFieldRef("metaAppId")}
+                          {...nativeFieldProps("metaAppId")}
+                        >
                           <option value="">
                             {metaAdvertisableAppsLoading
                               ? "Loading advertisable applications..."
@@ -26552,8 +26547,8 @@ function CampaignBuilder({
                             </option>
                           ))}
                         </select>
-                  {fieldError("metaAppId")}
-                
+                        {fieldError("metaAppId")}
+
 
                         {metaAdvertisableAppsLoading && (
                           <p className="mt-1 text-xs text-slate-500">
@@ -26651,16 +26646,16 @@ function CampaignBuilder({
                             clearPreview();
                           }}
                           className={inputClass}
-                        
-                  ref={bindFieldRef("metaAppStoreIdentity")}
-                  {...nativeFieldProps("metaAppStoreIdentity")}
-                >
+
+                          ref={bindFieldRef("metaAppStoreIdentity")}
+                          {...nativeFieldProps("metaAppStoreIdentity")}
+                        >
                           <option value="">Select app platform</option>
                           <option value="ANDROID">Android — Google Play</option>
                           <option value="IOS">iOS — Apple App Store</option>
                         </select>
-                  {fieldError("metaAppStoreIdentity")}
-                
+                        {fieldError("metaAppStoreIdentity")}
+
                         <p className="mt-1 text-xs text-slate-500">
                           Choose the platform where this selected Meta application is published.
                         </p>
@@ -26686,11 +26681,11 @@ function CampaignBuilder({
                                 : "Select Android or iOS first"
                           }
                           className={inputClass}
-                  ref={bindFieldRef("metaAppStoreIdentity")}
-                  {...nativeFieldProps("metaAppStoreIdentity")}
-                />
-                  {fieldError("metaAppStoreIdentity")}
-                
+                          ref={bindFieldRef("metaAppStoreIdentity")}
+                          {...nativeFieldProps("metaAppStoreIdentity")}
+                        />
+                        {fieldError("metaAppStoreIdentity")}
+
                         {metaAppStoreUrl.trim() && !metaAppStoreIdentity.valid && (
                           <p className="mt-1 text-xs text-red-600">
                             {metaAppStoreIdentity.message}

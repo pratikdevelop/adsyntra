@@ -3,7 +3,9 @@ import type { BusinessProfile } from "../models/business-profile.model.js";
 import { GROQ_BASE_URL } from "../types/ai-creative.types.js";
 import {
   AiModelError,
+  executeGroqRequestWithApiKeyFallback,
   getAiTextModel,
+  getGroqApiKeys,
   type AiModelResponseFormat,
   type AiModelTransport,
 } from "../ai/ai-model.adapter.js";
@@ -842,35 +844,41 @@ export async function generateOnboardingAiCampaignDraft(
   }
 
   const postTransport: AiModelTransport | undefined = dependencies.groqPost
-    ? (request) => dependencies.groqPost!(
-        `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
-        {
-          model: request.model,
-          messages: [
-            { role: "system", content: request.system },
-            { role: "user", content: request.user },
-          ],
-          temperature: request.temperature,
-          [request.maxTokenField]: request.maxTokens,
-          ...(request.reasoning?.format
-            ? { reasoning_format: request.reasoning.format }
-            : {}),
-          ...(request.reasoning?.effort
-            ? { reasoning_effort: request.reasoning.effort }
-            : {}),
-          ...(request.reasoning?.include !== undefined
-            ? { include_reasoning: request.reasoning.include }
-            : {}),
-          response_format: request.responseFormat,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${process.env.GROQ_API_KEY?.trim() ?? ""}`,
-            "Content-Type": "application/json",
+    ? (request) => {
+        const send = (apiKey: string) => dependencies.groqPost!(
+          `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
+          {
+            model: request.model,
+            messages: [
+              { role: "system", content: request.system },
+              { role: "user", content: request.user },
+            ],
+            temperature: request.temperature,
+            [request.maxTokenField]: request.maxTokens,
+            ...(request.reasoning?.format
+              ? { reasoning_format: request.reasoning.format }
+              : {}),
+            ...(request.reasoning?.effort
+              ? { reasoning_effort: request.reasoning.effort }
+              : {}),
+            ...(request.reasoning?.include !== undefined
+              ? { include_reasoning: request.reasoning.include }
+              : {}),
+            response_format: request.responseFormat,
           },
-          timeout: request.timeoutMs,
-        },
-      )
+          {
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            timeout: request.timeoutMs,
+          },
+        );
+        const apiKeys = getGroqApiKeys();
+        return apiKeys.length > 0
+          ? executeGroqRequestWithApiKeyFallback(apiKeys, send)
+          : send("");
+      }
     : undefined;
   let raw: string;
   try {

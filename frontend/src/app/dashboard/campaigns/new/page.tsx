@@ -2790,11 +2790,6 @@ function CampaignEntry({ search }: { search: string }) {
   const latestBuilderRevisionIdRef = useRef<string | null>(null);
   const builderFunnelStartedRef = useRef(false);
   const campaignSubmittingRef = useRef(false);
-  const builderAutosaveRootRef = useRef<HTMLDivElement | null>(null);
-  const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const builderAutosaveRestoringRef = useRef(false);
-  const pendingBuilderAutosaveRef = useRef<ReturnType<typeof JSON.parse> | null>(null);
-  const [builderAutosaveState, setBuilderAutosaveState] = useState<"idle" | "saved" | "restored">("idle");
 
   const builderStartKey = !start || start.kind === "invalid" || start.kind === "completed"
     ? "none"
@@ -3203,6 +3198,11 @@ function CampaignBuilder({
   builderPatchHistory: Record<string, unknown>[];
   campaignSubmittingRef: React.MutableRefObject<boolean>;
 }) {
+  const builderAutosaveRootRef = useRef<HTMLDivElement | null>(null);
+  const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const builderAutosaveRestoringRef = useRef(false);
+  const pendingBuilderAutosaveRef = useRef<ReturnType<typeof JSON.parse> | null>(null);
+  const [builderAutosaveState, setBuilderAutosaveState] = useState<"idle" | "saved" | "restored">("idle");
   const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
   const [prefill] = useState(() => templatePrefill(start));
   const [freshAiObjectiveRecommendation, setFreshAiObjectiveRecommendation] = useState<{

@@ -143,7 +143,17 @@ const upload = multer({
 function getAuthenticatedUserId(
   req: Request,
 ): string | undefined {
-  return getAuth(req).userId ?? undefined;
+  const auth = getAuth(req);
+  return auth.isAuthenticated && auth.userId ? auth.userId : undefined;
+}
+
+function requireAuthenticatedUserMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!requireAuthenticatedUser(req, res)) return;
+  next();
 }
 
 function requireAuthenticatedUser(
@@ -433,14 +443,22 @@ function parseGooglePack(
 
   if (
     !isString(pack.campaignType) ||
+    pack.campaignType.length > 100 ||
     !isString(pack.formatLabel) ||
+    pack.formatLabel.length > 200 ||
     !isString(pack.finalUrl) ||
+    pack.finalUrl.length > 2048 ||
+    !/^https?:\/\//i.test(pack.finalUrl) ||
     !isStringArray(pack.headlines) ||
     !isStringArray(pack.longHeadlines) ||
     !isStringArray(pack.descriptions) ||
+    pack.headlines.length > 50 ||
+    pack.longHeadlines.length > 50 ||
+    pack.descriptions.length > 50 ||
+    [...pack.headlines, ...pack.longHeadlines, ...pack.descriptions].some((t) => t.length > 500) ||
     (
       pack.subFormat !== undefined &&
-      !isString(pack.subFormat)
+      (!isString(pack.subFormat) || pack.subFormat.length > 100)
     ) ||
     (
       pack.imageUrl !== undefined &&
@@ -1004,6 +1022,7 @@ router.get(
 
 router.post(
   "/upload",
+  requireAuthenticatedUserMiddleware,
   uploadSingleFile,
   async (req: Request, res: Response) => {
     const userId = requireAuthenticatedUser(req, res);

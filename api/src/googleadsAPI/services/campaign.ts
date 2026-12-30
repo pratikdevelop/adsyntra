@@ -548,10 +548,15 @@ export const renameCampaign = async (
 
         const accessToken = await getProviderAccessToken(userId, "googleAds");
 
-        const resourceName = `${customerId}/campaigns/${campaignId}`;
+        const digits = String(customerId).trim().replace(/^customers\//i, "").replace(/-/g, "");
+        if (!/^\d+$/.test(digits)) {
+            throw new Error("Invalid GOOGLE_ADS_CUSTOMER_ID");
+        }
+        const normalizedCustomerResource = `customers/${digits}`;
+        const resourceName = `${normalizedCustomerResource}/campaigns/${campaignId}`;
 
         const response = await fetch(
-            `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${customerId}/campaigns:mutate`,
+            `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${normalizedCustomerResource}/campaigns:mutate`,
             {
                 method: "POST",
                 headers: {

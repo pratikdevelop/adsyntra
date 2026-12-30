@@ -1,6 +1,6 @@
 import { campaignAutoFix } from "../utils/campaign-autofix.js";
 import { hasUnsupportedAdvertisingClaims } from "../utils/advertising-claims.js";
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { getAuth } from "@clerk/express";
 import { Types } from "mongoose";
 import { ProviderHttpError } from "../services/provider-api-resilience.js";
@@ -2875,6 +2875,7 @@ router.post(
                 userId,
                 provider: "googleAds",
                 isSelected: true,
+                status: "active",
             })
                 .select("externalAccountId")
                 .lean();
@@ -2994,10 +2995,26 @@ router.post(
     },
 );
 
+function requireCampaignAuthMiddleware(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+): void {
+    const auth = getAuth(req);
+    if (!auth.isAuthenticated || !auth.userId) {
+        res.status(401).json({
+            success: false,
+            message: "Authentication required.",
+        });
+        return;
+    }
+    next();
+}
+
 /**
  * Create a Campaign
  */
-router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
+router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Request, res: Response) => {
     try {
         const auth = getAuth(req);
         const { userId } = auth;
@@ -3213,7 +3230,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
         try {
             campaign = await CampaignModel.create({
                 ownerUserId: userId,
-                ...(idempotencyKey ? { idempotencyKey } : {}),
+                ...(idempotencyKey && !execution.validateOnly ? { idempotencyKey } : {}),
                 ...(request.onboardingRunId
                     ? { onboardingRunId: request.onboardingRunId }
                     : {}),
@@ -3234,6 +3251,17 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     providers: request.platforms,
                     requestId: idempotencyKey!,
                     lastError: getErrorMessage(error),
+                });
+            }
+            if (
+                error &&
+                typeof error === "object" &&
+                (error as { code?: unknown }).code === 11000 &&
+                idempotencyKey
+            ) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A campaign request with this idempotency key is already being processed. Wait a moment and refresh before retrying.",
                 });
             }
             throw error;
@@ -3303,6 +3331,7 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     "googleAds",
                     googleRequest.providerCampaignType,
                     execution.validateOnly,
+                    googleRequest.configuration,
                 );
                 if (!googleCreateGate.allowed) {
                     throw new CampaignRequestValidationError(
@@ -3329,7 +3358,24 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                 const campaignType =
                     googleRequest.providerCampaignType.trim().toUpperCase();
 
-                // // 1. Get authenticated Google Ads context.
+                // // 1. Verify active Google Ads account ownership and build context.
+                const activeGoogleAccounts = await AdAccountModel.find({
+                    userId,
+                    provider: "googleAds",
+                    status: "active",
+                })
+                    .select("externalAccountId")
+                    .lean();
+                const requestedGoogleId = normalizeGoogleAccountId(googleRequest.accountId);
+                const ownsActiveGoogleAccount = activeGoogleAccounts.some(
+                    (acc) => normalizeGoogleAccountId(acc.externalAccountId) === requestedGoogleId,
+                );
+                if (!ownsActiveGoogleAccount) {
+                    throw new CampaignRequestValidationError(
+                        "The selected Google Ads account does not belong to this user or is not active.",
+                    );
+                }
+
                 const context = await getGoogleAdsCreationContext(
                     userId,
                     googleRequest.accountId,
@@ -3709,8 +3755,8 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     const biddingOptions: Record<string, number> = {};
                     const targetCpa = optionalConfigNumber(campaignDraft, ["targetCpaAmount"], "Demand Gen target CPA");
                     const targetRoas = optionalConfigNumber(campaignDraft, ["targetRoasAmount", "targetRoas"], "Demand Gen target ROAS");
-                    if (targetCpa !== null) biddingOptions.targetCpa = targetCpa;
-                    if (targetRoas !== null) biddingOptions.targetRoas = targetRoas;
+                    if (targetCpa !== undefined && targetCpa !== null) biddingOptions.targetCpa = targetCpa;
+                    if (targetRoas !== undefined && targetRoas !== null) biddingOptions.targetRoas = targetRoas;
 
                     const finalUrl = requireConfigString(
                         demandDraft,
@@ -4052,15 +4098,18 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                     const campaignDraft = requireConfigObject(flowInput.campaign, "Google App campaign configuration");
                     const budgetDraft = requireConfigObject(campaignDraft.campaignBudget, "Google App campaignBudget");
                     const adDraft = isRecord(flowInput.ad) ? flowInput.ad : {};
-                    const appId = typeof campaignDraft.app_campaign_setting === "object"
-                        ? String((campaignDraft.app_campaign_setting as any).app_id ?? "").trim()
+                    const appCampaignSetting = isRecord(campaignDraft.app_campaign_setting)
+                        ? campaignDraft.app_campaign_setting
+                        : null;
+                    const appId = appCampaignSetting
+                        ? String(appCampaignSetting.app_id ?? "").trim()
                         : "";
-                    const appStore = typeof campaignDraft.app_campaign_setting === "object"
-                        ? String((campaignDraft.app_campaign_setting as any).app_store ?? "").trim().toUpperCase()
+                    const appStore = appCampaignSetting
+                        ? String(appCampaignSetting.app_store ?? "").trim().toUpperCase()
                         : "";
                     const subtype = String(campaignDraft.advertising_channel_sub_type ?? "APP_CAMPAIGN").toUpperCase();
-                    const biddingStrategyGoalType = typeof campaignDraft.app_campaign_setting === "object"
-                        ? String((campaignDraft.app_campaign_setting as Record<string, unknown>).bidding_strategy_goal_type ?? "").trim().toUpperCase()
+                    const biddingStrategyGoalType = appCampaignSetting
+                        ? String(appCampaignSetting.bidding_strategy_goal_type ?? "").trim().toUpperCase()
                         : "";
                     if (!appId || !["GOOGLE_APP_STORE", "APPLE_APP_STORE"].includes(appStore)) {
                         throw new CampaignRequestValidationError(
@@ -4103,8 +4152,15 @@ router.post("/", campaignAutoFix, async (req: Request, res: Response) => {
                             appStore: appStore as "GOOGLE_APP_STORE" | "APPLE_APP_STORE",
                             biddingStrategyGoalType: biddingStrategyGoalType as CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategyGoalType"],
                             biddingStrategy: biddingStrategy as CreateGoogleAdsAppCampaignFlowInput["campaign"]["biddingStrategy"],
-                            ...(targetCpa !== null ? { biddingOptions: { targetCpa } } : {}),
-                            ...(targetRoas !== null ? { biddingOptions: { targetRoas } } : {}),
+                            ...((targetCpa !== undefined && targetCpa !== null) ||
+                            (targetRoas !== undefined && targetRoas !== null)
+                                ? {
+                                      biddingOptions: {
+                                          ...(targetCpa !== undefined && targetCpa !== null ? { targetCpa } : {}),
+                                          ...(targetRoas !== undefined && targetRoas !== null ? { targetRoas } : {}),
+                                      },
+                                  }
+                                : {}),
                             ...(typeof campaignDraft.startDate === "string" ? { startDate: campaignDraft.startDate } : {}),
                             ...(typeof campaignDraft.endDate === "string" ? { endDate: campaignDraft.endDate } : {}),
                             containsEuPoliticalAdvertising:
@@ -8908,6 +8964,7 @@ router.get("/", async (req: Request, res: Response) => {
                 userId,
                 provider: "googleAds",
                 isSelected: true,
+                status: "active",
             })
                 .select("externalAccountId")
                 .lean(),
@@ -8916,6 +8973,7 @@ router.get("/", async (req: Request, res: Response) => {
                 userId,
                 provider: "metaAds",
                 isSelected: true,
+                status: "active",
             })
                 .select("externalAccountId")
                 .lean(),
@@ -8984,7 +9042,7 @@ router.get("/", async (req: Request, res: Response) => {
 
         return res.status(500).json({
             success: false,
-            message: getErrorMessage(error),
+            message: "Unable to load campaigns right now.",
         });
     }
 });
@@ -10058,6 +10116,7 @@ router.post("/rename", async (req: Request, res: Response) => {
             userId,
             provider,
             isSelected: true,
+            status: "active",
         })
             .select("externalAccountId")
             .lean();
@@ -10077,11 +10136,21 @@ router.post("/rename", async (req: Request, res: Response) => {
 
         try {
             if (provider === "googleAds") {
+                const customerId = String(accountId)
+                    .trim()
+                    .replace(/^customers\//i, "")
+                    .replace(/-/g, "");
+                if (!/^\d+$/.test(customerId)) {
+                    return res.status(409).json({
+                        success: false,
+                        message: "The selected Google Ads customer ID is invalid.",
+                    });
+                }
                 providerResponse = await renameGoogleCampaign(
                     userId,
                     normalizedCampaignId,
                     newName,
-                    accountId,
+                    `customers/${customerId}`,
                     false,
                 );
             } else {
@@ -10192,7 +10261,6 @@ router.post("/rename", async (req: Request, res: Response) => {
                 newName,
                 providerUpdated: true,
                 databaseUpdated: false,
-                error: getErrorMessage(databaseError),
             });
         }
 
@@ -10212,7 +10280,7 @@ router.post("/rename", async (req: Request, res: Response) => {
 
         return res.status(500).json({
             success: false,
-            message: getErrorMessage(error),
+            message: "Unable to rename campaign right now.",
         });
     }
 });
@@ -10301,6 +10369,7 @@ router.post("/status", async (req: Request, res: Response) => {
             userId,
             provider: providerKey,
             isSelected: true,
+            status: "active",
         })
             .select("externalAccountId")
             .lean();
@@ -10424,11 +10493,13 @@ router.post("/status", async (req: Request, res: Response) => {
                             status: newStatus,
                         },
                     };
+                    providerData.providerStatus = newStatus;
+                    providerData.deliveryStatus = newStatus;
 
                     providerData.lastSyncedAt = new Date();
 
                     campaignDocument.markModified(
-                        `providers.${providerKey}.configuration`,
+                        `providers.${providerKey}`,
                     );
 
                     await campaignDocument.save();
@@ -10451,7 +10522,6 @@ router.post("/status", async (req: Request, res: Response) => {
                 newStatus,
                 providerUpdated: true,
                 databaseUpdated: false,
-                error: getErrorMessage(databaseError),
             });
         }
 
@@ -10472,7 +10542,7 @@ router.post("/status", async (req: Request, res: Response) => {
 
         return res.status(500).json({
             success: false,
-            message: getErrorMessage(error),
+            message: "Unable to update campaign status right now.",
         });
     }
 });
@@ -10516,6 +10586,7 @@ router.delete(
                 userId,
                 provider: providerKey,
                 isSelected: true,
+                status: "active",
             })
                 .select("externalAccountId")
                 .lean();
@@ -10617,21 +10688,22 @@ router.delete(
                             ? configuration.campaign
                             : {};
 
+                        const deletedStatus =
+                            providerKey === "googleAds" ? "REMOVED" : "DELETED";
                         providerData.configuration = {
                             ...configuration,
                             campaign: {
                                 ...existingCampaignConfiguration,
-                                status:
-                                    providerKey === "googleAds"
-                                        ? "REMOVED"
-                                        : "DELETED",
+                                status: deletedStatus,
                             },
                         };
+                        providerData.providerStatus = deletedStatus;
+                        providerData.deliveryStatus = deletedStatus;
 
                         providerData.lastSyncedAt = new Date();
 
                         campaignDocument.markModified(
-                            `providers.${providerKey}.configuration`,
+                            `providers.${providerKey}`,
                         );
 
                         await campaignDocument.save();
@@ -10653,7 +10725,6 @@ router.delete(
                     campaignId: normalizedCampaignId,
                     providerUpdated: true,
                     databaseUpdated: false,
-                    error: getErrorMessage(databaseError),
                 });
             }
 
@@ -10675,7 +10746,7 @@ router.delete(
 
             return res.status(500).json({
                 success: false,
-                message: getErrorMessage(error),
+                message: "Unable to delete campaign right now.",
             });
         }
     },
@@ -10709,6 +10780,7 @@ async function withGoogleAdsLookup(
             userId,
             provider: "googleAds",
             isSelected: true,
+            status: "active",
         })
             .select("externalAccountId")
             .lean();

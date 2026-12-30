@@ -112,9 +112,22 @@ export function autoFixCampaign(body: Obj): { fixes: string[]; errors: string[] 
                 draft[key] = safe;
                 if (!safe && key !== "description") errors.push(`Rewrite the Meta ${key} without offers or guarantees.`);
             }
-            const url = checkUrl(draft.destinationUrl || draft.destination?.url || body.websiteUrl, "Meta destination URL");
-            draft.destinationUrl = url;
-            if (draft.destination) draft.destination.url = url;
+            const destinationType = String(
+                draft.destinationType || draft.destination?.type || "",
+            ).trim().toUpperCase();
+            const hasExistingPost = Boolean(
+                typeof draft.existingPostId === "string" && draft.existingPostId.trim(),
+            );
+            const rawMetaUrl = draft.destinationUrl || draft.destination?.url || body.websiteUrl;
+            const requiresWebsiteUrl =
+                !hasExistingPost &&
+                !["INSTANT_FORM", "MESSAGING", "APP"].includes(destinationType) &&
+                Boolean(rawMetaUrl || destinationType === "WEBSITE");
+            if (requiresWebsiteUrl) {
+                const url = checkUrl(rawMetaUrl, "Meta destination URL");
+                draft.destinationUrl = url;
+                if (draft.destination) draft.destination.url = url;
+            }
         }
     }
 

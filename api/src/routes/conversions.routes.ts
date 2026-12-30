@@ -134,7 +134,7 @@ async function googleSearch<T = JsonRecord>(
   query: string,
 ): Promise<T[]> {
   const url = `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/googleAds:search`;
-  let response: Response;
+  let response: globalThis.Response;
   try {
     response = await fetch(url, {
       method: "POST",
@@ -417,7 +417,7 @@ async function metaMutate(
   params?: URLSearchParams,
 ): Promise<JsonRecord> {
   const url = new URL(`https://graph.facebook.com/${context.apiVersion}/${path.replace(/^\/+/, "")}`);
-  let response: Response;
+  let response: globalThis.Response;
   if (method === "DELETE") {
     params?.forEach((value, key) => url.searchParams.set(key, value));
     response = await fetch(url, {
@@ -520,7 +520,12 @@ function sendError(res: Response, error: unknown) {
   if (statusCode >= 500) console.error("Conversion tracking route error:", error);
   return res.status(statusCode).json({
     success: false,
-    message: typeof candidate.message === "string" ? candidate.message : "Conversion tracking request failed.",
+    message:
+      statusCode >= 500
+        ? "Conversion tracking request failed."
+        : typeof candidate.message === "string"
+          ? candidate.message
+          : "Conversion tracking request failed.",
     ...(statusCode < 500 && candidate.details ? { details: candidate.details } : {}),
   });
 }
@@ -640,6 +645,7 @@ function requestWebsiteHtml(url: URL, address: string, family: number): Promise<
       lookup: pinnedLookup,
     };
 
+    let activeRequest: import("node:http").ClientRequest | null = null;
     const onResponse = (response: import("node:http").IncomingMessage) => {
       const statusCode = response.statusCode ?? 0;
       const location = typeof response.headers.location === "string" ? response.headers.location : null;
@@ -658,7 +664,9 @@ function requestWebsiteHtml(url: URL, address: string, family: number): Promise<
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         bytes += buffer.length;
         if (bytes > 1_000_000) {
-          response.destroy(new Error("The website HTML is larger than the 1 MB verification limit."));
+          const limitError = new Error("The website HTML is larger than the 1 MB verification limit.");
+          activeRequest?.destroy(limitError);
+          response.destroy(limitError);
           return;
         }
         chunks.push(buffer);
@@ -676,6 +684,7 @@ function requestWebsiteHtml(url: URL, address: string, family: number): Promise<
     const request = url.protocol === "https:"
       ? httpsRequest({ ...options, servername: url.hostname }, onResponse)
       : httpRequest(options, onResponse);
+    activeRequest = request;
 
     request.setTimeout(12_000, () => request.destroy(new Error("The website did not respond within 12 seconds.")));
     request.on("error", reject);

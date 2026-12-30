@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
+import { getServerApiBaseUrl } from "@/lib/api-base-url";
 
 export async function GET(request: Request) {
   try {
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
       );
     }
 
-    const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
+    const backendUrl = getServerApiBaseUrl();
     const requestUrl = new URL(request.url);
     const provider = requestUrl.searchParams.get("provider");
 
@@ -33,22 +34,32 @@ export async function GET(request: Request) {
       },
     );
 
-    return NextResponse.json(response.data, { status: response.status });
+    return NextResponse.json(response.data, {
+      status: response.status,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      const status =
+        error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
+          ? 504
+          : error.response?.status || 502;
       return NextResponse.json(
         error.response?.data || {
           success: false,
-          message: "Unable to load campaign capability registry from the API.",
+          message:
+            status === 504
+              ? "Loading campaign capabilities timed out."
+              : "Unable to load campaign capability registry from the API.",
         },
-        { status: error.response?.status || 502 },
+        { status },
       );
     }
 
     return NextResponse.json(
       {
         success: false,
-        message: error instanceof Error ? error.message : "Internal server error.",
+        message: "Internal server error.",
       },
       { status: 500 },
     );

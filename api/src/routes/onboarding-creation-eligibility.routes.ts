@@ -91,7 +91,7 @@ function metaExistingAdAccounts(accounts: unknown[]): MetaExistingAdAccount[] {
     const rawStatus = record.accountStatus ?? record.account_status ?? record.status;
     const status = typeof rawStatus === "number" && Number.isInteger(rawStatus)
       ? rawStatus
-      : typeof rawStatus === "string" && /^\\d+$/.test(rawStatus.trim())
+      : typeof rawStatus === "string" && /^\d+$/.test(rawStatus.trim())
         ? Number(rawStatus.trim())
         : null;
     return { name: accountName(account), status };

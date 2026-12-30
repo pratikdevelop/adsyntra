@@ -95,15 +95,9 @@ const aiCampaignDraftLimiter = createPerUserAiLimiter({
   message: "Too many AI campaign draft requests. Please wait a moment and try again.",
 });
 
-const providerDraftAssetUploadLimiter = rateLimit({
-  windowMs: 60_000,
+const providerDraftAssetUploadLimiter = createPerUserAiLimiter({
   limit: 8,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many provider asset uploads. Please wait before trying again.",
-  },
+  message: "Too many provider asset uploads. Please wait before trying again.",
 });
 
 function getAuthenticatedUserId(req: Request): string | null {
@@ -2766,7 +2760,15 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       ? (error as { statusCode: number }).statusCode
       : 500;
     console.error("AI campaign provider asset upload failed:", error instanceof Error ? error.message : "unknown error");
-    return sendError(res, statusCode, error instanceof Error ? error.message : "Unable to upload this Asset Library image to the selected provider account.");
+    return sendError(
+      res,
+      statusCode,
+      statusCode >= 500
+        ? "Unable to upload this Asset Library image to the selected provider account."
+        : error instanceof Error
+          ? error.message
+          : "Unable to upload this Asset Library image to the selected provider account.",
+    );
   }
 });
 
@@ -2850,11 +2852,17 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
   if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   let input;
+  const hasNonEmptyBody = req.body !== undefined && (
+    typeof req.body !== "object" ||
+    req.body === null ||
+    Array.isArray(req.body) ||
+    Object.keys(req.body).length > 0
+  );
   try {
     input = parseUpdateOnboardingRun(req.body ?? {});
   } catch (error) {
     // An empty body is valid when the user is continuing with the saved platform choices.
-    if (req.body && Object.keys(req.body).length > 0) {
+    if (hasNonEmptyBody) {
       return sendError(res, 400, error instanceof Error ? error.message : "Invalid provider selection.");
     }
     input = {};
@@ -2864,6 +2872,9 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
     if (run.mode !== "beginner") return sendError(res, 409, "This step is available only in beginner onboarding.");
+    if (["completed", "failed", "blocked"].includes(run.status)) {
+      return sendError(res, 409, `Onboarding run cannot return to provider connections from status "${run.status}".`);
+    }
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
     if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
     if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
@@ -2883,12 +2894,25 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
   if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
-  if (req.body && Object.keys(req.body).length > 0) return sendError(res, 400, "This completion endpoint does not accept a request body.");
+  if (
+    req.body !== undefined &&
+    (
+      typeof req.body !== "object" ||
+      req.body === null ||
+      Array.isArray(req.body) ||
+      Object.keys(req.body).length > 0
+    )
+  ) {
+    return sendError(res, 400, "This completion endpoint does not accept a request body.");
+  }
 
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
     if (run.mode !== "beginner") return sendError(res, 409, "Only beginner onboarding can be completed without provider connections.");
+    if (["failed", "blocked"].includes(run.status)) {
+      return sendError(res, 409, `Onboarding run cannot be completed from status "${run.status}".`);
+    }
     if (
       run.aiCampaignDraftGeneration?.status === "GENERATING" &&
       !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftGeneration)
@@ -2915,6 +2939,7 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
         _id: req.params.runId,
         clerkUserId,
         mode: "beginner",
+        status: { $nin: ["failed", "blocked"] },
         $or: [
           { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
           { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
@@ -2994,6 +3019,10 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+
+    if (["completed", "failed", "blocked"].includes(run.status)) {
+      return sendError(res, 409, `Onboarding run cannot be updated after reaching status "${run.status}".`);
+    }
 
     if (run.mode === "beginner") {
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();

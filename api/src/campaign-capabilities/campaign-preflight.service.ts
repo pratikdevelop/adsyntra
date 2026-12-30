@@ -204,7 +204,7 @@ export function evaluateCampaignCapabilityPreflight(
         status: "passed",
         message: "Meta reports that ads_management is granted for the connected identity.",
       });
-    } else if (input.adsManagementPermission === "unknown") {
+    } else if (!input.adsManagementPermission || input.adsManagementPermission === "unknown") {
       checks.push({
         id: "provider-permission",
         label: "Meta ads_management permission",

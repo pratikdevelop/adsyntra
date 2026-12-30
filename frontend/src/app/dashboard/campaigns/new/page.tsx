@@ -2700,9 +2700,9 @@ function CampaignEntry({ search }: { search: string }) {
     : start?.kind === "restored" ? "TEMPLATE" : "MANUAL";
   const [decisionDraftId, setDecisionDraftId] = useState("");
   const [builderPatchHistory, setBuilderPatchHistory] = useState<Record<string, unknown>[]>([]);
-  const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
   const latestBuilderRevisionIdRef = useRef<string | null>(null);
   const builderFunnelStartedRef = useRef(false);
+  const campaignSubmittingRef = useRef(false);
 
   const builderStartKey = !start || start.kind === "invalid" || start.kind === "completed"
     ? "none"
@@ -2868,106 +2868,6 @@ function CampaignEntry({ search }: { search: string }) {
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [submitAttemptCount, setSubmitAttemptCount] = useState(0);
-  const [lastInvalidField, setLastInvalidField] = useState<CampaignFieldKey | null>(null);
-  const fieldRefs = useRef<Partial<Record<CampaignFieldKey, HTMLElement | null>>>({});
-
-  const bindFieldRef = (key: CampaignFieldKey) => (element: HTMLElement | null) => {
-    fieldRefs.current[key] = element;
-  };
-
-  const bindFieldRefs = (...keys: CampaignFieldKey[]) => (element: HTMLElement | null) => {
-    keys.forEach((key) => {
-      fieldRefs.current[key] = element;
-    });
-  };
-
-  const clearFieldError = (key: CampaignFieldKey) => {
-    setFieldErrors((current) => {
-      if (!current[key]) return current;
-      const next = { ...current };
-      delete next[key];
-      return next;
-    });
-    setLastInvalidField((current) => current === key ? null : current);
-  };
-
-  const clearFieldErrors = (keys: CampaignFieldKey[]) => {
-    setFieldErrors((current) => {
-      const next = { ...current };
-      keys.forEach((key) => delete next[key]);
-      return next;
-    });
-    setLastInvalidField((current) => current && keys.includes(current) ? null : current);
-  };
-
-  const fieldError = (key: CampaignFieldKey) => (
-    <InlineFieldError
-      fieldKey={key}
-      error={fieldErrors[key]}
-      animationKey={submitAttemptCount}
-      shake={lastInvalidField === key}
-    />
-  );
-
-  const nativeFieldProps = (key: CampaignFieldKey) =>
-    campaignFieldAriaProps(key, fieldErrors[key]);
-
-  const muiFieldProps = (
-    key: CampaignFieldKey,
-    existingInputProps?: Record<string, unknown>,
-    renderHelperText = true,
-  ) =>
-    campaignFieldInputProps(
-      key,
-      fieldErrors[key],
-      submitAttemptCount,
-      lastInvalidField === key,
-      existingInputProps,
-      renderHelperText,
-    );
-
-  const failField = (keys: CampaignFieldKey | CampaignFieldKey[], message: string) => {
-    const orderedKeys = [...new Set(Array.isArray(keys) ? keys : [keys])];
-    if (!orderedKeys.length) return false;
-    setFieldErrors((current) => ({
-      ...current,
-      ...Object.fromEntries(orderedKeys.map((key) => [key, message])),
-    }));
-    setError("");
-    setLastInvalidField(orderedKeys[0]);
-    setSubmitAttemptCount((count) => count + 1);
-    return false;
-  };
-
-  const failGlobal = (message: string) => {
-    setError(message);
-    setLastInvalidField(null);
-    setSubmitAttemptCount((count) => count + 1);
-    return false;
-  };
-
-  const handleBuilderFieldChangeCapture = (event: any) => {
-    const target = event.target as HTMLElement | null;
-    const field = target?.closest?.("[data-campaign-field-key]") as HTMLElement | null;
-    const key = field?.dataset?.campaignFieldKey as CampaignFieldKey | undefined;
-    if (key) clearFieldError(key);
-  };
-
-  useEffect(() => {
-    if (!lastInvalidField || !submitAttemptCount) return;
-    const target = fieldRefs.current[lastInvalidField];
-    if (!target) return;
-
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
-    const focusTarget = target.matches("input, textarea, select, button, [tabindex]")
-      ? target
-      : target.querySelector<HTMLElement>("input, textarea, select, button, [tabindex]");
-    focusTarget?.focus({ preventScroll: true });
-  }, [submitAttemptCount, lastInvalidField, step]);
-
   useEffect(() => {
     let active = true;
     setExplicit(null);
@@ -3107,7 +3007,7 @@ function CampaignEntry({ search }: { search: string }) {
     <CampaignBuilder key={builderStartKey} start={start} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
       recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
-      decisionDraftId={decisionDraftId} />
+      decisionDraftId={decisionDraftId} builderPatchHistory={builderPatchHistory} />
   );
 }
 
@@ -3188,7 +3088,7 @@ function StarterAlternatives({ start, platform }: {
 
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
-  recordBuilderEvent, decisionSource, decisionDraftId,
+  recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory,
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>;
   decisionDraftId: string;
@@ -3203,7 +3103,9 @@ function CampaignBuilder({
     options?: { keepalive?: boolean },
   ) => Promise<boolean>;
   decisionSource: AiDecisionEventSource;
+  builderPatchHistory: Record<string, unknown>[];
 }) {
+  const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
   const [prefill] = useState(() => templatePrefill(start));
   const [freshAiObjectiveRecommendation, setFreshAiObjectiveRecommendation] = useState<{
     objective: SharedBusinessObjective | null;
@@ -3324,6 +3226,106 @@ function CampaignBuilder({
 
   const [error, setError] = useState("");
   const [step, setStep] = useState(1);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [submitAttemptCount, setSubmitAttemptCount] = useState(0);
+  const [lastInvalidField, setLastInvalidField] = useState<CampaignFieldKey | null>(null);
+  const fieldRefs = useRef<Partial<Record<CampaignFieldKey, HTMLElement | null>>>({});
+
+  const bindFieldRef = (key: CampaignFieldKey) => (element: HTMLElement | null) => {
+    fieldRefs.current[key] = element;
+  };
+
+  const bindFieldRefs = (...keys: CampaignFieldKey[]) => (element: HTMLElement | null) => {
+    keys.forEach((key) => {
+      fieldRefs.current[key] = element;
+    });
+  };
+
+  const clearFieldError = (key: CampaignFieldKey) => {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setLastInvalidField((current) => current === key ? null : current);
+  };
+
+  const clearFieldErrors = (keys: CampaignFieldKey[]) => {
+    setFieldErrors((current) => {
+      const next = { ...current };
+      keys.forEach((key) => delete next[key]);
+      return next;
+    });
+    setLastInvalidField((current) => current && keys.includes(current) ? null : current);
+  };
+
+  const fieldError = (key: CampaignFieldKey) => (
+    <InlineFieldError
+      fieldKey={key}
+      error={fieldErrors[key]}
+      animationKey={submitAttemptCount}
+      shake={lastInvalidField === key}
+    />
+  );
+
+  const nativeFieldProps = (key: CampaignFieldKey) =>
+    campaignFieldAriaProps(key, fieldErrors[key]);
+
+  const muiFieldProps = (
+    key: CampaignFieldKey,
+    existingInputProps?: Record<string, unknown>,
+    renderHelperText = true,
+  ) =>
+    campaignFieldInputProps(
+      key,
+      fieldErrors[key],
+      submitAttemptCount,
+      lastInvalidField === key,
+      existingInputProps,
+      renderHelperText,
+    );
+
+  const failField = (keys: CampaignFieldKey | CampaignFieldKey[], message: string) => {
+    const orderedKeys = [...new Set(Array.isArray(keys) ? keys : [keys])];
+    if (!orderedKeys.length) return false;
+    setFieldErrors((current) => ({
+      ...current,
+      ...Object.fromEntries(orderedKeys.map((key) => [key, message])),
+    }));
+    setError("");
+    setLastInvalidField(orderedKeys[0]);
+    setSubmitAttemptCount((count) => count + 1);
+    return false;
+  };
+
+  const failGlobal = (message: string) => {
+    setError(message);
+    setLastInvalidField(null);
+    setSubmitAttemptCount((count) => count + 1);
+    return false;
+  };
+
+  const handleBuilderFieldChangeCapture = (event: any) => {
+    const target = event.target as HTMLElement | null;
+    const field = target?.closest?.("[data-campaign-field-key]") as HTMLElement | null;
+    const key = field?.dataset?.campaignFieldKey as CampaignFieldKey | undefined;
+    if (key) clearFieldError(key);
+  };
+
+  useEffect(() => {
+    if (!lastInvalidField || !submitAttemptCount) return;
+    const target = fieldRefs.current[lastInvalidField];
+    if (!target) return;
+
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
+    const focusTarget = target.matches("input, textarea, select, button, [tabindex]")
+      ? target
+      : target.querySelector<HTMLElement>("input, textarea, select, button, [tabindex]");
+    focusTarget?.focus({ preventScroll: true });
+  }, [submitAttemptCount, lastInvalidField, step]);
+
   // Tracks the furthest wizard step reached so completed steps can be reopened directly.
   const [furthestStep, setFurthestStep] = useState(1);
   // Shared campaign brief.
@@ -3536,6 +3538,7 @@ function CampaignBuilder({
   const [googleAppTargetRoas, setGoogleAppTargetRoas] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleAppTargetRoas);
   const [googleAppHeadlines, setGoogleAppHeadlines] = useState(prefill.googleHeadlines);
   const [googleAppDescriptions, setGoogleAppDescriptions] = useState(prefill.googleDescriptions);
+  const [, setGoogleAppImageUrls] = useState("");
   const [
     googleAppEngagementAudienceResource,
     setGoogleAppEngagementAudienceResource,
@@ -9310,6 +9313,7 @@ function CampaignBuilder({
     }
 
     const pageId = metaPageId.trim();
+    const selectedPage = metaPageOptions.find((page) => page.id === pageId);
 
     // Check that the user selected a real Facebook Page.
     if (
@@ -11737,6 +11741,7 @@ function CampaignBuilder({
   };
 
   const submitCampaignRequest = async () => {
+    if (campaignSubmittingRef.current) return;
     if (!apiPayloadPreview) {
       setCampaignApiError(
         "Prepare the unified campaign request before submitting.",
@@ -11802,6 +11807,7 @@ function CampaignBuilder({
     });
 
     try {
+      campaignSubmittingRef.current = true;
       setCampaignSubmitting(true);
       setCampaignApiError("");
       setCampaignApiResponse(null);
@@ -11872,6 +11878,7 @@ function CampaignBuilder({
           : "Unable to submit the campaign request.",
       );
     } finally {
+      campaignSubmittingRef.current = false;
       setCampaignSubmitting(false);
     }
   };
@@ -11908,6 +11915,7 @@ function CampaignBuilder({
     };
 
     try {
+      campaignSubmittingRef.current = true;
       setCampaignSubmitting(true);
       setRetryingMetaAction(action);
       setCampaignApiError("");
@@ -13906,9 +13914,6 @@ function CampaignBuilder({
       current.includes(asset.id) ? current : [...current, asset.id],
     );
     if (target === "meta") clearFieldError("metaCreativeImage");
-    if (target === "google-display" || target === "google-display-square") {
-      clearFieldError("googleDisplayImages");
-    }
     if (target === "demand-gen") {
       clearFieldError("googleDemandGenAssets");
       if (googleDemandGenFormat === "CAROUSEL") clearFieldError("googleDemandGenCarousel");
@@ -15009,7 +15014,7 @@ function CampaignBuilder({
       changes: [{ fieldPath, beforeValue, afterValue }],
     };
     const preview = previewCampaignBuilderPatch(proposal, context);
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: label });
+    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey: key, label });
     setAiCreativeError("");
     void recordBuilderEvent({
       eventType: "PATCH_PROPOSED",
@@ -27791,7 +27796,7 @@ function CampaignBuilder({
                         </div>
                       )}
 
-                    {liveApiResponse && (
+                    {process.env.NODE_ENV !== "production" && liveApiResponse && (
                       <details className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
                         <summary className="cursor-pointer text-xs font-semibold text-slate-700">
                           View raw backend response

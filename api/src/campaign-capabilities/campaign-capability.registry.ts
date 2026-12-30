@@ -14,7 +14,9 @@ function resolveGoogleAdsApiVersion(): string {
 }
 
 function resolveMetaApiVersion(): string {
-  const configured = process.env.META_GRAPH_API_VERSION?.trim();
+  const configured =
+    process.env.META_GRAPH_API_VERSION?.trim() ||
+    process.env.META_ADS_API_VERSION?.trim();
   return configured && /^v\d+\.\d+$/.test(configured) ? configured : "v26.0";
 }
 

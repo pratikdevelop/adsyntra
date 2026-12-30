@@ -634,7 +634,9 @@ function ThemePreferenceSync() {
   const pathname = usePathname();
   const router = useRouter();
   const initialLandingHandled = useRef(false);
-  const landingPreferenceRef = useRef<"overview" | "campaigns" | null>(null);
+  const [landingPreference, setLandingPreference] = useState<
+    "overview" | "campaigns" | null
+  >(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -702,10 +704,13 @@ function ThemePreferenceSync() {
             dashboard?: { defaultLandingPage?: "overview" | "campaigns" };
           };
         };
-        if (cancelled || preferenceEventReceived) return;
-        syncTheme(response.settings?.appearance?.theme ?? "system");
-        landingPreferenceRef.current =
-          response.settings?.dashboard?.defaultLandingPage ?? null;
+        if (cancelled) return;
+        if (!preferenceEventReceived) {
+          syncTheme(response.settings?.appearance?.theme ?? "system");
+        }
+        setLandingPreference(
+          response.settings?.dashboard?.defaultLandingPage ?? "overview",
+        );
       } catch {
         // Keep the browser's current theme when preference retrieval is unavailable.
       }
@@ -722,16 +727,18 @@ function ThemePreferenceSync() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return;
     if (initialLandingHandled.current) return;
-    if (pathname !== "/dashboard") return;
+    if (pathname !== "/dashboard") {
+      initialLandingHandled.current = true;
+      return;
+    }
 
-    const preference = landingPreferenceRef.current;
-    if (preference === null) return;
+    if (landingPreference === null) return;
 
     initialLandingHandled.current = true;
-    if (preference === "campaigns") {
+    if (landingPreference === "campaigns") {
       router.replace("/dashboard/campaigns");
     }
-  }, [isLoaded, isSignedIn, pathname, router]);
+  }, [isLoaded, isSignedIn, landingPreference, pathname, router]);
 
   return null;
 }

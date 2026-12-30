@@ -118,6 +118,16 @@ interface Finding {
   confidence: "high" | "moderate" | "inconclusive";
   limitation: string | null;
 }
+function safeExternalHref(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 interface Recommendation {
   id: string;
   title: string;
@@ -125,6 +135,7 @@ interface Recommendation {
   priority: "low" | "medium" | "high";
   proposedAction: { type: string; description: string };
   limitations: string[];
+  evidenceIds?: string[];
   advisoryOnly: true;
   demoOnly?: true;
 }
@@ -845,6 +856,13 @@ export default function CampaignInsightsPanel({
     [accountId, campaignId, provider],
   );
   const requestSequence = useRef(0);
+  const analyzingRef = useRef(false);
+  const budgetApplySubmittingRef = useRef(false);
+  const enableCampaignSubmittingRef = useRef(false);
+  const providerRecommendationSubmittingRef = useRef(false);
+  const budgetIdempotencyKeyRef = useRef<string | null>(null);
+  const enableIdempotencyKeyRef = useRef<string | null>(null);
+  const recommendationIdempotencyKeyRef = useRef<string | null>(null);
 
   const dates = useMemo(() => rangeDates(range, customSince, customUntil), [range, customSince, customUntil]);
   const validDates = /^\d{4}-\d{2}-\d{2}$/.test(dates.since)
@@ -888,7 +906,7 @@ export default function CampaignInsightsPanel({
     } finally {
       if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [backendUrl, campaignId, dates, provider, validDates]);
+  }, [backendUrl, campaignId, dates, provider, range, validDates]);
 
   useEffect(() => {
     if (!isDemoMode) void requestReport();
@@ -958,7 +976,8 @@ export default function CampaignInsightsPanel({
   };
 
   const explainWithAi = async () => {
-    if (!validDates || analyzing || (isDemoMode && !demoReport)) return;
+    if (!validDates || analyzing || analyzingRef.current || (isDemoMode && !demoReport)) return;
+    analyzingRef.current = true;
     const requestId = ++requestSequence.current;
     setAnalyzing(true);
     setError(null);
@@ -1015,6 +1034,7 @@ export default function CampaignInsightsPanel({
         ? String(requestError.response?.data?.message || requestError.message)
         : requestError instanceof Error ? requestError.message : "AI explanation could not be generated.");
     } finally {
+      analyzingRef.current = false;
       if (requestId === requestSequence.current) setAnalyzing(false);
     }
   };
@@ -1071,15 +1091,25 @@ export default function CampaignInsightsPanel({
       proposedAmount: guidance.recommendedDailyAmount,
       currency: guidance.currency ?? currency,
     };
+    budgetIdempotencyKeyRef.current = globalThis.crypto.randomUUID();
     setBudgetApplyChange(change);
     setBudgetApplyDialogOpen(true);
     void runBudgetApplyPreview(change);
   };
 
   const applyBudgetRecommendation = async () => {
-    if (!budgetApplyChange || !budgetApplyPreview?.providerValidated || !budgetApplyApproved || budgetApplyApplying) return;
+    if (
+      !budgetApplyChange ||
+      !budgetApplyPreview?.providerValidated ||
+      !budgetApplyApproved ||
+      budgetApplyApplying ||
+      budgetApplySubmittingRef.current
+    ) return;
+    budgetApplySubmittingRef.current = true;
     setBudgetApplyApplying(true);
     setBudgetApplyError(null);
+    const idempotencyKey =
+      budgetIdempotencyKeyRef.current ?? (budgetIdempotencyKeyRef.current = globalThis.crypto.randomUUID());
     try {
       const tokenResponse = await axios.get("/api/token");
       const token = tokenResponse.data?.token;
@@ -1098,13 +1128,14 @@ export default function CampaignInsightsPanel({
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
-            "Idempotency-Key": globalThis.crypto.randomUUID(),
+            "Idempotency-Key": idempotencyKey,
           },
         },
       );
       if (!response.data?.success || response.data?.applied !== true) {
         throw new Error(response.data?.message || "Google Ads did not confirm the budget update.");
       }
+      budgetIdempotencyKeyRef.current = null;
       setBudgetApplyComplete(true);
       setBudgetApplyApproved(false);
       setBudgetApplyPreview({
@@ -1113,12 +1144,13 @@ export default function CampaignInsightsPanel({
           ? "Budget applied successfully and recorded in campaign history."
           : "Budget applied successfully. The provider update succeeded, but no matching AdSyntra campaign history record was available.",
       });
-      await requestReport();
+      void requestReport();
     } catch (requestError) {
       setBudgetApplyError(axios.isAxiosError(requestError)
         ? String(requestError.response?.data?.message || requestError.message)
         : requestError instanceof Error ? requestError.message : "The approved budget change could not be applied.");
     } finally {
+      budgetApplySubmittingRef.current = false;
       setBudgetApplyApplying(false);
     }
   };
@@ -1156,14 +1188,23 @@ export default function CampaignInsightsPanel({
 
   const openEnableCampaignDialog = () => {
     if (isDemoMode || provider !== "googleAds" || campaignStatus?.toUpperCase() !== "PAUSED") return;
+    enableIdempotencyKeyRef.current = globalThis.crypto.randomUUID();
     setEnableCampaignDialogOpen(true);
     void runEnableCampaignPreview();
   };
 
   const confirmEnableCampaign = async () => {
-    if (!enableCampaignPreview?.providerValidated || !enableCampaignApproved || enableCampaignApplying) return;
+    if (
+      !enableCampaignPreview?.providerValidated ||
+      !enableCampaignApproved ||
+      enableCampaignApplying ||
+      enableCampaignSubmittingRef.current
+    ) return;
+    enableCampaignSubmittingRef.current = true;
     setEnableCampaignApplying(true);
     setEnableCampaignError(null);
+    const idempotencyKey =
+      enableIdempotencyKeyRef.current ?? (enableIdempotencyKeyRef.current = globalThis.crypto.randomUUID());
     try {
       const tokenResponse = await axios.get("/api/token");
       const token = tokenResponse.data?.token;
@@ -1175,13 +1216,14 @@ export default function CampaignInsightsPanel({
           headers: {
             Authorization: `Bearer ${token}`,
             "Content-Type": "application/json",
-            "Idempotency-Key": globalThis.crypto.randomUUID(),
+            "Idempotency-Key": idempotencyKey,
           },
         },
       );
       if (!response.data?.success || response.data?.applied !== true) {
         throw new Error(response.data?.message || "Google Ads did not confirm enabling this campaign.");
       }
+      enableIdempotencyKeyRef.current = null;
       setEnableCampaignComplete(true);
       setEnableCampaignApproved(false);
       setEnableCampaignPreview({
@@ -1190,19 +1232,22 @@ export default function CampaignInsightsPanel({
           ? "Campaign enabled successfully and recorded in campaign history."
           : "Campaign enabled successfully. No matching AdSyntra campaign history record was available.",
       });
-      await onCampaignUpdated?.();
-      await requestReport();
+      void Promise.resolve(onCampaignUpdated?.()).catch(() => {});
+      void requestReport();
     } catch (requestError) {
       setEnableCampaignError(axios.isAxiosError(requestError)
         ? String(requestError.response?.data?.message || requestError.message)
         : requestError instanceof Error ? requestError.message : "The campaign could not be enabled.");
     } finally {
+      enableCampaignSubmittingRef.current = false;
       setEnableCampaignApplying(false);
     }
   };
 
   const openProviderRecommendationDialog = async (recommendation: ProviderNativeRecommendation) => {
     if (isDemoMode || provider !== "googleAds" || !accountId) return;
+    recommendationIdempotencyKeyRef.current =
+      "campaign-insight-recommendation:" + globalThis.crypto.randomUUID();
     setSelectedProviderRecommendation(recommendation);
     setProviderRecommendationDialogOpen(true);
     setProviderRecommendationPreview(null);
@@ -1265,14 +1310,19 @@ export default function CampaignInsightsPanel({
       || !providerRecommendationPreview?.previewValidated
       || !providerRecommendationApproved
       || providerRecommendationApplying
+      || providerRecommendationSubmittingRef.current
     ) return;
+    providerRecommendationSubmittingRef.current = true;
     setProviderRecommendationApplying(true);
     setProviderRecommendationError(null);
+    const idempotencyKey =
+      recommendationIdempotencyKeyRef.current ??
+      (recommendationIdempotencyKeyRef.current =
+        "campaign-insight-recommendation:" + globalThis.crypto.randomUUID());
     try {
       const tokenResponse = await axios.get("/api/token");
       const token = tokenResponse.data?.token;
       if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
-      const idempotencyKey = "campaign-insight-recommendation:" + Date.now() + ":" + Math.random().toString(36).slice(2, 14);
       const response = await axios.post(
         `${backendUrl}/api/campaign-insights/googleAds/${encodeURIComponent(campaignId)}/apply-provider-recommendation`,
         {
@@ -1290,6 +1340,7 @@ export default function CampaignInsightsPanel({
       if (!response.data?.success || response.data.applied !== true) {
         throw new Error(response.data?.message || "Google Ads did not confirm applying this recommendation.");
       }
+      recommendationIdempotencyKeyRef.current = null;
       setProviderRecommendationComplete(true);
       setProviderRecommendationApproved(false);
       setProviderRecommendationPreview({
@@ -1298,8 +1349,8 @@ export default function CampaignInsightsPanel({
           ? "Google Ads applied the recommendation and AdSyntra recorded the campaign history event."
           : "Google Ads applied the recommendation. No matching AdSyntra campaign history record was available.",
       });
-      await onCampaignUpdated?.();
-      await requestReport();
+      void Promise.resolve(onCampaignUpdated?.()).catch(() => {});
+      void requestReport();
     } catch (requestError) {
       setProviderRecommendationError(
         axios.isAxiosError(requestError)
@@ -1309,6 +1360,7 @@ export default function CampaignInsightsPanel({
             : "The Google Ads recommendation could not be applied.",
       );
     } finally {
+      providerRecommendationSubmittingRef.current = false;
       setProviderRecommendationApplying(false);
     }
   };
@@ -1694,7 +1746,9 @@ export default function CampaignInsightsPanel({
                 {!isDemoMode && <Chip size="small" variant="outlined" label={report.current.period.freshness === "fresh" ? "Freshly fetched" : "Partial provider data"} />}
               </Stack>
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1.5 }}>
-              {isDemoMode ? "Illustrative sample metrics for product preview" : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · ${report.current.period.source.endpoint} · API ${report.current.period.source.apiVersion} · Attribution ${report.current.attributionContext?.status === "current_configuration_resolved" ? "current action settings identified; history unknown" : report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
+              {isDemoMode
+                ? "Illustrative sample metrics for product preview"
+                : `Fetched ${new Date(report.current.period.fetchedAt).toLocaleString()} · Attribution ${report.current.attributionContext?.status === "current_configuration_resolved" ? "current action settings identified; history unknown" : report.current.period.attributionSetting ?? "not resolved"}${report.current.period.source.attributionReportTime ? ` · Report time: ${report.current.period.source.attributionReportTime}` : ""}`}
             </Typography>
             </Collapse>
 
@@ -1961,7 +2015,7 @@ export default function CampaignInsightsPanel({
             ) : (
               <Stack spacing={1.25} sx={{ mt: 1 }}>
                 {report.findings.map((finding) => {
-                  const explanation = narrative?.explanations.find((item) => item.findingId === finding.id);
+                  const explanation = narrative?.explanations?.find((item) => item.findingId === finding.id);
                   return (
                     <Box key={finding.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                       <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -2029,7 +2083,7 @@ export default function CampaignInsightsPanel({
                             <Typography variant="body2" sx={{ mt: 0.75 }}>{item.whyItMatters}</Typography>
                             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>Next data to collect: {item.nextDataToCollect}</Typography>
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                              {item.sourceUrl ? <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.sourceLabel}</a> : item.sourceLabel}
+                              {safeExternalHref(item.sourceUrl) ? <a href={safeExternalHref(item.sourceUrl)!} target="_blank" rel="noreferrer">{item.sourceLabel}</a> : item.sourceLabel}
                             </Typography>
                           </Box>
                         ))}
@@ -2101,9 +2155,11 @@ export default function CampaignInsightsPanel({
                                 )}
                               </Box>
                             )}
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-                              Resource: {item.resourceName}
-                            </Typography>
+                            {process.env.NODE_ENV !== "production" && (
+                              <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
+                                Resource: {item.resourceName}
+                              </Typography>
+                            )}
                             <Button
                               size="small"
                               variant="contained"
@@ -2357,10 +2413,12 @@ export default function CampaignInsightsPanel({
                     )}
                   </Box>
                 )}
-                <Box>
-                  <Typography variant="caption" color="text.secondary">Provider resource</Typography>
-                  <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{selectedProviderRecommendation.resourceName}</Typography>
-                </Box>
+                {process.env.NODE_ENV !== "production" && (
+                  <Box>
+                    <Typography variant="caption" color="text.secondary">Provider resource</Typography>
+                    <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>{selectedProviderRecommendation.resourceName}</Typography>
+                  </Box>
+                )}
               </>
             )}
             {providerRecommendationLoading && (

@@ -56,51 +56,113 @@ function GooglePMaxPreview(props: GooglePreviewProps) {
   const imageUrl = props.imageUrls?.filter(Boolean)[0];
   const headline = headlines[0] || "Performance Max headline";
   const description = descriptions[0] || "Performance Max description";
+  const domain = displayDomain(props.finalUrl);
 
   return (
-    <div className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="border-b border-slate-100 p-3">
-        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">Google Ads · Performance Max placements</p>
-        <div className="flex flex-wrap gap-1" aria-label="Performance Max placements">
-          {GOOGLE_PMAX_PLACEMENTS.map((item) => (
-            <button key={item} type="button" aria-pressed={placement === item} onClick={() => setPlacement(item)}
-              className={placement === item ? "rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white" : "rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"}>
-              {item}
-            </button>
-          ))}
+    <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-xl border border-slate-200 bg-white text-sm font-extrabold text-[#4285f4] shadow-sm">G</span>
+          <div>
+            <p className="text-xs font-bold text-slate-900">Performance Max preview</p>
+            <p className="text-[10px] text-slate-500">Asset combinations across Google inventory</p>
+          </div>
         </div>
+        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700">Concept preview</span>
+      </div>
+      <div className="flex flex-wrap gap-1 border-b border-slate-100 px-3 py-2" aria-label="Performance Max placements">
+        {GOOGLE_PMAX_PLACEMENTS.map((item) => (
+          <button
+            key={item}
+            type="button"
+            aria-pressed={placement === item}
+            onClick={() => setPlacement(item)}
+            className={placement === item
+              ? "rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white"
+              : "rounded-lg px-3 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100"}
+          >
+            {item}
+          </button>
+        ))}
       </div>
       {placement === "Search" ? (
-        <div className="p-4 sm:p-5">
-          <div className="flex items-center gap-2 text-xs text-slate-600"><span className="grid h-7 w-7 place-items-center rounded-full border border-slate-200 text-[10px] font-bold">G</span><span>Sponsored</span></div>
-          <p className="mt-2 break-all text-sm text-slate-700">{displayDomain(props.finalUrl)} › {props.businessName || "Business"}</p>
-          <p className="mt-1 break-words text-lg leading-7 text-[#1a0dab]">{headlines.slice(0, 3).join(" | ") || headline}</p>
-          <p className="mt-1 break-words text-sm leading-6 text-[#4d5156]">{descriptions.slice(0, 2).join(" ") || description}</p>
+        <div className="bg-slate-50 p-3 sm:p-4">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center gap-2 text-[11px] text-slate-600">
+              <span className="grid h-7 w-7 place-items-center rounded-full border border-slate-200 text-[10px] font-extrabold text-[#4285f4]">G</span>
+              <span className="rounded border border-slate-200 px-1.5 py-0.5 font-semibold">Sponsored</span>
+              <span className="truncate">{domain}</span>
+            </div>
+            <p className="mt-3 break-words text-lg font-medium leading-6 text-[#1a0dab]">
+              {headlines.slice(0, 3).join(" · ") || headline}
+            </p>
+            <p className="mt-2 break-words text-sm leading-6 text-[#4d5156]">
+              {descriptions.slice(0, 2).join(" ") || description}
+            </p>
+          </div>
         </div>
       ) : placement === "Maps" ? (
-        <div className="p-4">
-          <div className="grid aspect-[16/7] place-items-center bg-[#e8eeea]"><span className="grid h-10 w-10 place-items-center rounded-full bg-blue-600 text-lg text-white shadow-lg">•</span></div>
-          <p className="mt-3 font-semibold text-slate-900">{props.businessName || "Business"}</p><p className="mt-1 text-xs text-slate-600">{headline}</p>
+        <div className="bg-slate-50 p-3 sm:p-4">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="relative grid aspect-[16/7] place-items-center overflow-hidden bg-[#e8eeea]">
+              <div className="absolute inset-0 opacity-50" style={{backgroundImage:"linear-gradient(35deg, transparent 45%, white 46%, white 49%, transparent 50%), linear-gradient(120deg, transparent 40%, white 41%, white 45%, transparent 46%)",backgroundSize:"72px 72px"}} />
+              <span className="relative grid h-10 w-10 place-items-center rounded-full bg-blue-600 text-lg text-white shadow-lg">•</span>
+              <span className="absolute bottom-3 left-3 rounded-lg bg-white/95 px-2.5 py-1.5 text-[10px] font-semibold text-slate-600 shadow">Map placement concept</span>
+            </div>
+            <div className="p-4">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Sponsored</p>
+              <p className="mt-1 font-semibold text-slate-900">{props.businessName || "Business"}</p>
+              <p className="mt-1 text-sm text-slate-600">{headline}</p>
+              <p className="mt-1 text-xs text-slate-500">{domain}</p>
+            </div>
+          </div>
         </div>
       ) : placement === "Gmail" ? (
-        <div className="p-4">
-          <div className="flex items-start gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-bold">{props.businessName?.charAt(0).toUpperCase() || "G"}</span>
-            <div className="min-w-0"><p className="text-sm font-semibold text-slate-900">{props.businessName || "Business"} <span className="ml-1 rounded bg-slate-100 px-1 text-[10px]">Ad</span></p><p className="mt-1 text-sm font-semibold">{headline}</p><p className="mt-1 text-xs text-slate-600">{description}</p></div>
+        <div className="bg-slate-50 p-3 sm:p-4">
+          <div className="mx-auto max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-4 py-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Gmail · Promotions concept</p>
+            </div>
+            <div className="flex items-start gap-3 p-4">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-bold text-slate-700">{props.businessName?.charAt(0).toUpperCase() || "G"}</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold text-slate-900">{props.businessName || "Business"}</p>
+                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">Ad</span>
+                </div>
+                <p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p>
+                <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
+              </div>
+            </div>
+            {imageUrl && <img src={imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />}
           </div>
-          {imageUrl && <img src={imageUrl} alt="" className="mt-3 aspect-[16/9] w-full rounded-lg object-cover" />}
         </div>
       ) : (
-        <div>
-          {imageUrl ? <img src={imageUrl} alt="" className={placement === "YouTube" ? "aspect-video w-full object-cover" : "aspect-[16/10] w-full object-cover"} />
-            : <div className={placement === "YouTube" ? "grid aspect-video w-full place-items-center bg-slate-100 text-xs text-slate-500" : "grid aspect-[16/10] w-full place-items-center bg-slate-100 text-xs text-slate-500"}>Creative media</div>}
-          <div className="space-y-2 p-4">
-            <p className="break-words text-base font-semibold leading-5 text-slate-900">{headline}</p>
-            <p className="break-words text-sm leading-5 text-slate-600">{description}</p>
+        <div className="bg-slate-50 p-3 sm:p-4">
+          <div className="mx-auto max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            {imageUrl ? (
+              <img src={imageUrl} alt="" className={placement === "YouTube" ? "aspect-video w-full object-cover" : "aspect-[16/10] w-full object-cover"} />
+            ) : (
+              <div className={placement === "YouTube" ? "grid aspect-video w-full place-items-center bg-slate-100 text-xs text-slate-500" : "grid aspect-[16/10] w-full place-items-center bg-slate-100 text-xs text-slate-500"}>
+                Add an image asset to preview this placement
+              </div>
+            )}
+            <div className="space-y-2 p-4">
+              <div className="flex items-center gap-2 text-[10px] font-semibold text-slate-500">
+                <span className="grid h-5 w-5 place-items-center rounded-full border border-slate-200 text-[9px] text-[#4285f4]">G</span>
+                <span>Sponsored</span>
+                <span>·</span>
+                <span className="truncate">{domain}</span>
+              </div>
+              <p className="break-words text-base font-semibold leading-5 text-slate-900">{headline}</p>
+              <p className="break-words text-sm leading-5 text-slate-600">{description}</p>
+            </div>
           </div>
         </div>
       )}
-      <p className="px-4 pb-4 text-[10px] leading-4 text-slate-500">Conceptual placement preview. Actual provider rendering depends on enabled placements and available assets.</p>
+      <p className="px-4 py-3 text-[10px] leading-4 text-slate-500">
+        Google chooses and assembles eligible assets for each placement. This is a conceptual view, not an exact live-rendered Google ad.
+      </p>
     </div>
   );
 }
@@ -109,21 +171,70 @@ function GooglePreview(props: GooglePreviewProps) {
   const headlines = props.headlines.filter(Boolean);
   const descriptions = props.descriptions.filter(Boolean);
   const imageUrl = props.imageUrls?.filter(Boolean)[0];
+  const domain = displayDomain(props.finalUrl);
   if (props.format === "PERFORMANCE_MAX") return <GooglePMaxPreview {...props} />;
   if (props.format === "DISPLAY") {
     return (
-      <div className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
-        {imageUrl ? <img src={imageUrl} alt="" className="aspect-[16/9] w-full object-cover" /> : <div className="grid aspect-[16/9] w-full place-items-center bg-slate-100 text-xs text-slate-500">Creative media</div>}
-        <div className="space-y-2 p-4"><p className="break-words text-base font-semibold text-slate-900">{headlines[0] || "Display headline"}</p><p className="break-words text-sm text-slate-600">{descriptions[0] || "Display description"}</p></div>
+      <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <div>
+            <p className="text-xs font-bold text-slate-900">Google Display creative</p>
+            <p className="mt-0.5 text-[10px] text-slate-500">Responsive image placement concept</p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">Display</span>
+        </div>
+        <div className="bg-slate-50 p-3 sm:p-4">
+          <div className="mx-auto max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            {imageUrl ? (
+              <img src={imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
+            ) : (
+              <div className="grid aspect-[16/9] w-full place-items-center bg-slate-100 px-5 text-center text-xs leading-5 text-slate-500">
+                Choose an image from Asset Library to complete this display concept
+              </div>
+            )}
+            <div className="space-y-2 p-4">
+              <div className="flex items-center gap-2 text-[10px] font-semibold text-slate-500">
+                <span className="grid h-5 w-5 place-items-center rounded-full border border-slate-200 text-[9px] text-[#4285f4]">G</span>
+                <span>Sponsored</span>
+                <span>·</span>
+                <span className="truncate">{domain}</span>
+              </div>
+              <p className="break-words text-base font-semibold leading-5 text-slate-900">{headlines[0] || "Display headline"}</p>
+              <p className="break-words text-sm leading-5 text-slate-600">{descriptions[0] || "Display description"}</p>
+              {props.callToAction && <span className="inline-flex rounded-md bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700">{ctaLabel(props.callToAction)}</span>}
+            </div>
+          </div>
+        </div>
+        <p className="px-4 py-3 text-[10px] leading-4 text-slate-500">Conceptual preview only. Google may resize and assemble assets differently across eligible inventory.</p>
       </div>
     );
   }
   return (
-    <div className="w-full min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
-      <div className="flex items-center gap-2 text-xs text-slate-600"><span className="grid h-7 w-7 place-items-center rounded-full border border-slate-200 text-[10px] font-bold">G</span><span>Sponsored</span></div>
-      <p className="mt-2 break-words text-sm text-slate-700">{displayDomain(props.finalUrl)} › {props.businessName || "Business"}</p>
-      <p className="mt-1 break-words text-lg leading-7 text-[#1a0dab] sm:text-xl">{headlines.slice(0, 3).join(" | ") || "Headline"}</p>
-      <p className="mt-1 break-words text-sm leading-6 text-[#4d5156]">{descriptions.slice(0, 2).join(" ") || "Description"}</p>
+    <div className="w-full min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <div>
+          <p className="text-xs font-bold text-slate-900">Google Search responsive ad</p>
+          <p className="mt-0.5 text-[10px] text-slate-500">Search result concept · asset combination</p>
+        </div>
+        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-semibold text-blue-700">Search</span>
+      </div>
+      <div className="bg-slate-50 p-3 sm:p-4">
+        <div className="mx-auto max-w-xl rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+          <div className="flex items-center gap-2 text-xs text-slate-600">
+            <span className="grid h-8 w-8 place-items-center rounded-full border border-slate-200 text-[10px] font-extrabold text-[#4285f4]">G</span>
+            <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold">Sponsored</span>
+            <span className="truncate">{domain}</span>
+          </div>
+          <p className="mt-3 break-words text-lg font-medium leading-6 text-[#1a0dab]">
+            {headlines.slice(0, 3).join(" · ") || "Headline"}
+          </p>
+          <p className="mt-2 break-words text-sm leading-6 text-[#4d5156]">
+            {descriptions.slice(0, 2).join(" ") || "Description"}
+          </p>
+          {props.callToAction && <p className="mt-2 text-xs font-semibold text-[#1a0dab]">{ctaLabel(props.callToAction)}</p>}
+        </div>
+      </div>
+      <p className="px-4 py-3 text-[10px] leading-4 text-slate-500">Conceptual preview only. Google rotates eligible headline and description assets; a live ad may show a different combination.</p>
     </div>
   );
 }

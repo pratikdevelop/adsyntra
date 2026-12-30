@@ -1194,6 +1194,7 @@ function Page() {
                 <label className={LABEL_CLASS}>Number of variations</label>
                 <select
                   value={numberOfVariations}
+                  disabled={creativeKind === "VIDEO"}
                   onChange={(event) =>
                     setNumberOfVariations(Number(event.target.value) as 1 | 2 | 3)
                   }
@@ -1203,6 +1204,11 @@ function Page() {
                   <option value={2}>2 variations</option>
                   <option value={3}>3 variations</option>
                 </select>
+                {creativeKind === "VIDEO" && (
+                  <p className="mt-1 text-[10px] leading-4 text-amber-700">
+                    One video is generated per request. Gemini video generation may use paid API quota.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1238,8 +1244,11 @@ function Page() {
                     }
                     setTextOnly(false);
                     setCreativeKind(value as "IMAGE" | "VIDEO");
-                    if (value === "VIDEO" && creativeAspectRatio !== "16:9" && creativeAspectRatio !== "9:16") {
-                      setCreativeAspectRatio("16:9");
+                    if (value === "VIDEO") {
+                      setNumberOfVariations(1);
+                      if (creativeAspectRatio !== "16:9" && creativeAspectRatio !== "9:16") {
+                        setCreativeAspectRatio("16:9");
+                      }
                     }
                   }}
                   className={INPUT_CLASS}

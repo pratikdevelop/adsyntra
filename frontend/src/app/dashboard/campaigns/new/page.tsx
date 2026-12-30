@@ -3934,6 +3934,11 @@ function CampaignBuilder({
   const [metaExcludedCountryContexts, setMetaExcludedCountryContexts] = useState<MetaLocationCountryContext[]>([]);
 
   useEffect(() => {
+    setMetaIncludedCountryContexts([]);
+    setMetaExcludedCountryContexts([]);
+  }, [connections.metaAds.selectedAccountId]);
+
+  useEffect(() => {
     if (metaCityKeys.trim()) {
       setMetaCityRadius((current) => current.trim() ? current : "17");
     }

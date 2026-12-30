@@ -418,6 +418,8 @@ function Page() {
       if (!token) throw new Error("Please sign in again to save assets.");
 
       const mediaUrl = selectedVariation.media?.url || selectedVariation.url;
+      const variationGenerationId =
+        selectedVariation.generationId || generationMeta?.generationId || selectedVariation.id;
       if (mediaUrl && !selectedVariation.media?.isPlaceholder && !savedVariationMediaIds.includes(selectedVariation.id)) {
         const file = await generatedMediaToFile(
           mediaUrl,
@@ -431,6 +433,7 @@ function Page() {
           origin: "AI_STUDIO",
           prompt: selectedVariation.prompt,
           platformTargets: selectedPlatforms,
+          idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:media`,
         });
         setSavedVariationMediaIds((current) =>
           current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
@@ -490,6 +493,7 @@ function Page() {
           prompt: selectedVariation.prompt,
           platformTargets: selectedPlatforms,
           googlePack: selectedVariation.googlePack ?? null,
+          idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:copy`,
         });
         setSavedVariationCopyIds((current) =>
           current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
@@ -553,6 +557,7 @@ function Page() {
         origin: "AI_STUDIO",
         prompt: asset.prompt,
         platformTargets: selectedPlatforms,
+        idempotencyKey: `ai-studio:${asset.generationId}:${asset.id}:media`,
       });
 
       setSavedGeneratedAssetIds((current) =>

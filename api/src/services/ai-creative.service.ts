@@ -64,6 +64,7 @@ import {
 } from "../ai/ai-model.adapter.js";
 import { executeAiTask } from "../ai/ai-gateway.js";
 import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
+import { generateAiVideo } from "./ai-video-creation.js";
 
 import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
@@ -680,14 +681,6 @@ function validateCreativeRequest(
         throw new Error("Unsupported creative kind.");
     }
 
-    // Video must never be represented by an image placeholder.
-    // Enable this workflow after an actual video provider is integrated.
-    if (creativeKind === "VIDEO") {
-        throw new Error(
-            "Video creative generation is not available yet. Please select Image Creative.",
-        );
-    }
-
     const aspectRatio = body.aspectRatio ?? "1:1";
     const googleAspectRatio = body.googleAspectRatio ?? "1.91:1";
     const campaignType = body.campaignType ?? "SEARCH";
@@ -707,6 +700,14 @@ function validateCreativeRequest(
 
     if (!isAllowedValue(CREATIVE_ASPECT_RATIOS, aspectRatio)) {
         throw new Error("Unsupported creative aspect ratio.");
+    }
+
+    if (creativeKind === "VIDEO" && !["16:9", "9:16"].includes(aspectRatio)) {
+        throw new Error("Video creatives support only 16:9 landscape or 9:16 portrait.");
+    }
+
+    if (creativeKind === "VIDEO" && textOnly) {
+        throw new Error("Select Image or Video mode to generate video media.");
     }
 
     if (!isAllowedValue(CREATIVE_ASPECT_RATIOS, googleAspectRatio)) {
@@ -1440,7 +1441,16 @@ function normalizeGeneratedCopy(
         ? (requestedCta as AllowedCallToAction)
         : "SHOP_NOW";
 
+    const googleCallouts = [
+        ...new Set(
+            normalizeStringArray(parsed.googleCallouts, 25, 10)
+                .map((item) => item.trim())
+                .filter(Boolean),
+        ),
+    ].slice(0, 10);
+
     return {
+        googleCallouts,
         headline: validHeadlines[0] ?? "Discover More Today",
         primaryText:
             validPrimaryTexts[0] ??
@@ -1579,8 +1589,9 @@ Variation number: ${index + 1}
 CREATIVE BRIEF
 ${brief.prompt}
 
-Generate Google headlines, long headlines, descriptions, Meta primary texts and one supported call to action. Respect Google headline limits of 30 characters, Google description limits of 90 characters and Meta primary text limit of 500 characters. Return exactly this JSON structure:
+Generate Google headlines, long headlines, descriptions, Meta primary texts, one supported call to action, and optional Google Ads callout extensions. Respect Google headline limits of 30 characters, Google description limits of 90 characters and Meta primary text limit of 500 characters. For googleCallouts, return up to 6 unique factual callouts of at most 25 characters each, using only facts explicitly supplied in the creative brief or product description. Do not invent features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return an empty array when the supplied facts do not support a useful callout. Return exactly this JSON structure:
 {
+  "googleCallouts": [],
   "headline": "Main headline",
   "primaryText": "Main Meta primary text",
   "longHeadline": "Main long headline",
@@ -2138,9 +2149,11 @@ function buildGoogleCreativePack(
         validationWarnings.push(finalUrlWarning);
     }
 
-    if (!imageMedia) {
+    if (!imageMedia || imageMedia.type !== "IMAGE") {
         validationWarnings.push(
-            "No generated image is attached. Generate or upload the required media before using visual campaign formats.",
+            imageMedia?.type === "VIDEO"
+                ? "A video was generated and saved as a VIDEO asset. This Google creative pack contains copy only; add the video through a compatible Google video format."
+                : "No generated image is attached. Generate or upload the required media before using visual campaign formats.",
         );
     }
 
@@ -2168,10 +2181,10 @@ function buildGoogleCreativePack(
 
         finalUrl,
 
-        imageUrl: imageMedia?.url,
-        imageAspectRatio: imageMedia?.aspectRatio,
+        imageUrl: imageMedia?.type === "IMAGE" ? imageMedia.url : undefined,
+        imageAspectRatio: imageMedia?.type === "IMAGE" ? imageMedia.aspectRatio : undefined,
 
-        imageUrls: imageMedia ? [imageMedia.url] : [],
+        imageUrls: imageMedia?.type === "IMAGE" ? [imageMedia.url] : [],
 
         validationWarnings,
     };
@@ -2201,7 +2214,7 @@ function buildMetaCreativePack(
     }
 
     return {
-        format: "SINGLE_IMAGE",
+        format: imageMedia?.type === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE",
 
         primaryTexts: copy.primaryTexts,
         headlines: copy.headlines,
@@ -2250,11 +2263,14 @@ export async function generateCreativeVariations(
     } = request;
 
     const campaignTargetMode = creativeTargets.length > 0;
+    if (creativeKind === "VIDEO" && (campaignTargetMode || assetRequests.length > 0)) {
+        throw new Error("Video generation is available only in the standalone AI Creative Studio workflow, not campaign-specific asset generation.");
+    }
     const generateVariationMedia =
         !campaignTargetMode &&
         !textOnly &&
-        creativeKind === "IMAGE" &&
-        assetRequests.length === 0;
+        assetRequests.length === 0 &&
+        (creativeKind === "IMAGE" || creativeKind === "VIDEO");
 
     const generationId = makeGenerationId();
 
@@ -2358,36 +2374,56 @@ export async function generateCreativeVariations(
             let primaryMedia: GeneratedMedia | null = null;
 
             if (generateVariationMedia) {
+                if (creativeKind === "VIDEO") {
+                    const videoPrompt = [
+                        `Creative brief: ${prompt}`,
+                        body.brandContext?.businessName
+                            ? `Business / brand name supplied by the user: ${body.brandContext.businessName}`
+                            : "",
+                        body.brandContext?.productHint
+                            ? `Product or service supplied by the user: ${body.brandContext.productHint}`
+                            : "",
+                        `Visual direction: ${styleLabels[index]}`,
+                        `Aspect ratio: ${aspectRatio}`,
+                        "Create a polished 6-second advertising video. Show a coherent, continuous visual sequence with a clear subject and smooth motion.",
+                        "Do not invent logos, product features, prices, discounts, testimonials, certifications, contact details or on-screen claims. Avoid text overlays and watermarks.",
+                    ].filter(Boolean).join("\n\n");
+                    primaryMedia = await generateAiVideo({
+                        prompt: videoPrompt,
+                        aspectRatio: aspectRatio as "16:9" | "9:16",
+                    });
+                } else {
+                    const composedPrompt = buildCreativeImagePrompt({
+                        creativeBrief: prompt,
+                        productHint: body.brandContext?.productHint,
+                        businessName,
+                        style: styleLabels[index],
+                        campaignType,
+                        aspectRatio,
+                    });
+                    const seed =
+                        (Date.now() + index) % 2_147_483_647;
 
-                const composedPrompt = buildCreativeImagePrompt({
-                    creativeBrief: prompt,
-                    productHint: body.brandContext?.productHint,
-                    businessName,
-                    style: styleLabels[index],
-                    campaignType,
-                    aspectRatio,
-                });
-                const seed =
-                    (Date.now() + index) % 2_147_483_647;
-
-                primaryMedia = await generateImageQueued(
-                    composedPrompt,
-                    aspectRatio,
-                    seed,
-                );
+                    primaryMedia = await generateImageQueued(
+                        composedPrompt,
+                        aspectRatio,
+                        seed,
+                    );
+                }
 
                 console.log(
-                    `[${generationId}] Variation ${index + 1}: primary image generated.`,
+                    `[${generationId}] Variation ${index + 1}: primary ${creativeKind.toLowerCase()} generated.`,
                 );
             }
 
-            // Step 3: Generate a separate Google-specific rendition
-            // when the selected Google ratio differs from the primary ratio.
+            // Step 3: Generate a separate Google-specific rendition only
+            // for image creatives. A video must never be relabeled as an image.
             let googleMedia: GeneratedMedia | null = primaryMedia;
             let googleMediaWarning: string | undefined;
 
             if (
                 generateVariationMedia &&
+                creativeKind === "IMAGE" &&
                 shouldCreateGooglePack &&
                 googleAspectRatio !== aspectRatio
             ) {
@@ -2484,7 +2520,20 @@ export async function generateCreativeVariations(
                 metaPack,
 
                 provider: "groq" as const,
-                imageProvider: IMAGE_PROVIDER,
+                imageProvider:
+                    creativeKind === "VIDEO"
+                        ? primaryMedia?.provider ?? "gemini-omni-1.2-flash"
+                        : IMAGE_PROVIDER,
+
+                ...(shouldCreateGooglePack && !campaignTargetMode
+                    ? {
+                        googleExtensions: copy.googleCallouts.map((text, calloutIndex) => ({
+                            id: `${generationId}-${index + 1}-callout-${calloutIndex + 1}`,
+                            extensionType: "CALLOUT" as const,
+                            text,
+                        })),
+                    }
+                    : {}),
 
                 status: "GENERATED" as const,
             } satisfies GeneratedVariation;

@@ -131,6 +131,27 @@ Keep these workstreams distinct. Shared infrastructure can be referenced by both
 
 ---
 
+### C. AI Creative Studio and Asset Library
+
+**Purpose:** Generate standalone creative drafts and store user-selected reusable creative assets without creating or attaching live ads.
+
+**Main areas to track:**
+
+- AI-generated image, video and text concepts.
+- Provider-specific creative packs and standalone Google Ads extension assets.
+- Explicit user-controlled saving to the Asset Library.
+- Asset origin, kind, preview and retry/idempotency behavior.
+
+**Acceptance guardrails:**
+
+- Video output must be genuine provider-generated video; never relabel an image or placeholder as video.
+- Gemini video generation requires a configured server-side `GEMINI_API_KEY`; the UI must warn that provider quota or paid usage may apply.
+- AI-generated Google Callouts must be factual, no longer than 25 characters and stored as independent `EXTENSION` assets.
+- Do not invent prices, offers, discounts, guarantees, certifications, phone numbers or destination URLs.
+- Saving an asset is explicit; it must not attach assets to a campaign or create/publish provider ads.
+- Asset save retries must remain owner-scoped and idempotent.
+
+
 ## 4. Current focus and next actions
 
 ### Active investigation — Campaign Builder form validation
@@ -174,6 +195,7 @@ Use this section for upcoming work. Add an item only after checking whether equi
 | AI Campaign Creation | End-to-end draft → review → provider validation → explicit user action checks | Planned |
 | Ads Management | Review existing reporting, hierarchy, account scoping and guarded action behavior | Planned |
 | Ads Management | Verify AI insight data sufficiency and Review/Apply visibility rules | Needs verification |
+| AI Creative Studio and Asset Library | Gemini Omni video generation and factual standalone Google Callout assets | Implemented on branch; runtime verification pending |
 | Platform quality | Authentication, authorization, concurrency, idempotency and stale-resource review | Ongoing |
 | Platform quality | Full frontend/API typecheck and production-build baseline | Needs verification |
 | Platform quality | Production readiness/security checklist and deployment configuration review | Planned |
@@ -216,6 +238,7 @@ Record actual commands and outcomes. A typecheck alone is not proof that a featu
 | 30 Dec 2026 | GitHub Actions | Enumerate workflow directory and inspect workflow state | Passed | One workflow found; API state `disabled_manually`. YAML triggers remain in the disabled file. |
 | 30 Dec 2026 | Campaign Builder validation | Dashboard form regression/E2E | Not run | Pending investigation and implementation. |
 | 30 Dec 2026 | Full project | Full frontend/API tests, typechecks and production builds | Not run | No claim of full-suite verification. |
+| 30 Dec 2026 | AI Creative Studio / Asset Library | Source-level implementation review | Implemented; runtime checks not run | User requested skipping tests/builds/manual workflow verification. Gemini video requires server-side `GEMINI_API_KEY`. Latest implementation commit: [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5). No Campaign Builder or workflow files changed. |
 
 For future entries, include the exact command, package/directory, commit SHA and any skipped prerequisites where relevant.
 
@@ -250,3 +273,4 @@ Before reporting completion:
 ## 9. Progress history
 
 - **30 Dec 2026:** Created this master tracker on `feature/ai-campaign-setup`. Initial baseline and GitHub Actions state were inspected. No application source files or workflow files were changed as part of tracker creation.
+- **30 Dec 2026:** Added AI Creative Studio video generation through Gemini Omni and opt-in Google Callout extension saving to the Asset Library. Video output requires `GEMINI_API_KEY`; Callouts are saved as separate, idempotent `EXTENSION` assets. Tests/builds/manual verification were not run per user instruction. Implementation commit series ends at [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5).

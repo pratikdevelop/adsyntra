@@ -65,7 +65,7 @@ import {
 } from "../ai/ai-model.adapter.js";
 import { executeAiTask } from "../ai/ai-gateway.js";
 import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
-import { generateAiVideo } from "./ai-video-creation.js";
+import { generateAiVideo, getConfiguredVideoProviderName } from "./ai-video-creation.js";
 
 import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
@@ -2231,12 +2231,15 @@ function buildMetaCreativePack(
     copy: GeneratedCopy,
     imageMedia?: GeneratedMedia | null,
     finalUrl?: string,
+    creativeKind: CreativeKind = imageMedia?.type === "VIDEO" ? "VIDEO" : "IMAGE",
 ): MetaCreativePack {
     const validationWarnings: string[] = [];
 
     if (!imageMedia) {
         validationWarnings.push(
-            "No media is attached. Generate or upload an image before using this creative.",
+            creativeKind === "VIDEO"
+                ? "No generated video is attached. The ad copy is ready to save; generate or upload a video before using this as a video ad."
+                : "No media is attached. Generate or upload an image before using this creative.",
         );
     }
 
@@ -2253,7 +2256,7 @@ function buildMetaCreativePack(
     }
 
     return {
-        format: imageMedia?.type === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE",
+        format: creativeKind === "VIDEO" || imageMedia?.type === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE",
 
         primaryTexts: copy.primaryTexts,
         headlines: copy.headlines,
@@ -2413,6 +2416,7 @@ export async function generateCreativeVariations(
 
             // Step 2: Generate the primary image when requested.
             let primaryMedia: GeneratedMedia | null = null;
+            let mediaGenerationError: GeneratedVariation["mediaGenerationError"];
 
             if (generateVariationMedia) {
                 if (creativeKind === "VIDEO") {
@@ -2429,10 +2433,37 @@ export async function generateCreativeVariations(
                         "Create a polished 6-second advertising video. Show a coherent, continuous visual sequence with a clear subject and smooth motion.",
                         "Do not invent logos, product features, prices, discounts, testimonials, certifications, contact details or on-screen claims. Avoid text overlays and watermarks.",
                     ].filter(Boolean).join("\n\n");
-                    primaryMedia = await generateAiVideo({
-                        prompt: videoPrompt,
-                        aspectRatio: aspectRatio as "16:9" | "9:16",
-                    });
+                    try {
+                        primaryMedia = await generateAiVideo({
+                            prompt: videoPrompt,
+                            aspectRatio: aspectRatio as "16:9" | "9:16",
+                        });
+                    } catch (error) {
+                        const videoError = error as {
+                            code?: unknown;
+                            provider?: unknown;
+                            statusCode?: unknown;
+                        };
+                        mediaGenerationError = {
+                            provider: typeof videoError.provider === "string"
+                                ? videoError.provider
+                                : getConfiguredVideoProviderName(),
+                            code: typeof videoError.code === "string"
+                                ? videoError.code
+                                : "AI_VIDEO_PROVIDER_FAILED",
+                            message: getErrorMessage(error).slice(0, 450),
+                            ...(typeof videoError.statusCode === "number"
+                                ? { statusCode: videoError.statusCode }
+                                : {}),
+                        };
+                        console.warn(
+                            `[${generationId}] Variation ${index + 1}: video unavailable; preserving generated copy.`,
+                            {
+                                provider: mediaGenerationError.provider,
+                                code: mediaGenerationError.code,
+                            },
+                        );
+                    }
                 } else {
                     const composedPrompt = buildCreativeImagePrompt({
                         creativeBrief: prompt,
@@ -2460,7 +2491,9 @@ export async function generateCreativeVariations(
             // Step 3: Generate a separate Google-specific rendition only
             // for image creatives. A video must never be relabeled as an image.
             let googleMedia: GeneratedMedia | null = primaryMedia;
-            let googleMediaWarning: string | undefined;
+            let googleMediaWarning: string | undefined = mediaGenerationError
+                ? `Video unavailable from ${mediaGenerationError.provider}; generated copy is still available.`
+                : undefined;
 
             if (
                 generateVariationMedia &&
@@ -2524,6 +2557,7 @@ export async function generateCreativeVariations(
                         copy,
                         primaryMedia,
                         website.url,
+                        creativeKind,
                     )
                     : undefined;
 
@@ -2558,6 +2592,7 @@ export async function generateCreativeVariations(
                 generatedAt: new Date().toISOString(),
 
                 media: primaryMedia,
+                ...(mediaGenerationError ? { mediaGenerationError } : {}),
 
                 googlePack,
                 metaPack,
@@ -2565,7 +2600,7 @@ export async function generateCreativeVariations(
                 provider: "groq" as const,
                 imageProvider:
                     creativeKind === "VIDEO"
-                        ? primaryMedia?.provider ?? "gemini-omni-1.2-flash"
+                        ? primaryMedia?.provider ?? getConfiguredVideoProviderName()
                         : IMAGE_PROVIDER,
 
                 ...(body.includeGoogleExtensions && shouldCreateGooglePack && !campaignTargetMode
@@ -2705,8 +2740,13 @@ export async function generateCreativeVariations(
         capabilityCopyResult.successfulCopyVariations +
         campaignAssetResult.generatedAssetCount;
 
+    const failedMediaCount = variations.filter(
+        (variation) => Boolean(variation.mediaGenerationError),
+    ).length;
+
     const totalFailedCount =
         failedCount +
+        failedMediaCount +
         campaignAssetResult.failedAssetCount;
 
     const busyFailure = errors.find((error) => error.code === "BUSY");
@@ -2767,7 +2807,7 @@ export async function generateCreativeVariations(
 
         provider: "groq",
         model: getAiTextModel(),
-        imageProvider: IMAGE_PROVIDER,
+        imageProvider: creativeKind === "VIDEO" ? getConfiguredVideoProviderName() : IMAGE_PROVIDER,
 
         generatedAt,
         expiresAt: null,
@@ -2775,6 +2815,7 @@ export async function generateCreativeVariations(
         requestedCount,
         generatedCount,
         failedCount,
+        failedMediaCount,
 
         partialSuccess,
         errors,

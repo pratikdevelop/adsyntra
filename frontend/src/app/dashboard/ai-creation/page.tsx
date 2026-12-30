@@ -141,6 +141,12 @@ type CreativeVariation = {
   previewLabel: string;
   generatedAt: string;
   media?: GeneratedMedia | null;
+  mediaGenerationError?: {
+    provider: string;
+    code: string;
+    message: string;
+    statusCode?: number;
+  };
   googlePack?: GoogleCreativePack;
   metaPack?: MetaCreativePack;
   googleExtensions?: GeneratedGoogleExtension[];
@@ -207,6 +213,7 @@ type GenerateCreativeResponse = {
   requestedCount?: number;
   generatedCount?: number;
   failedCount?: number;
+  failedMediaCount?: number;
   partialSuccess?: boolean;
   errors?: Array<{
     variationIndex?: number;
@@ -387,6 +394,7 @@ function Page() {
     requestedCount?: number;
     generatedCount?: number;
     failedCount?: number;
+    failedMediaCount?: number;
   } | null>(null);
 
   const [creativeVariations, setCreativeVariations] = useState<CreativeVariation[]>([]);
@@ -1010,6 +1018,7 @@ function Page() {
         requestedCount: data.requestedCount ?? numberOfVariations,
         generatedCount: data.generatedCount ?? validVariations.length,
         failedCount: data.failedCount ?? 0,
+        failedMediaCount: data.failedMediaCount ?? 0,
       });
 
       setGenerationNotice(
@@ -1058,7 +1067,7 @@ function Page() {
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
           <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.
           Saving adds reusable items to the Asset Library; it does not attach them to a campaign or publish ads.
-          Video generation uses the configured Gemini API key.
+          Video generation uses the backend-selected provider. NVIDIA Cosmos is a preview-only development provider and is blocked in production.
         </div>
 
         {/* Provider connections */}
@@ -1448,8 +1457,8 @@ function Page() {
                         ) : isVideo ? (
                           <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 bg-slate-900 p-5 text-center text-white">
                             <span className="text-3xl">▶</span>
-                            <span className="text-xs font-semibold">AI video · {variation.media?.durationSeconds ?? 6}s</span>
-                            <span className="text-[10px] text-slate-300">Select to play the video</span>
+                            <span className="text-xs font-semibold">{variation.mediaGenerationError ? "AI video unavailable" : `AI video · ${variation.media?.durationSeconds ?? 6}s`}</span>
+                            <span className="text-[10px] text-slate-300">{variation.mediaGenerationError ? "Your generated copy is still available" : "Select to play the video"}</span>
                           </div>
                         ) : (
                           <div className="flex h-full min-h-40 items-center justify-center p-5 text-center text-xs text-slate-500">
@@ -1467,6 +1476,11 @@ function Page() {
                         <p className="mt-1 text-[10px] text-slate-500">
                           {variation.styleLabel} · {variation.aspectRatio}
                         </p>
+                        {variation.mediaGenerationError && (
+                          <p className="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">
+                            Video unavailable. Copy remains ready to save.
+                          </p>
+                        )}
                         <p className="mt-2 line-clamp-2 text-[11px] leading-4 text-slate-600">
                           {variation.headline}
                         </p>
@@ -1485,7 +1499,8 @@ function Page() {
                 <p><strong>Text model:</strong> {generationMeta.model || "Not reported"}</p>
                 <p><strong>Media provider:</strong> {generationMeta.imageProvider || "Not reported"}</p>
                 <p><strong>Generated:</strong> {generationMeta.generatedCount ?? creativeVariations.length} / {generationMeta.requestedCount ?? creativeVariations.length}</p>
-                <p><strong>Failed:</strong> {generationMeta.failedCount ?? 0}</p>
+                <p><strong>Failed variations:</strong> {generationMeta.failedCount ?? 0}</p>
+                <p><strong>Failed video renders:</strong> {generationMeta.failedMediaCount ?? 0}</p>
                 {generationMeta.generationId && (
                   <p className="break-all sm:col-span-2"><strong>Generation ID:</strong> {generationMeta.generationId}</p>
                 )}
@@ -1679,8 +1694,16 @@ function Page() {
                     )}
                   </div>
                 ) : (
-                  <div className="flex min-h-60 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No media generated. This variation contains copy only.
+                  <div className="flex min-h-60 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    {selectedVariation.mediaGenerationError ? (
+                      <>
+                        <strong className="text-amber-800">Video unavailable</strong>
+                        <span className="mt-2 max-w-md text-xs leading-5">{selectedVariation.mediaGenerationError.provider}: {selectedVariation.mediaGenerationError.message}</span>
+                        <span className="mt-2 text-xs font-semibold text-emerald-700">Your generated copy is preserved and can still be saved.</span>
+                      </>
+                    ) : (
+                      "No media generated. This variation contains copy only."
+                    )}
                   </div>
                 )}
                 <p className="mt-2 text-[11px] text-slate-500">

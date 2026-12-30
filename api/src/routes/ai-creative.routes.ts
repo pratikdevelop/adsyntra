@@ -521,6 +521,12 @@ router.post(
                 );
             }
 
+            if (result.failedMediaCount > 0) {
+                messageParts.push(
+                    `${result.failedMediaCount} requested video render(s) failed. Generated ad copy is preserved and can still be saved to the Asset Library.`,
+                );
+            }
+
             // Campaign asset results
             if (result.requestedAssetCount > 0) {
                 if (result.failedAssetCount === 0) {
@@ -564,7 +570,7 @@ router.post(
             }
 
             const containsTextOnlyVariation = result.variations.some(
-                (variation) => !variation.media && !variation.url,
+                (variation) => !variation.media && !variation.url && !variation.mediaGenerationError,
             );
 
             if (containsTextOnlyVariation) {
@@ -594,6 +600,7 @@ router.post(
                 requestedCount: result.requestedCount,
                 generatedCount: result.generatedCount,
                 failedCount: result.failedCount,
+                failedMediaCount: result.failedMediaCount,
 
                 partialSuccess: result.partialSuccess,
 

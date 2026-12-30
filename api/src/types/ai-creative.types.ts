@@ -378,6 +378,14 @@ export interface GeneratedVariation {
 
   media?: GeneratedMedia | null;
 
+  /** A non-fatal media-stage failure; generated text/copy remains usable. */
+  mediaGenerationError?: {
+    provider: string;
+    code: string;
+    message: string;
+    statusCode?: number;
+  };
+
   googlePack?: GoogleCreativePack;
 
   metaPack?: MetaCreativePack;
@@ -780,6 +788,9 @@ export interface CreativeGenerationResult {
 
   failedCount: number;
 
+  /** Media failures are separate from successfully generated copy variations. */
+  failedMediaCount: number;
+
   partialSuccess: boolean;
 
   errors: CreativeGenerationError[];
@@ -828,6 +839,9 @@ export interface GenerateCreativeResponse {
   generatedCount: number;
 
   failedCount: number;
+
+  /** Media failures are separate from successfully generated copy variations. */
+  failedMediaCount: number;
 
   partialSuccess: boolean;
 

@@ -157,6 +157,7 @@ import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type
 import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import { resolveMetaExistingPostWebsiteSettings } from "@/features/campaign-builder/meta-existing-post-mode";
+import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, isCampaignBuilderAutosaveSnapshot, restoreCampaignBuilderControls } from "@/features/campaign-builder/campaign-builder-autosave";
 import {
   fromManualBusinessProfile,
   fromOnboardingAiRun,
@@ -2789,6 +2790,10 @@ function CampaignEntry({ search }: { search: string }) {
   const latestBuilderRevisionIdRef = useRef<string | null>(null);
   const builderFunnelStartedRef = useRef(false);
   const campaignSubmittingRef = useRef(false);
+  const builderAutosaveRootRef = useRef<HTMLDivElement | null>(null);
+  const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const builderAutosaveRestoringRef = useRef(false);
+  const [builderAutosaveState, setBuilderAutosaveState] = useState<"idle" | "saved" | "restored">("idle");
 
   const builderStartKey = !start || start.kind === "invalid" || start.kind === "completed"
     ? "none"
@@ -2808,9 +2813,10 @@ function CampaignEntry({ search }: { search: string }) {
       const storageKey = builderStartKey === "manual"
         ? `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`
         : `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:${builderStartKey}:draft-id`;
-      const existing = window.sessionStorage.getItem(storageKey);
+      const existing = window.localStorage.getItem(storageKey) || window.sessionStorage.getItem(storageKey);
       const id = existing || `campaign-builder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
-      if (!existing) window.sessionStorage.setItem(storageKey, id);
+      if (!existing) window.localStorage.setItem(storageKey, id);
+      window.sessionStorage.setItem(storageKey, id);
       setDecisionDraftId(id);
     } catch {
       setDecisionDraftId(`campaign-builder:${Date.now().toString(36)}`);
@@ -3397,11 +3403,25 @@ function CampaignBuilder({
     return false;
   };
 
+  const scheduleBuilderAutosave = () => {
+    if (builderAutosaveRestoringRef.current || !decisionDraftId || !builderAutosaveRootRef.current) return;
+    if (builderAutosaveTimerRef.current) window.clearTimeout(builderAutosaveTimerRef.current);
+    builderAutosaveTimerRef.current = window.setTimeout(() => {
+      const root = builderAutosaveRootRef.current;
+      if (!root) return;
+      try {
+        const snapshot = { version: 1 as const, step, furthestStep, savedAt: Date.now(), controls: captureCampaignBuilderControls(root) };
+        window.localStorage.setItem(createCampaignBuilderAutosaveKey(decisionDraftId), JSON.stringify(snapshot));
+        setBuilderAutosaveState("saved");
+      } catch { setBuilderAutosaveState("idle"); }
+    }, 450);
+  };
   const handleBuilderFieldChangeCapture = (event: any) => {
     const target = event.target as HTMLElement | null;
     const field = target?.closest?.("[data-campaign-field-key]") as HTMLElement | null;
     const key = field?.dataset?.campaignFieldKey as CampaignFieldKey | undefined;
     if (key) clearFieldError(key);
+    scheduleBuilderAutosave();
   };
 
   useEffect(() => {
@@ -3946,7 +3966,7 @@ function CampaignBuilder({
     useState(prefill.metaExcludedCustomAudienceIds);
 
   // Google child structure: standard Ad Group or Performance Max Asset Group.
-  const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName);
+  const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName || (isOnboardingAiDraft && prefill.campaignName ? `${prefill.campaignName} - Search Ad Group`.slice(0, 128) : ""));
   const [googleKeywordLines, setGoogleKeywordLines] = useState(prefill.googleKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
   const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(prefill.googleNegativeKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
   const googleNegativeKeywordThemeSuggestionValues = [...new Set(prefill.googleNegativeKeywordThemeSuggestions.split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean))];
@@ -3986,7 +4006,7 @@ function CampaignBuilder({
   ] = useState("");
 
   // Meta child structure: Ad Set and a starter link-ad creative draft.
-  const [metaAdSetName, setMetaAdSetName] = useState(prefill.metaAdSetName);
+  const [metaAdSetName, setMetaAdSetName] = useState(prefill.metaAdSetName || (isOnboardingAiDraft && prefill.campaignName ? `${prefill.campaignName} - Ad Set`.slice(0, 128) : ""));
   const [metaPageOptions, setMetaPageOptions] = useState<MetaPageResource[]>([]);
   const [metaPagesLoading, setMetaPagesLoading] = useState(false);
   const [metaPagesError, setMetaPagesError] = useState("");
@@ -4552,7 +4572,6 @@ function CampaignBuilder({
 
   useEffect(() => {
     if (
-      isOnboardingAiDraft ||
       !templatePositiveKeywordThemes.length ||
       !selectedPlatforms.includes("googleAds") ||
       googleCampaignType !== "SEARCH"
@@ -4570,7 +4589,6 @@ function CampaignBuilder({
     autoAddedTemplateKeywordSuggestionsRef.current.add(key);
     addTemplateKeywordSuggestions();
   }, [
-    isOnboardingAiDraft,
     templatePositiveKeywordThemes.join("|"),
     selectedPlatforms.join(","),
     connections.googleAds.selectedAccountId,
@@ -10751,6 +10769,7 @@ function CampaignBuilder({
     const nextStep = Math.min(5, Math.max(1, targetStep));
     setStep(nextStep);
     setFurthestStep((current) => Math.max(current, nextStep));
+    scheduleBuilderAutosave();
   };
 
   const handleStepClick = (targetStep: number) => {
@@ -17383,8 +17402,43 @@ function CampaignBuilder({
     }
   };
 
+  useEffect(() => {
+    if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
+    const root = builderAutosaveRootRef.current;
+    if (!root) return;
+    const key = createCampaignBuilderAutosaveKey(decisionDraftId);
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return;
+      const snapshot: unknown = JSON.parse(raw);
+      if (!isCampaignBuilderAutosaveSnapshot(snapshot)) { window.localStorage.removeItem(key); return; }
+      builderAutosaveRestoringRef.current = true;
+      const count = restoreCampaignBuilderControls(root, snapshot.controls);
+      setStep(snapshot.step);
+      setFurthestStep(snapshot.furthestStep);
+      setBuilderAutosaveState("restored");
+      window.setTimeout(() => { builderAutosaveRestoringRef.current = false; }, 0);
+      if (!count) builderAutosaveRestoringRef.current = false;
+    } catch { builderAutosaveRestoringRef.current = false; }
+  }, [decisionDraftId, builderStartKey, start]);
+
+  useEffect(() => {
+    if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
+    const flush = () => {
+      const root = builderAutosaveRootRef.current;
+      if (!root || builderAutosaveRestoringRef.current) return;
+      try {
+        const snapshot = { version: 1 as const, step, furthestStep, savedAt: Date.now(), controls: captureCampaignBuilderControls(root) };
+        window.localStorage.setItem(createCampaignBuilderAutosaveKey(decisionDraftId), JSON.stringify(snapshot));
+      } catch { /* Storage may be unavailable or full. */ }
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => { window.removeEventListener("pagehide", flush); window.removeEventListener("beforeunload", flush); };
+  }, [decisionDraftId, furthestStep, start, step]);
+
   return (
-    <div className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture}>
+    <div ref={builderAutosaveRootRef} className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture} onInputCapture={scheduleBuilderAutosave}>
       <Paper
         elevation={0}
         variant="outlined"

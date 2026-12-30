@@ -1,5 +1,46 @@
 export type MetaCityDistanceUnit = "kilometer" | "mile";
 
+export interface MetaCityRadiusBounds {
+  min: number;
+  max: number;
+  unitLabel: "km" | "miles";
+}
+
+export function getMetaCityRadiusBounds(unit: MetaCityDistanceUnit): MetaCityRadiusBounds {
+  return unit === "mile"
+    ? { min: 10, max: 50, unitLabel: "miles" }
+    : { min: 17, max: 80, unitLabel: "km" };
+}
+
+export function getMetaCityRadiusError(
+  radius: string | number,
+  unit: unknown,
+  label = "City radius",
+): string | null {
+  if (unit !== "kilometer" && unit !== "mile") {
+    return label + " must use kilometers or miles.";
+  }
+  const bounds = getMetaCityRadiusBounds(unit);
+  const numericRadius = typeof radius === "string" && !radius.trim() ? Number.NaN : Number(radius);
+  if (!Number.isFinite(numericRadius) || numericRadius < bounds.min || numericRadius > bounds.max) {
+    return label + " must be between " + bounds.min + " and " + bounds.max + " " + bounds.unitLabel +
+      " (Meta city targeting supports 17–80 km or 10–50 miles).";
+  }
+  return null;
+}
+
+export function convertMetaCityRadiusUnit(
+  radius: string,
+  from: MetaCityDistanceUnit,
+  to: MetaCityDistanceUnit,
+): string {
+  if (from === to || !radius.trim()) return radius;
+  const numericRadius = Number(radius);
+  if (!Number.isFinite(numericRadius)) return radius;
+  const converted = from === "kilometer" ? numericRadius / 1.609344 : numericRadius * 1.609344;
+  return String(Math.round(converted * 10) / 10);
+}
+
 export interface MetaGeoLocationInput {
   countries: string;
   regionKeys: string | readonly string[];
@@ -60,13 +101,8 @@ function getGeoBucketError(input: MetaGeoLocationInput, label: string): string |
   }
 
   if (cityKeys.length) {
-    const radius = Number(input.cityRadius);
-    if (!Number.isFinite(radius) || radius < 1 || radius > 80) {
-      return `${label}: city targeting requires a radius between 1 and 80 with a valid distance unit.`;
-    }
-    if (input.cityDistanceUnit !== "kilometer" && input.cityDistanceUnit !== "mile") {
-      return `${label}: choose kilometers or miles for city targeting.`;
-    }
+    const radiusError = getMetaCityRadiusError(input.cityRadius, input.cityDistanceUnit, "City radius");
+    if (radiusError) return label + ": " + radiusError;
   }
   return null;
 }

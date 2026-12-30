@@ -67,7 +67,8 @@ export async function generateAiVideo(input: {
   });
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
+    // Gemini Omni video interactions are available on the v1beta API surface.
+    const ai = new GoogleGenAI({ apiKey, apiVersion: "v1beta" });
     const result = await ai.interactions.create({
       model: VIDEO_MODEL,
       input: prompt,

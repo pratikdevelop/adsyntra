@@ -230,6 +230,15 @@ test("saved Google keyword prefill falls back to AI themes only when executable 
     resolveSavedGoogleKeywordPrefill("custom keyword\\nsecond keyword", ["AI theme"]),
     ["custom keyword", "second keyword"],
   );
+  assert.deepEqual(
+    resolveSavedGoogleKeywordPrefill([], [
+      { keyword: "local plumber" },
+      { name: "emergency plumbing" },
+      { text: "pipe repair service" },
+      { value: "local plumber" },
+    ]),
+    ["local plumber", "emergency plumbing", "pipe repair service"],
+  );
 });
 
 test("templatePrefill preserves businessDescription separately from templateName", () => {

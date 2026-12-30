@@ -125,6 +125,7 @@ import {
 import { alternativeStarters, availablePlatforms, resolveSavedGoogleKeywordPrefill, selectTemplatePlatforms, templatePrefill } from "@/features/campaign-builder/template-platform-selection";
 import { appendConfirmedMetaLocations } from "@/features/campaign-builder/meta-location-prefill";
 import { resolveAiBlueprintLocationSuggestions } from "@/features/campaign-builder/ai-location-suggestions";
+import { resolveBusinessProfileLocationSuggestion } from "@/features/campaign-builder/business-profile-location-suggestions";
 import { exactAudienceLabelMatches, isAccountAudiencePatchValue, mergeAccountAudienceResources, type AccountAudiencePatchValue, type AccountAudienceResourceKind } from "@/features/campaign-builder/account-audience-patch";
 import {
   applyMetaCampaignLocationPatchValue,
@@ -1689,10 +1690,14 @@ function getMetaLocationDisplayLabel(option: MetaCampaignLookupOption): string {
   const name = nonEmptyMetaLabel(option.name ?? option.label);
   const region = nonEmptyMetaLabel(option.region_name ?? option.region);
   const country = nonEmptyMetaLabel(option.country_name);
+  const countryCode = nonEmptyMetaLabel(option.country_code ?? option.countryCode).toUpperCase();
+  const countryLabel = country
+    ? (countryCode ? country + " (" + countryCode + ")" : country)
+    : countryCode;
   const path = Array.isArray(option.path)
     ? option.path.map((part) => String(part).trim()).filter(Boolean)
     : [];
-  const parts = [...new Set([name, region, country].filter(Boolean))];
+  const parts = [...new Set([name, region, countryLabel].filter(Boolean))];
   return parts.join(" · ") || path.join(" · ") || "Verified location";
 }
 
@@ -1704,6 +1709,7 @@ function getMetaLocationMatchLabels(option: MetaCampaignLookupOption): string[] 
   const name = String(option.name ?? option.label ?? "").trim();
   const region = String(option.region_name ?? option.region ?? "").trim();
   const country = String(option.country_name ?? "").trim();
+  const countryCode = String(option.country_code ?? option.countryCode ?? "").trim().toUpperCase();
   const path = Array.isArray(option.path) ? option.path.map((part) => String(part).trim()).filter(Boolean) : [];
   return [...new Set([
     name,
@@ -1712,6 +1718,8 @@ function getMetaLocationMatchLabels(option: MetaCampaignLookupOption): string[] 
     [name, region].filter(Boolean).join(", "),
     [name, country].filter(Boolean).join(", "),
     [name, region, country].filter(Boolean).join(", "),
+    [name, region, countryCode].filter(Boolean).join(", "),
+    [name, region, country, countryCode].filter(Boolean).join(", "),
     path.join(", "),
   ].filter(Boolean))];
 }
@@ -2615,6 +2623,15 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "googleDraftAccountId", g("campaign.providerAccountId"));
   appendAiDraftParam(params, "metaDraftAccountId", m("campaign.providerAccountId"));
 
+  const googleKeywordThemeSuggestions = uniqueAiSuggestionValues(
+    readSavedAiReviewValues(run, "googleAds", "keywords.themes"),
+    readSavedAiReviewValues(run, "googleAds", "keywords.positive"),
+    readBlueprintNamedValues(blueprintTargeting.keywordThemes),
+    readBlueprintNamedValues(blueprintTargeting.keywordSuggestions),
+    readBlueprintNamedValues(blueprintStrategy.keywordThemes),
+  );
+  appendAiDraftParam(params, "googleKeywordThemeSuggestions", googleKeywordThemeSuggestions);
+
   const googleLocationFieldValues = readSavedAiReviewValues(run, "googleAds", "campaign.targeting.locations");
   const googleProviderIncludedLocations = googleLocationFieldValues.filter((value) => !/^exclude\s*:/i.test(value));
   const googleProviderExcludedLocations = googleLocationFieldValues.filter((value) => /^exclude\s*:/i.test(value)).map((value) => value.replace(/^exclude\s*:\s*/i, "").trim()).filter(Boolean);
@@ -2657,7 +2674,10 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "googleEndDate", g("campaign.schedule.endDate"));
   appendAiDraftParam(params, "googleTargetCpa", g("campaign.biddingOptions.targetCpa"));
   appendAiDraftParam(params, "googleTargetRoas", g("campaign.biddingOptions.targetRoas"));
-  appendAiDraftParam(params, "googleKeywordLines", resolveSavedGoogleKeywordPrefill(g("keywords.positive"), g("keywords.themes")));
+  appendAiDraftParam(params, "googleKeywordLines", resolveSavedGoogleKeywordPrefill(
+    g("keywords.positive"),
+    googleKeywordThemeSuggestions.length ? googleKeywordThemeSuggestions : g("keywords.themes"),
+  ));
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
@@ -4392,22 +4412,46 @@ function CampaignBuilder({
   )];
   const googleAiAudienceSuggestionValues = [...new Set(prefill.googleAudienceSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 10);
   const metaAiAudienceSuggestionValues = [...new Set(prefill.metaAudienceSuggestions.split(/[\r\n]+/).map((value) => value.trim()).filter(Boolean))].slice(0, 8);
+  const profileLocationSuggestion = resolveBusinessProfileLocationSuggestion(savedBusinessProfile);
   const templateCreativeFormats = start.kind === "manual" ? [] : start.creativeFormats;
   const templateCampaignHierarchy = start.kind === "restored" ? start.hierarchy : null;
   const templatePersonalization = start.kind === "restored" ? start.personalization : null;
   const templateMarketingPlaybook = start.kind === "restored" ? start.marketingPlaybook : undefined;
+  const keywordAiHasBusinessContext = [
+    businessName,
+    templatePersonalization?.profile?.industry,
+    templatePersonalization?.campaign?.businessContext,
+    templatePersonalization?.campaign?.productOrService,
+    templatePersonalization?.campaign?.targetCustomer,
+    templatePersonalization?.campaign?.differentiator,
+    templatePersonalization?.campaign?.workflow,
+    templatePersonalization?.campaign?.offer,
+    templatePersonalization?.campaign?.locationOverride,
+    savedBusinessProfile?.brandName,
+    savedBusinessProfile?.industry?.label,
+    savedBusinessProfile?.businessModel,
+    savedBusinessProfile?.description,
+    savedBusinessProfile?.websiteUrl,
+    savedBusinessProfile?.landingPageUrl,
+    savedBusinessProfile?.marketingContext?.productOrService,
+    savedBusinessProfile?.marketingContext?.targetCustomer,
+    savedBusinessProfile?.marketingContext?.differentiator,
+    savedBusinessProfile?.marketingContext?.workflow,
+  ].some((value) => typeof value === "string" && value.trim().length > 0);
   const templateKeywordRequirements =
     templateCampaignHierarchy?.campaign.googleAds?.campaignType === "SEARCH"
       ? templateCampaignHierarchy.campaign.googleAds.adGroups.flatMap(
           (group) => group.keywordRequirements ?? [],
         )
       : [];
-  const templatePositiveKeywordThemes = [...new Set(
+  const savedAiKeywordThemeSuggestionValues = [...new Set(
+    prefill.googleKeywordThemeSuggestions.split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean),
+  )];
+  const templatePositiveKeywordThemes = uniqueAiSuggestionValues(
     templateKeywordRequirements.flatMap((requirement) => requirement.positiveThemes)
       .map((value) => value.trim())
       .filter(Boolean),
-  )].filter((value, index, values) =>
-    values.findIndex((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase()) === index,
+    savedAiKeywordThemeSuggestionValues,
   ).slice(0, 30);
   const templateNegativeKeywordThemes = templateKeywordRequirements
     .flatMap((requirement) => requirement.negativeThemes ?? [])
@@ -8255,6 +8299,9 @@ function CampaignBuilder({
       (excluded ? setMetaExcludedCityKeys : setMetaCityKeys)(
         (current) => appendUniqueValues(current, values),
       );
+      (excluded ? setMetaExcludedCityRadius : setMetaCityRadius)(
+        (current) => current.trim() ? current : "10",
+      );
     }
     if (metaLocationKind === "zip") {
       (excluded ? setMetaExcludedZipKeys : setMetaZipKeys)(
@@ -8403,7 +8450,14 @@ function CampaignBuilder({
       setMetaAiLocationError("The selected Meta location results could not be converted into a safe targeting patch.");
       return false;
     }
+    const suggestMetaCityRadius = () => {
+      if (!matches.some((match) => match.kind === "city")) return;
+      (targetMode === "EXCLUDE" ? setMetaExcludedCityRadius : setMetaCityRadius)(
+        (currentRadius) => currentRadius.trim() ? currentRadius : "10",
+      );
+    };
     if (current && JSON.stringify(current) === JSON.stringify(afterValue)) {
+      suggestMetaCityRadius();
       const labels = selectedMatches.map(({ option }) => getMetaLocationDisplayLabel(option)).filter(Boolean);
       if (targetMode === "EXCLUDE") setMetaExcludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
       else setMetaIncludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
@@ -8445,6 +8499,7 @@ function CampaignBuilder({
       });
       const applied = await commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
       if (applied) {
+        suggestMetaCityRadius();
         const labels = selectedMatches.map(({ option }) => getMetaLocationDisplayLabel(option)).filter(Boolean);
         if (targetMode === "EXCLUDE") setMetaExcludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
         else setMetaIncludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
@@ -8851,15 +8906,33 @@ function CampaignBuilder({
       const lookupAccountId = String(connections.googleAds.selectedAccountId ?? "").trim();
       const exactUniqueMatches = suggestions.flatMap((suggestion) => {
         const normalizedSuggestion = normalizeSuggestionLabel(suggestion);
-        const exact = resolved.filter((option) => [
-          option.name,
-          option.canonicalName,
-          option.canonical_name,
-          option.descriptiveName,
-          option.descriptive_name,
-        ].some((candidate) =>
-          typeof candidate === "string" && normalizeSuggestionLabel(candidate) === normalizedSuggestion,
-        ));
+        const suggestionParts = suggestion.split(",").map((part) => part.trim()).filter(Boolean);
+        const requestedCountryCode = suggestionParts.length > 1 && /^[A-Z]{2}$/i.test(suggestionParts[suggestionParts.length - 1])
+          ? suggestionParts[suggestionParts.length - 1].toUpperCase()
+          : "";
+        const suggestionWithoutCountryCode = requestedCountryCode
+          ? normalizeSuggestionLabel(suggestionParts.slice(0, -1).join(", "))
+          : normalizedSuggestion;
+        const exact = resolved.filter((option) => {
+          const optionCountryCode = String(option.countryCode ?? option.country_code ?? "").trim().toUpperCase();
+          if (requestedCountryCode && optionCountryCode !== requestedCountryCode) return false;
+          const labels = [
+            getGoogleLookupLabel(option),
+            option.name,
+            option.canonicalName,
+            option.canonical_name,
+            option.descriptiveName,
+            option.descriptive_name,
+          ].filter((candidate): candidate is string => typeof candidate === "string" && Boolean(candidate.trim()));
+          return labels.some((candidate) => {
+            const normalizedCandidate = normalizeSuggestionLabel(candidate);
+            if (normalizedCandidate === normalizedSuggestion || normalizedCandidate === suggestionWithoutCountryCode) return true;
+            return Boolean(requestedCountryCode && (
+              normalizedCandidate.startsWith(suggestionWithoutCountryCode + ",")
+              || normalizedCandidate.startsWith(suggestionWithoutCountryCode + " ·")
+            ));
+          });
+        });
         const uniqueResources = new Map(
           exact
             .map((option) => [getGoogleLookupResourceName(option, "geoTargetConstants"), option] as const)
@@ -19266,7 +19339,7 @@ function CampaignBuilder({
                             Preferred locations from your Business Profile are matched with your Google Ads account. Review the suggestions and click Apply to add selected locations to this draft.
                           </Alert>
                         )}
-                        {googleAiLocationSuggestionValues.length > 0 || (!isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length)) ? (
+                        {googleAiLocationSuggestionValues.length > 0 || Boolean(savedBusinessProfile?.targetLocations?.length) || Boolean(profileLocationSuggestion) ? (
                           <Box sx={{ mt: 1.5, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
                             <Stack spacing={1}>
                               <Typography variant="subtitle2" fontWeight={700}>Suggested locations to review</Typography>
@@ -19275,6 +19348,17 @@ function CampaignBuilder({
                                 <Typography variant="caption" fontWeight={700}>Business Profile preferred locations</Typography>
                                 <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{savedBusinessProfile.targetLocations.slice(0, 10).map((value) => <Chip key={value} size="small" variant="outlined" label={value} />)}</Stack>
                                 <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId} onClick={() => void findAiSuggestedGoogleLocations(savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Match Business Profile locations</Button>
+                              </Box>}
+                              {profileLocationSuggestion && <Box>
+                                <Typography variant="caption" fontWeight={700}>Business Profile address city + country</Typography>
+                                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
+                                  <Chip size="small" color="secondary" variant="outlined" label={profileLocationSuggestion.label} />
+                                </Stack>
+                                <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
+                                  disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId}
+                                  onClick={() => void findAiSuggestedGoogleLocations([profileLocationSuggestion.label], "MANUAL")}>
+                                  Match Profile city + country
+                                </Button>
                               </Box>}
                               {googleAiLocationSuggestionValues.length > 0 && <Box>
                                 <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
@@ -19547,12 +19631,12 @@ function CampaignBuilder({
                                     setGoogleProximityError("");
                                   }}
                                 >
-                                  Use saved business address
+                                  Suggest profile address + 10 km radius
                                 </Button>
                               )}
                             </Stack>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                              Add an address-based radius around a shop or service area. Google resolves the address to a centre point. Radius targets are inclusion-only; use the location selector above for exclusions.
+                              Add an address-based radius around your saved business location. Google resolves the address to a centre point. The prefilled 10 km radius is only a suggested starting value—review or edit it before adding. Radius targets are inclusion-only; use the location selector above for exclusions.
                             </Typography>
 
                             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -20776,7 +20860,7 @@ function CampaignBuilder({
                           </Typography>
                         </Stack>
 
-                        {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions || savedBusinessProfile?.targetLocations?.length > 0) && (
+                        {(prefill.metaLocationSuggestions || prefill.metaExcludedLocationSuggestions || savedBusinessProfile?.targetLocations?.length > 0 || profileLocationSuggestion) && (
                           <Box sx={{ mb: 2, p: 1.5, border: 1, borderColor: "secondary.light", borderRadius: 2, bgcolor: "secondary.50" }}>
                               <Stack spacing={1.25}>
                                 <Typography variant="subtitle2" fontWeight={700}>Suggested locations to review</Typography>
@@ -20785,6 +20869,20 @@ function CampaignBuilder({
                                   <Typography variant="caption" fontWeight={700}>Business Profile preferred locations</Typography>
                                   <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>{savedBusinessProfile.targetLocations.slice(0, 10).map((value) => <Chip key={value} size="small" variant="outlined" label={value} />)}</Stack>
                                   <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }} disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId} onClick={() => void findAiSuggestedMetaLocations("INCLUDE", savedBusinessProfile.targetLocations.slice(0, 10), "MANUAL")}>Match Business Profile locations</Button>
+                                </Box>}
+                                {profileLocationSuggestion && <Box>
+                                  <Typography variant="caption" fontWeight={700}>Business Profile address city + country</Typography>
+                                  <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
+                                    <Chip size="small" color="secondary" variant="outlined" label={profileLocationSuggestion.label} />
+                                  </Stack>
+                                  <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
+                                    disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
+                                    onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.label], "MANUAL")}>
+                                    Match Profile city + country
+                                  </Button>
+                                  <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                                    Meta city targeting needs a radius. After you apply a verified city match, AdSyntra suggests an editable 10 km starting radius; the country is shown as context and is not added as a whole-country target.
+                                  </Typography>
                                 </Box>}
                                 {prefill.metaLocationSuggestions && <Box>
                                   <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
@@ -21125,7 +21223,7 @@ function CampaignBuilder({
                       {metaCityKeys.trim() && (
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className={labelClass}>Included city radius</label>
+                            <label className={labelClass}>Included city radius (suggested starting value: 10 km)</label>
                             <input
                               type="number"
                               min="1"
@@ -21229,7 +21327,7 @@ function CampaignBuilder({
                       {metaExcludedCityKeys.trim() && (
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className={labelClass}>Excluded city radius</label>
+                            <label className={labelClass}>Excluded city radius (suggested starting value: 10 km)</label>
                             <input
                               type="number"
                               min="1"
@@ -21936,7 +22034,7 @@ function CampaignBuilder({
                                 <button
                                   type="button"
                                   onClick={() => void requestAiKeywordAssistance("SUGGEST_MORE_KEYWORDS")}
-                                  disabled={keywordAiLoading || (templatePositiveKeywordThemes.length === 0 && googlePositiveKeywordValidation.count === 0)}
+                                  disabled={keywordAiLoading || (!keywordAiHasBusinessContext && googlePositiveKeywordValidation.count === 0)}
                                   className="rounded-md bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}
@@ -21954,7 +22052,7 @@ function CampaignBuilder({
                               </div>
                             </div>
                             <p className="mt-1 text-xs text-violet-900">
-                              Valid positive AI themes are automatically placed in the editable Search keyword list. You can edit or remove them, or restore the original AI themes; negative keywords and match type are never changed automatically.
+                              Saved AI Blueprint keyword themes are prefilled into the editable Search keyword list and shown here for review. You can edit or remove them, restore the original AI themes, or ask AI for more ideas; negative keywords and match type are never changed automatically.
                             </p>
                             {templatePositiveKeywordThemes.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1">

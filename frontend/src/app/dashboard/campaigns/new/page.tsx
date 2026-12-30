@@ -155,6 +155,15 @@ import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/fe
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
 import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
+import {
+  fromManualBusinessProfile,
+  fromOnboardingAiRun,
+  fromTemplateHandoff,
+  markCampaignDraftFieldUserEdited,
+  mergeCampaignDraftField,
+  type CampaignDraftField,
+  type NormalizedCampaignDraft,
+} from "@/features/campaign-builder/campaign-draft-model";
 import type {
   CampaignStarterTemplate,
   CampaignTemplateProvider,
@@ -1676,6 +1685,21 @@ function getMetaLookupLabel(option: MetaCampaignLookupOption): string {
   return String(label || getMetaLookupId(option));
 }
 
+function getMetaLocationDisplayLabel(option: MetaCampaignLookupOption): string {
+  const name = nonEmptyMetaLabel(option.name ?? option.label);
+  const region = nonEmptyMetaLabel(option.region_name ?? option.region);
+  const country = nonEmptyMetaLabel(option.country_name);
+  const path = Array.isArray(option.path)
+    ? option.path.map((part) => String(part).trim()).filter(Boolean)
+    : [];
+  const parts = [...new Set([name, region, country].filter(Boolean))];
+  return parts.join(" · ") || path.join(" · ") || "Verified location";
+}
+
+function nonEmptyMetaLabel(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 function getMetaLocationMatchLabels(option: MetaCampaignLookupOption): string[] {
   const name = String(option.name ?? option.label ?? "").trim();
   const region = String(option.region_name ?? option.region ?? "").trim();
@@ -2458,6 +2482,7 @@ type SavedAiDraftRun = {
   };
 };
 type OnboardingRunResponse = { success?: boolean; message?: string; run?: SavedAiDraftRun };
+type CampaignStartWithDraftModel = CampaignStart & { normalizedDraft?: NormalizedCampaignDraft };
 
 function readSavedAiField(run: SavedAiDraftRun, provider: "googleAds" | "metaAds", path: string): unknown {
   return run.aiCampaignDraft?.providerDrafts?.providers?.[provider]?.fields?.find((item) => item.path === path)?.value;
@@ -2499,7 +2524,7 @@ function appendAiDraftParam(params: URLSearchParams, key: string, value: unknown
   }
 }
 
-function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
+function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithDraftModel {
   const onboardingRunId = String(run._id ?? run.runId ?? "").trim();
   if (!onboardingRunId) {
     throw new Error("The saved AI campaign draft is missing its onboarding run ID.");
@@ -2685,12 +2710,13 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStart {
     onboardingAssets: readOnboardingCampaignAssetReferences(
       run.aiCampaignDraft?.aiCreative?.campaignImageAssets,
     ),
+    normalizedDraft: fromOnboardingAiRun(run),
   };
 }
 
 function CampaignEntry({ search }: { search: string }) {
   const { getToken, isLoaded, isSignedIn } = useAuth();
-  const [start, setStart] = useState<CampaignStart | null>(null);
+  const [start, setStart] = useState<CampaignStartWithDraftModel | null>(null);
   const isOnboardingAiDraft = Boolean(start && isOnboardingAiDraftStart(start));
   const decisionDraftType: AiDecisionDraftType = isOnboardingAiDraft
     ? "ONBOARDING_AI"
@@ -2876,7 +2902,11 @@ function CampaignEntry({ search }: { search: string }) {
       const aiDraftRunId = params.get("aiDraftRunId")?.trim();
       if (!aiDraftRunId) {
         queueMicrotask(() => {
-          if (active) setStart(resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key)));
+          if (!active) return;
+          const resolved = resolveCampaignTemplate(search, key => window.sessionStorage.getItem(key));
+          setStart(resolved.kind === "restored"
+            ? { ...resolved, normalizedDraft: fromTemplateHandoff(resolved) }
+            : resolved);
         });
         return;
       }
@@ -2973,7 +3003,7 @@ function CampaignEntry({ search }: { search: string }) {
   if (start?.kind === "invalid") {
     return (
       <Alert severity="error">
-        <strong>Campaign Basics</strong> — {start.message}
+        <strong>Goal & Business</strong> — {start.message}
         <div className="mt-2 flex gap-4 font-semibold underline">
           <Link href="/dashboard/campaigns">Open saved campaigns</Link>
           <Link href="/dashboard/campaigns/template-picker">Choose another template</Link>
@@ -3090,7 +3120,7 @@ function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
   recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory,
 }: {
-  start: Exclude<CampaignStart, { kind: "invalid" | "completed" }>;
+  start: Exclude<CampaignStart, { kind: "invalid" | "completed" }> & { normalizedDraft?: NormalizedCampaignDraft };
   decisionDraftId: string;
   connections: Connections;
   explicit: CampaignTemplateProvider[] | null;
@@ -3335,6 +3365,44 @@ function CampaignBuilder({
   const [description, setDescription] = useState(prefill.businessDescription);
 
   const [savedBusinessProfile, setSavedBusinessProfile] = useState<SavedBusinessProfile | null>(null);
+  const normalizedCampaignDraft = useMemo(() => {
+    const profileDraft = fromManualBusinessProfile(
+      savedBusinessProfile,
+      savedBusinessProfile?.marketingContext ?? null,
+    );
+    const draft = start.normalizedDraft;
+    return {
+      entrySource: draft?.entrySource ?? "MANUAL",
+      fields: { ...profileDraft.fields, ...(draft?.fields ?? {}) },
+    } as NormalizedCampaignDraft;
+  }, [savedBusinessProfile, start]);
+  const [draftFieldOverrides, setDraftFieldOverrides] = useState<Record<string, CampaignDraftField>>({});
+  const markDraftFieldEdited = (key: string, value: unknown) => {
+    setDraftFieldOverrides((current) => ({
+      ...current,
+      [key]: markCampaignDraftFieldUserEdited(value),
+    }));
+  };
+  const draftField = (key: string) => mergeCampaignDraftField(
+    draftFieldOverrides[key],
+    normalizedCampaignDraft.fields[key],
+  );
+  const draftSourceLabels: Record<string, string> = {
+    USER_INPUT: "Your edit", BUSINESS_PROFILE: "Business Profile", AI_DRAFT: "AI draft",
+    TEMPLATE: "Template", ACCOUNT_LOOKUP: "Account match", DEFAULT: "Default",
+  };
+  const draftStatusLabels: Record<string, string> = {
+    SUGGESTED: "Suggested", LOOKUP_PENDING: "Lookup pending", MATCHED: "Matched · review",
+    ADDED_TO_DRAFT: "Added to draft", NEEDS_CONFIRMATION: "Needs confirmation",
+    CONFIRMED: "Confirmed", UNAVAILABLE: "Unavailable",
+  };
+  const draftReviewCount = Object.keys(normalizedCampaignDraft.fields).filter((key) => {
+    const field = draftField(key);
+    return Boolean(field && (
+      (field.requiresConfirmation && field.status !== "CONFIRMED") ||
+      ["LOOKUP_PENDING", "NEEDS_CONFIRMATION", "UNAVAILABLE"].includes(field.status)
+    ));
+  }).length;
   const [businessProfilePrefillLoaded, setBusinessProfilePrefillLoaded] = useState(false);
   const [profileBudgetFxRates, setProfileBudgetFxRates] = useState<Record<string, ProfileBudgetFxRate>>({});
   const [profileBudgetFxErrors, setProfileBudgetFxErrors] = useState<Record<string, string>>({});
@@ -4219,6 +4287,9 @@ function CampaignBuilder({
   const [metaLocationError, setMetaLocationError] = useState("");
   const [metaLocationNotice, setMetaLocationNotice] = useState("");
   const [metaSelectedLocationOptions, setMetaSelectedLocationOptions] = useState<MetaCampaignLookupOption[]>([]);
+  const [metaIncludedLocationLabels, setMetaIncludedLocationLabels] = useState<string[]>([]);
+  const [metaExcludedLocationLabels, setMetaExcludedLocationLabels] = useState<string[]>([]);
+  const [metaAdvancedTargetingOpen, setMetaAdvancedTargetingOpen] = useState(false);
   const [metaAiLocationMatches, setMetaAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
   const [metaSelectedAiLocationMatches, setMetaSelectedAiLocationMatches] = useState<Array<{ kind: MetaLocationKind; option: MetaCampaignLookupOption }>>([]);
   const [metaAiLocationLoading, setMetaAiLocationLoading] = useState(false);
@@ -8115,6 +8186,12 @@ function CampaignBuilder({
     }
 
     const excluded = metaLocationTargetMode === "EXCLUDE";
+    const displayLabels = metaSelectedLocationOptions.map(getMetaLocationDisplayLabel).filter(Boolean);
+    if (excluded) {
+      setMetaExcludedLocationLabels((current) => [...new Set([...current, ...displayLabels])]);
+    } else {
+      setMetaIncludedLocationLabels((current) => [...new Set([...current, ...displayLabels])]);
+    }
     clearFieldError(excluded ? "metaExcludedLocations" : "metaIncludedLocations");
     markBuilderFieldEdited("metaAds", "CAMPAIGN", "campaign.locations");
     setMetaLocationError("");
@@ -8216,9 +8293,8 @@ function CampaignBuilder({
         return exact.length === 1 ? exact : [];
       });
       setMetaSelectedAiLocationMatches(exactUniqueMatches);
-      if (exactUniqueMatches.length) {
-        await prepareMetaAiLocationPatch(exactUniqueMatches, resolved, targetMode, accountId, source);
-      }
+      // Account-backed matches remain suggestions until the advertiser reviews and clicks Apply.
+      setMetaAiLocationApplied(false);
       if (!resolved.length) {
         setMetaAiLocationError("Meta returned no matching locations for these AI suggestions. Use the normal Meta location search instead.");
       }
@@ -8283,6 +8359,9 @@ function CampaignBuilder({
       return false;
     }
     if (current && JSON.stringify(current) === JSON.stringify(afterValue)) {
+      const labels = selectedMatches.map(({ option }) => getMetaLocationDisplayLabel(option)).filter(Boolean);
+      if (targetMode === "EXCLUDE") setMetaExcludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
+      else setMetaIncludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
       setMetaAiLocationApplied(true);
       setMetaAiLocationError("");
       return true;
@@ -8321,6 +8400,9 @@ function CampaignBuilder({
       });
       const applied = await commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label, source });
       if (applied) {
+        const labels = selectedMatches.map(({ option }) => getMetaLocationDisplayLabel(option)).filter(Boolean);
+        if (targetMode === "EXCLUDE") setMetaExcludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
+        else setMetaIncludedLocationLabels((currentLabels) => [...new Set([...currentLabels, ...labels])]);
         setMetaAiLocationApplied(true);
         setMetaAiLocationError("");
       } else {
@@ -8745,15 +8827,7 @@ function CampaignBuilder({
         setAiGoogleLocationLookupAccountId(lookupAccountId);
         setAiGoogleLocationLookupCampaignType(googleCampaignType);
       }
-      if (exactUniqueMatches.length) {
-        prepareAiLocationPatch(
-          exactUniqueMatches.map((option) => getGoogleLookupResourceName(option, "geoTargetConstants")).filter(Boolean),
-          resolved,
-          lookupAccountId,
-          googleCampaignType,
-          source,
-        );
-      }
+      // Account-backed matches remain suggestions until the advertiser reviews and clicks Apply.
       if (!resolved.length) {
         setAiGoogleLocationError("Google Ads did not return a matching location for the AI proposal. Use the normal location search or refine the campaign brief.");
       }
@@ -9740,7 +9814,7 @@ function CampaignBuilder({
           ...(hasInvalidExcludedCityRadius ? ["metaExcludedCityRadius" as const] : []),
         ], "Included and excluded city radius values must be greater than zero.");
       }
-      // Account currency belongs to Platform Settings (Step 2).
+      // Account currency belongs to Platforms & Budget (Step 2).
       // Meta Pixel / conversion validation is handled in Ad Set setup (Step 3).
       // Page identity and creative media validation are handled in Ad Creation (Step 4).
       const metaCurrency = selectedCurrency(connections.metaAds);
@@ -14942,7 +15016,7 @@ function CampaignBuilder({
 
     if (copy.platform === "metaAds") {
       if (!selectedPlatforms.includes("metaAds")) {
-        setAiCreativeError("Select Meta Ads in Campaign Basics before applying this copy.");
+        setAiCreativeError("Select Meta Ads in Goal & Business before applying this copy.");
         return;
       }
       if (metaUseExistingPagePost) {
@@ -14973,7 +15047,7 @@ function CampaignBuilder({
       }
     } else {
       if (!selectedPlatforms.includes("googleAds")) {
-        setAiCreativeError("Select Google Ads in Campaign Basics before applying this copy.");
+        setAiCreativeError("Select Google Ads in Goal & Business before applying this copy.");
         return;
       }
       if (copy.campaignType !== googleCampaignType) {
@@ -15709,7 +15783,7 @@ function CampaignBuilder({
   const applyGoogleCopyPack = (pack: GoogleCreativePack) => {
     if (!selectedPlatforms.includes("googleAds")) {
       setCreativeStudioNotice(
-        "Select Google Ads in Campaign Basics before applying Google ad assets.",
+        "Select Google Ads in Goal & Business before applying Google ad assets.",
       );
       return false;
     }
@@ -15952,7 +16026,7 @@ function CampaignBuilder({
     }
     if (selectedPlatforms.length === 0) {
       setAiCreativeError(
-        "Select Google Ads, Meta Ads, or both in Campaign Basics first.",
+        "Select Google Ads, Meta Ads, or both in Goal & Business first.",
       );
       return;
     }
@@ -15962,7 +16036,7 @@ function CampaignBuilder({
         if (!["http:", "https:"].includes(parsed.protocol)) throw new Error();
       } catch {
         setAiCreativeError(
-          "Enter a valid HTTP or HTTPS website URL in Campaign Basics.",
+          "Enter a valid HTTP or HTTPS website URL in Goal & Business.",
         );
         return;
       }
@@ -17155,7 +17229,7 @@ function CampaignBuilder({
         <Alert severity="info" sx={{ mt: 2, borderRadius: 2 }}>
           <p className="font-semibold">AI recommendations loaded into your editable draft</p>
           <p className="mt-1 text-sm">
-            Unique exact matches from the selected ad accounts are added to the Builder automatically. Ambiguous matches remain available for you to choose. Review or change the editable fields below; nothing is submitted or published until you continue with campaign creation.
+            Review imported recommendations and account-backed matches below. Location suggestions are added to targeting only after you review and choose Apply. Nothing is published until you review and confirm the campaign.
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
             {reviewableAiRecommendations.map(([label, value]) => (
@@ -17197,8 +17271,29 @@ function CampaignBuilder({
         <CampaignTemplatePersonalizationProvenance personalization={start.personalization} />
       )}
 
+      <Paper variant="outlined" sx={{ mt: 3, p: { xs: 1.5, sm: 2 }, borderRadius: 2.5 }}>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ xs: "flex-start", sm: "center" }} justifyContent="space-between">
+          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+            <Typography variant="subtitle2" fontWeight={700}>Campaign draft</Typography>
+            <Chip size="small" color="primary" variant="outlined" label={normalizedCampaignDraft.entrySource === "AI_DRAFT" ? "AI Draft" : normalizedCampaignDraft.entrySource === "TEMPLATE" ? "Template" : "Manual"} />
+            <Chip size="small" color={draftReviewCount ? "warning" : "success"} variant="outlined" label={draftReviewCount ? `${draftReviewCount} items need review` : "No imported items awaiting confirmation"} />
+          </Stack>
+          <Typography variant="caption" color="text.secondary">Draft only — nothing is published until you review and confirm.</Typography>
+        </Stack>
+        <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.25 }}>
+          {["businessName", "websiteUrl", "businessDescription", "campaignName", "objective"].map((key) => {
+            const field = draftField(key);
+            if (!field) return null;
+            const title = ({ businessName: "Business", websiteUrl: "Website", businessDescription: "Description", campaignName: "Campaign name", objective: "Goal" } as Record<string, string>)[key] ?? key;
+            const source = draftSourceLabels[field.source] ?? field.source;
+            const status = draftStatusLabels[field.status] ?? field.status;
+            return <Chip key={key} size="small" variant="outlined" label={`${title}: ${source} · ${status}`} />;
+          })}
+        </Stack>
+      </Paper>
+
       {
-        <div className="mt-8  pb-2">
+        <div className="mt-4 pb-2">
           <Stepper
             activeStep={step - 1}
             nonLinear
@@ -17217,11 +17312,11 @@ function CampaignBuilder({
             }}
           >
             {[
-              { number: 1, label: "Campaign Basics" },
-              { number: 2, label: "Platform Settings" },
-              { number: 3, label: "Ad Groups / Ad Sets" },
-              { number: 4, label: "Ad Creation & Assets" },
-              { number: 5, label: "Review & Create" },
+              { number: 1, label: "Goal & Business" },
+              { number: 2, label: "Platforms & Budget" },
+              { number: 3, label: "Audience & Targeting" },
+              { number: 4, label: "Ads & Creative" },
+              { number: 5, label: "Review & Launch" },
             ].map((item) => (
               <Step key={item.number} completed={item.number < furthestStep}>
                 <StepButton
@@ -17229,7 +17324,12 @@ function CampaignBuilder({
                   disabled={item.number > furthestStep}
                   aria-label={`Open ${item.label}`}
                 >
-                  {item.label}
+                  <Stack spacing={0.25} alignItems="center">
+                    <Typography variant="caption" fontWeight={700} textAlign="center">{item.label}</Typography>
+                    <Typography variant="caption" color={item.number < furthestStep ? "success.main" : item.number === step ? "primary.main" : "text.disabled"} sx={{ fontSize: "0.62rem" }}>
+                      {item.number < furthestStep ? "Complete" : item.number === step ? "In progress" : "Not started"}
+                    </Typography>
+                  </Stack>
                 </StepButton>
               </Step>
             ))}
@@ -17522,7 +17622,11 @@ function CampaignBuilder({
                 <TextField
                   label="Business Name *"
                   value={businessName}
-                  onChange={(e) => { businessBriefTouchedRef.current.businessName = true; setBusinessName(e.target.value); }}
+                  onChange={(e) => {
+                    businessBriefTouchedRef.current.businessName = true;
+                    markDraftFieldEdited("businessName", e.target.value);
+                    setBusinessName(e.target.value);
+                  }}
                   placeholder="e.g. ABC Technologies"
                   size="small"
                   fullWidth
@@ -17540,6 +17644,7 @@ function CampaignBuilder({
                   onChange={(e) => {
                     campaignNameTouchedRef.current = true;
                     markSharedBuilderFieldEdited("campaign.name");
+                    markDraftFieldEdited("campaignName", e.target.value);
                     setCampaignName(e.target.value);
                   }}
                   placeholder="e.g. October Product Launch"
@@ -17560,6 +17665,7 @@ function CampaignBuilder({
                   onChange={(e) => {
                     businessBriefTouchedRef.current.websiteUrl = true;
                     markSharedBuilderFieldEdited("campaign.websiteUrl");
+                    markDraftFieldEdited("websiteUrl", e.target.value);
                     setWebsiteUrl(e.target.value);
                   }}
                   placeholder="https://www.example.com"
@@ -17579,6 +17685,7 @@ function CampaignBuilder({
                   onChange={(e) => {
                     businessBriefTouchedRef.current.description = true;
                     markSharedBuilderFieldEdited("campaign.description");
+                    markDraftFieldEdited("businessDescription", e.target.value);
                     setDescription(e.target.value);
                   }}
                   placeholder="Describe your product, offer or campaign..."
@@ -17693,6 +17800,7 @@ function CampaignBuilder({
                     if (objectiveLocked) return;
                     objectiveTouchedRef.current = true;
                     markSharedBuilderFieldEdited("campaign.objective");
+                    markDraftFieldEdited("objective", item.value);
                     setObjective(item.value);
                     clearFieldError("objective");
                     setGoogleMarketingObjective(
@@ -19020,7 +19128,7 @@ function CampaignBuilder({
                                     const matchingOption = googleLocationOptions.find(
                                       (opt) => getGoogleLookupResourceName(opt, "geoTargetConstants") === resourceName
                                     );
-                                    const label = matchingOption ? getGoogleLookupLabel(matchingOption) : resourceName;
+                                    const label = matchingOption ? getGoogleLookupLabel(matchingOption) : "Verified Google Ads location";
 
                                     return (
                                       <Chip
@@ -19043,7 +19151,7 @@ function CampaignBuilder({
                                     const matchingOption = googleLocationOptions.find(
                                       (opt) => getGoogleLookupResourceName(opt, "geoTargetConstants") === resourceName
                                     );
-                                    const label = matchingOption ? getGoogleLookupLabel(matchingOption) : resourceName;
+                                    const label = matchingOption ? getGoogleLookupLabel(matchingOption) : "Verified Google Ads location";
 
                                     return (
                                       <Chip
@@ -19104,7 +19212,7 @@ function CampaignBuilder({
                         </Box>
                         {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length > 0 && (
                           <Alert severity="info" sx={{ mt: 1.5 }}>
-                            Preferred locations from your Business Profile are matched against the selected Google Ads account. Unique exact matches are included automatically; remove any location chip above to change them.
+                            Preferred locations from your Business Profile are matched with your Google Ads account. Review the suggestions and click Apply to add selected locations to this draft.
                           </Alert>
                         )}
                         {googleAiLocationSuggestionValues.length > 0 || (!isOnboardingAiDraft && Boolean(savedBusinessProfile?.targetLocations?.length)) ? (
@@ -19116,8 +19224,8 @@ function CampaignBuilder({
                             </Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
                               {!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
-                                ? "Unique exact matches from the selected Google Ads account are included automatically. Ambiguous matches remain selectable below."
-                                : "From the saved AI campaign blueprint. The Builder automatically adds unique exact matches from the selected Google Ads account. Ambiguous results remain selectable below."}
+                                ? "Verified matches are suggestions only. Review them and click Apply to add selected locations to this draft."
+                                : "From the saved AI campaign blueprint. Verified matches are suggestions only until you review and click Apply."}
                             </Typography>
                             <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
                               {(!isOnboardingAiDraft && savedBusinessProfile?.targetLocations?.length
@@ -19154,7 +19262,7 @@ function CampaignBuilder({
                             {aiGoogleLocationOptions.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
                                 <Typography variant="caption" fontWeight={700} color="text.secondary">
-                                  Unique exact provider matches are preselected and applied automatically; choose only ambiguous results
+                                  Verified matches are preselected as suggestions. Review the names and click Apply to add them to this draft.
                                 </Typography>
                                 <Stack spacing={0.25} sx={{ mt: 0.5 }}>
                                   {aiGoogleLocationOptions.map((option) => {
@@ -19176,7 +19284,6 @@ function CampaignBuilder({
                                         />
                                         <Box sx={{ minWidth: 0 }}>
                                           <Typography variant="body2">{getGoogleLookupLabel(option)}</Typography>
-                                          <Typography variant="caption" color="text.secondary">{resourceName}</Typography>
                                         </Box>
                                       </Box>
                                     );
@@ -20068,7 +20175,7 @@ function CampaignBuilder({
               )}
               {!objective ? (
                 <p className="mt-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-                  Choose a shared campaign objective in Campaign Basics first.
+                  Choose a shared campaign objective in Goal & Business first.
                 </p>
               ) : (
                 <div className="mt-6 grid gap-5 sm:grid-cols-2">
@@ -20645,8 +20752,8 @@ function CampaignBuilder({
                             </Typography>
                             <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.35 }}>
                               {savedBusinessProfile?.targetLocations?.length && !isOnboardingAiDraft
-                                ? "Your explicitly saved preferred locations are matched against the selected Meta account. Unique exact matches are included automatically; ambiguous matches remain selectable below. Business address and service-area details are not used."
-                                : "From the saved AI campaign draft. The Builder automatically adds unique exact matches from the selected Meta account. Ambiguous results remain selectable below. Business address and service-area details are not used as targeting."}
+                                ? "Your saved preferred locations are matched against the selected Meta account. Review verified results and choose Apply to add them to targeting. Business address and service areas remain suggestions until you choose a provider-backed location."
+                                : "From the saved AI campaign draft. Verified matches remain suggestions until you review and choose Apply. Business address and service areas are never converted into provider IDs automatically."}
                             </Typography>
                             {savedBusinessProfile?.targetLocations?.length > 0 && !isOnboardingAiDraft && (
                               <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1 }}>
@@ -20673,13 +20780,13 @@ function CampaignBuilder({
                             {metaAiLocationError && <Typography color="error" variant="caption" sx={{ display: "block", mt: 1 }}>{metaAiLocationError}</Typography>}
                             {metaAiLocationMatches.length > 0 && (
                               <Box sx={{ mt: 1.25 }}>
-                                <Typography variant="caption" fontWeight={700}>Unique exact provider matches are included automatically; select any ambiguous result below</Typography>
+                                <Typography variant="caption" fontWeight={700}>Verified account matches are preselected as suggestions. Review the location names and choose Apply to add them to this draft.</Typography>
                                 <Autocomplete
                                   multiple
                                   size="small"
                                   options={metaAiLocationMatches}
                                   value={metaSelectedAiLocationMatches}
-                                  getOptionLabel={(entry) => `${entry.kind}: ${getMetaLookupLabel(entry.option)}`}
+                                  getOptionLabel={(entry) => `${entry.kind}: ${getMetaLocationDisplayLabel(entry.option)}`}
                                   isOptionEqualToValue={(option, value) => option.kind === value.kind && getMetaLookupId(option.option) === getMetaLookupId(value.option)}
                                   onChange={(_, values) => {
                                     setMetaSelectedAiLocationMatches(values);
@@ -20861,7 +20968,7 @@ function CampaignBuilder({
                                 {...nativeFieldProps(metaLocationTargetMode === "EXCLUDE" ? "metaExcludedLocations" : "metaIncludedLocations")}
                                 options={metaLocationOptions}
                                 value={metaSelectedLocationOptions}
-                                getOptionLabel={getMetaLookupLabel}
+                                getOptionLabel={getMetaLocationDisplayLabel}
                                 isOptionEqualToValue={(option, value) =>
                                   getMetaLookupId(option) === getMetaLookupId(value)
                                 }
@@ -20915,12 +21022,32 @@ function CampaignBuilder({
                       </Box>
                     </div>
                     <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
-                      <p className="text-sm font-semibold text-slate-800">Included locations *</p>
-                      <p className="mt-1 text-xs text-slate-500">People in at least one of these selected areas can be eligible for delivery.</p>
+                      <p className="text-sm font-semibold text-slate-800">Locations in this draft</p>
+                      <p className="mt-1 text-xs text-slate-500">Only locations you explicitly add are included in campaign targeting.</p>
+                      {metaIncludedLocationLabels.length ? (
+                        <div className="mt-2 flex flex-wrap gap-2">
+                          {metaIncludedLocationLabels.map((label) => <span key={label} className="rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs font-medium text-emerald-800">{label}</span>)}
+                        </div>
+                      ) : (metaCountries.trim() || metaRegionKeys.trim() || metaCityKeys.trim() || metaZipKeys.trim()) ? (
+                        <p className="mt-2 text-xs text-slate-500">Existing Meta targeting is already in this draft. Refresh account matches to show readable names; provider keys remain in Advanced targeting.</p>
+                      ) : <p className="mt-2 text-xs text-slate-500">No Meta locations have been added to this draft yet.</p>}
+                      {metaExcludedLocationLabels.length > 0 && (
+                        <div className="mt-3">
+                          <p className="text-xs font-semibold text-rose-700">Excluded from this draft</p>
+                          <div className="mt-1 flex flex-wrap gap-2">{metaExcludedLocationLabels.map((label) => <span key={label} className="rounded-full border border-rose-200 bg-white px-3 py-1 text-xs font-medium text-rose-800">{label}</span>)}</div>
+                        </div>
+                      )}
                     </div>
+                    <details
+                      ref={bindFieldRefs("metaIncludedLocations", "metaExcludedLocations")}
+                      open={Boolean(fieldErrors.metaIncludedLocations || fieldErrors.metaExcludedLocations) || metaAdvancedTargetingOpen}
+                      onToggle={(event) => setMetaAdvancedTargetingOpen(event.currentTarget.open)}
+                      className="mt-3 rounded-xl border border-slate-200 bg-white p-3"
+                    >
+                      <summary className="cursor-pointer select-none text-sm font-semibold text-slate-700">Advanced targeting (Meta provider keys, country codes and radius)</summary>
+                      <div className="pt-3">
                     <div
                       className="mt-3 grid gap-4 sm:grid-cols-2"
-                      ref={bindFieldRef("metaIncludedLocations")}
                       {...nativeFieldProps("metaIncludedLocations")}
                     >
                       <div>
@@ -21035,7 +21162,6 @@ function CampaignBuilder({
                     </div>
                     <div
                       className="mt-3 grid gap-4 sm:grid-cols-2"
-                      ref={bindFieldRef("metaExcludedLocations")}
                       {...nativeFieldProps("metaExcludedLocations")}
                     >
                       <div>
@@ -21130,6 +21256,8 @@ function CampaignBuilder({
                       </div>
                     </div>
                     {fieldError("metaExcludedLocations")}
+                      </div>
+                    </details>
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       {metaHasRestrictedAudienceSpecialCategory ? (
                         <div className="sm:col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -21971,7 +22099,7 @@ function CampaignBuilder({
                   <p className="sm:col-span-2 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
                     The Ad Group belongs to the selected Google campaign.
                     Responsive Search Ad copy is configured in the next step.
-                    Demand Gen channel selections remain in Platform Settings
+                    Demand Gen channel selections remain in Platforms & Budget
                     because they are Ad Group settings.
                   </p>
                 </div>
@@ -22200,7 +22328,7 @@ function CampaignBuilder({
               </div>
               <p className="mt-4 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
                 Audience, budget, optimization and billing settings are
-                configured in Platform Settings. Page identity, ad copy, media
+                configured in Platforms & Budget. Page identity, ad copy, media
                 and call-to-action are configured in the next Ad Creation step.
               </p>
             </div>
@@ -23753,7 +23881,7 @@ function CampaignBuilder({
 
           <section className="mt-8 space-y-6">
             <div>
-              <h2 className="text-xl font-bold">Ad Creation & Assets</h2>
+              <h2 className="text-xl font-bold">Ads & Creative</h2>
               <p className="mt-1 text-sm text-slate-500">
                 Create the ad content that belongs to the groups and ad sets
                 configured in the previous step. Each provider keeps its native

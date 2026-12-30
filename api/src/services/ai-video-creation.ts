@@ -284,7 +284,7 @@ async function generateWithNvidiaCosmos(
         `NVIDIA Cosmos returned HTTP ${response.status} (${contentType}). ${providerMessage || "The provider returned an empty error response."}`,
         NVIDIA_COSMOS_VIDEO_MODEL,
         rateLimited ? "AI_VIDEO_PROVIDER_RATE_LIMITED" : "AI_VIDEO_PROVIDER_FAILED",
-        rateLimited ? 429 : 502,
+        response.status,
       );
     }
 

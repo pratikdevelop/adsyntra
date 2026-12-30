@@ -106,7 +106,7 @@ test("NVIDIA Cosmos surfaces a plain-text HTTP 404 instead of masking it as a JS
       (error: unknown) => {
         const message = (error as Error).message;
         assert.match(message, /HTTP 404/);
-        assert.match(message, /text\\/plain/);
+        assert.ok(message.includes("text/plain"));
         assert.match(message, /404 page not found/);
         assert.equal((error as { code?: string }).code, "AI_VIDEO_PROVIDER_FAILED");
         return true;

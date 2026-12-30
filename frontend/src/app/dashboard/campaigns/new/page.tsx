@@ -4429,7 +4429,6 @@ function CampaignBuilder({
     templatePersonalization?.campaign?.locationOverride,
     savedBusinessProfile?.brandName,
     savedBusinessProfile?.industry?.label,
-    savedBusinessProfile?.businessModel,
     savedBusinessProfile?.description,
     savedBusinessProfile?.websiteUrl,
     savedBusinessProfile?.landingPageUrl,
@@ -4481,7 +4480,16 @@ function CampaignBuilder({
       setKeywordAiError(skipped > 0 ? skipped + " invalid template keyword theme(s) were excluded." : "");
       return;
     }
-    prepareGoogleKeywordPatch(validPositive);
+    const existingPositive = new Set(
+      googleKeywordLines.split(/\r?\n/).map((value) => value.trim().toLocaleLowerCase()).filter(Boolean),
+    );
+    const missingPositive = validPositive.filter((value) => !existingPositive.has(value.toLocaleLowerCase()));
+    if (!missingPositive.length) {
+      setKeywordAiNotice("All valid positive AI themes are already in the editable Search keyword list.");
+      setKeywordAiError(skipped > 0 ? skipped + " invalid template keyword theme(s) were excluded." : "");
+      return;
+    }
+    prepareGoogleKeywordPatch(missingPositive);
     setKeywordAiNotice(
       "Positive keyword themes were added to the editable Search keyword list. Negative keyword themes and match type were not changed.",
     );
@@ -19359,6 +19367,15 @@ function CampaignBuilder({
                                   onClick={() => void findAiSuggestedGoogleLocations([profileLocationSuggestion.label], "MANUAL")}>
                                   Match Profile city + country
                                 </Button>
+                                {profileLocationSuggestion.postalCode && <>
+                                  <Typography variant="caption" fontWeight={700} sx={{ display: "block", mt: 0.75 }}>Business Profile postal code</Typography>
+                                  <Chip size="small" variant="outlined" label={profileLocationSuggestion.postalCode} sx={{ mt: 0.5 }} />
+                                  <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
+                                    disabled={aiGoogleLocationLoading || !connections.googleAds.selectedAccountId}
+                                    onClick={() => void findAiSuggestedGoogleLocations([profileLocationSuggestion.postalCode], "MANUAL")}>
+                                    Match Profile postal code
+                                  </Button>
+                                </>}
                               </Box>}
                               {googleAiLocationSuggestionValues.length > 0 && <Box>
                                 <Typography variant="caption" fontWeight={700}>AI-suggested included locations</Typography>
@@ -20880,8 +20897,17 @@ function CampaignBuilder({
                                     onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.label], "MANUAL")}>
                                     Match Profile city + country
                                   </Button>
+                                  {profileLocationSuggestion.postalCode && <>
+                                    <Typography variant="caption" fontWeight={700} sx={{ display: "block", mt: 0.75 }}>Business Profile postal code</Typography>
+                                    <Chip size="small" variant="outlined" label={profileLocationSuggestion.postalCode} sx={{ mt: 0.5 }} />
+                                    <Button size="small" variant="outlined" sx={{ mt: 0.75, textTransform: "none" }}
+                                      disabled={metaAiLocationLoading || !connections.metaAds.selectedAccountId}
+                                      onClick={() => void findAiSuggestedMetaLocations("INCLUDE", [profileLocationSuggestion.postalCode], "MANUAL")}>
+                                      Match Profile postal code
+                                    </Button>
+                                  </>}
                                   <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                                    Meta city targeting needs a radius. After you apply a verified city match, AdSyntra suggests an editable 10 km starting radius; the country is shown as context and is not added as a whole-country target.
+                                    Meta city targeting needs a radius. After you apply a verified city match, AdSyntra suggests an editable 10 km starting radius; the country is shown as context and is not added as a whole-country target. Postal codes are matched against Meta's returned locations before use.
                                   </Typography>
                                 </Box>}
                                 {prefill.metaLocationSuggestions && <Box>

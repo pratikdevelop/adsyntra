@@ -9,8 +9,21 @@ const providers: Provider[] = ["googleAds", "metaAds"];
 const EMPTY_STRING_LIST: string[] = [];
 export function resolveSavedGoogleKeywordPrefill(executableValue: unknown, themeValue: unknown): string[] {
   const normalize = (value: unknown): string[] => {
-    const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\n,]/) : [];
-    return values.map((item) => String(item).trim()).filter(Boolean);
+    const values = Array.isArray(value)
+      ? value
+      : typeof value === "string"
+        ? value.split(/[\r\n,;]+/)
+        : value && typeof value === "object"
+          ? [value]
+          : [];
+    return values.flatMap((item) => {
+      if (typeof item === "string") return item.trim() ? [item.trim()] : [];
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const record = item as Record<string, unknown>;
+      const candidate = [record.keyword, record.text, record.name, record.value, record.phrase]
+        .find((entry) => typeof entry === "string" && entry.trim());
+      return typeof candidate === "string" ? [candidate.trim()] : [];
+    });
   };
   const executable = normalize(executableValue);
   const source = executable.length ? executable : normalize(themeValue);
@@ -117,6 +130,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     googleDraftAccountId: googleField("googleDraftAccountId"),
     googleLocationSuggestions: googleField("googleLocationSuggestions"),
     googleExcludedLocationSuggestions: googleField("googleExcludedLocationSuggestions"),
+    googleKeywordThemeSuggestions: googleField("googleKeywordThemeSuggestions"),
     googleAudienceSuggestions: googleField("googleAudienceSuggestions"),
     googleLanguageSuggestions: googleField("googleLanguageSuggestions"),
     googleNegativeKeywordThemeSuggestions: googleField("googleNegativeKeywordThemeSuggestions"),

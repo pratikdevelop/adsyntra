@@ -3096,7 +3096,7 @@ function CampaignEntry({ search }: { search: string }) {
   }
   if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
-    <CampaignBuilder key={builderStartKey} start={start} connections={connections} explicit={explicit}
+    <CampaignBuilder builderStartKey={builderStartKey} start={start} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
       recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
       decisionDraftId={decisionDraftId} builderPatchHistory={builderPatchHistory} campaignSubmittingRef={campaignSubmittingRef} />
@@ -3180,7 +3180,7 @@ function StarterAlternatives({ start, platform }: {
 
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
-  recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory, campaignSubmittingRef
+  recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory, campaignSubmittingRef, builderStartKey
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }> & { normalizedDraft?: NormalizedCampaignDraft };
   decisionDraftId: string;
@@ -3197,6 +3197,7 @@ function CampaignBuilder({
   decisionSource: AiDecisionEventSource;
   builderPatchHistory: Record<string, unknown>[];
   campaignSubmittingRef: React.MutableRefObject<boolean>;
+  builderStartKey: any
 }) {
   const builderAutosaveRootRef = useRef<HTMLDivElement | null>(null);
   const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

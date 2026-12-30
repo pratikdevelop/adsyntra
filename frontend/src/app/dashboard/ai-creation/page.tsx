@@ -178,6 +178,7 @@ type GeneratedCapabilityCopy = {
   campaignType: string;
   adFormat: string;
   texts: GeneratedCapabilityText[];
+  googleExtensions?: GeneratedGoogleExtension[];
 };
 
 type GenerateCreativeResponse = {
@@ -402,6 +403,7 @@ function Page() {
   const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
   const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
   const [savedVariationExtensionIds, setSavedVariationExtensionIds] = useState<string[]>([]);
+  const [savedCapabilityExtensionIds, setSavedCapabilityExtensionIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
 
@@ -567,6 +569,67 @@ function Page() {
       setAssetSaveMessage(
         error instanceof Error ? error.message : "Unable to save this creative.",
       );
+    } finally {
+      assetSaveLockRef.current = false;
+      setSavingAsset(false);
+    }
+  };
+
+  const saveCapabilityExtensionsToAssets = async (copy: GeneratedCapabilityCopy) => {
+    const extensions = copy.googleExtensions ?? [];
+    if (!extensions.length || assetSaveLockRef.current) return;
+    if (extensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))) return;
+
+    assetSaveLockRef.current = true;
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+      const generationId = generationMeta?.generationId || "ai-creative-studio";
+
+      for (const [index, extension] of extensions.entries()) {
+        if (savedCapabilityExtensionIds.includes(extension.id)) continue;
+        await createExtensionAsset(token, {
+          name: `Google Callout - ${copy.capabilityId} - ${index + 1}`,
+          providerExtension: {
+            extensionType: "CALLOUT",
+            text: extension.text,
+            linkText: null,
+            description1: null,
+            description2: null,
+            header: null,
+            values: [],
+            phoneNumber: null,
+            promotionTarget: null,
+            promotionCode: null,
+            discountType: null,
+            discountValue: null,
+            occasion: null,
+            currencyCode: null,
+            priceAmount: null,
+            priceQualifier: null,
+            businessName: null,
+            headline: null,
+            description: null,
+            privacyPolicyUrl: null,
+            finalUrl: null,
+            fieldNames: [],
+          },
+          origin: "AI_STUDIO",
+          prompt: creativePrompt,
+          platformTargets: ["googleAds"],
+          idempotencyKey: `ai-studio:${generationId}:${copy.capabilityId}:${extension.id}:extension`,
+        });
+        setSavedCapabilityExtensionIds((current) =>
+          current.includes(extension.id) ? current : [...current, extension.id],
+        );
+      }
+
+      setAssetSaveMessage(`${extensions.length} Google Callout extension(s) saved to your Asset Library.`);
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save Google extensions.");
     } finally {
       assetSaveLockRef.current = false;
       setSavingAsset(false);
@@ -853,6 +916,7 @@ function Page() {
       const requestBody = {
         prompt,
         creativeKind,
+        includeGoogleExtensions: true,
         creativeStyle,
         aspectRatio: creativeAspectRatio,
         googleAspectRatio: googleNeedsVisual ? googleCreativeAspectRatio : creativeAspectRatio,
@@ -1506,6 +1570,33 @@ function Page() {
                     </div>
                   ))}
                 </div>
+                {!!copy.googleExtensions?.length && (
+                  <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-3">
+                    <p className="text-xs font-bold text-slate-800">
+                      Google Callout extensions ({copy.googleExtensions.length})
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {copy.googleExtensions.map((extension) => (
+                        <span key={extension.id} className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs text-slate-800">
+                          {extension.text} · {extension.text.length}/25
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void saveCapabilityExtensionsToAssets(copy)}
+                      disabled={
+                        savingAsset ||
+                        copy.googleExtensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))
+                      }
+                      className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {copy.googleExtensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))
+                        ? "Saved to Assets"
+                        : savingAsset ? "Saving..." : "Save Callouts to Assets"}
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
             {assetErrors.length > 0 && (

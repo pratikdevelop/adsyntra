@@ -270,10 +270,7 @@ function normalizeAssetIdempotencyKey(
     );
   }
 
-  if (
-    key.length > 200 ||
-    !/^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(key)
-  ) {
+  if (key.length > 200 || /[\u0000-\u001F\u007F]/.test(key)) {
     throw new AssetLibraryServiceError(
       "The AI Studio idempotency key is invalid or too long.",
     );
@@ -1603,6 +1600,12 @@ export async function createTextAsset(
     );
   }
 
+  if (textContent && textContent.length > 10000) {
+    throw new AssetLibraryServiceError(
+      "Text content must not exceed 10,000 characters.",
+    );
+  }
+
   const origin = input.origin ?? "MANUAL";
   const idempotencyKey = normalizeAssetIdempotencyKey(
     input.idempotencyKey,
@@ -1620,64 +1623,62 @@ export async function createTextAsset(
     }
   }
 
-  if (textContent && textContent.length > 10000) {
-    throw new AssetLibraryServiceError(
-      "Text content must not exceed 10,000 characters.",
-    );
-  }
-
   try {
     const created = await AssetModel.create({
-    ownerUserId,
-    name,
-    kind: "TEXT",
+      ownerUserId,
+      name,
+      kind: "TEXT",
 
-    storageProvider: null,
-    storageKey: null,
+      storageProvider: null,
+      storageKey: null,
 
-    originalFileName: null,
-    mimeType: "text/plain",
+      originalFileName: null,
+      mimeType: "text/plain",
 
-    sizeBytes: textContent
-      ? Buffer.byteLength(textContent, "utf8")
-      : null,
+      sizeBytes: textContent
+        ? Buffer.byteLength(textContent, "utf8")
+        : null,
 
-    width: null,
-    height: null,
-    aspectRatio: null,
+      width: null,
+      height: null,
+      aspectRatio: null,
 
-    textContent: textContent || null,
+      textContent: textContent || null,
 
-    origin,
-    idempotencyKey,
-    reviewStatus: "APPROVED",
-    reviewedAt: null,
-    reviewedByUserId: null,
-    prompt,
+      origin,
+      idempotencyKey,
+      reviewStatus: "APPROVED",
+      reviewedAt: null,
+      reviewedByUserId: null,
+      prompt,
 
-    platformTargets: validatePlatformTargets(
-      input.platformTargets,
-    ),
+      platformTargets: validatePlatformTargets(
+        input.platformTargets,
+      ),
 
-    googlePack: input.googlePack ?? null,
+      googlePack: input.googlePack ?? null,
 
-    providerAsset: null,
-    providerCreative: null,
-    providerExtension: null,
-  });
+      providerAsset: null,
+      providerCreative: null,
+      providerExtension: null,
+    });
 
     return toAssetResponse(created);
   } catch (error) {
     const mongoError = error as { code?: number };
 
     if (mongoError.code === 11000 && idempotencyKey) {
-      const existing = await findAssetByIdempotencyKey(
-        ownerUserId,
-        idempotencyKey,
-      );
+      try {
+        const existing = await findAssetByIdempotencyKey(
+          ownerUserId,
+          idempotencyKey,
+        );
 
-      if (existing) {
-        return toAssetResponse(existing);
+        if (existing) {
+          return toAssetResponse(existing);
+        }
+      } catch {
+        // Preserve the original write error if the concurrent record lookup fails.
       }
     }
 

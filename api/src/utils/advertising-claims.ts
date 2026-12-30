@@ -87,9 +87,9 @@ export function isMetaExistingPostCreativeConfiguration(configuration: unknown):
 
     const pageId = String(creative.pageId ?? creative.page_id ?? "").trim();
     const existingPostId = String(creative.existingPostId ?? creative.existing_post_id ?? "").trim();
-    const postMatch = /^(\\d+)_(\\d+)$/.exec(existingPostId);
+    const postMatch = /^(\d+)_(\d+)$/.exec(existingPostId);
 
-    return /^\\d+$/.test(pageId) && Boolean(postMatch) && postMatch?.[1] === pageId;
+    return /^\d+$/.test(pageId) && Boolean(postMatch) && postMatch?.[1] === pageId;
 }
 
 export function hasUnsupportedAdvertisingClaims(configuration: unknown): boolean {

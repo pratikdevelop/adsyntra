@@ -17431,6 +17431,11 @@ function CampaignBuilder({
   }, [decisionDraftId, step]);
 
   useEffect(() => {
+    if (builderAutosaveRestoringRef.current) return;
+    scheduleBuilderAutosave();
+  }, [step, furthestStep]);
+
+  useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
     const flush = () => {
       const root = builderAutosaveRootRef.current;

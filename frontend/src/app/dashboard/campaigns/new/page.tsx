@@ -3988,6 +3988,7 @@ function CampaignBuilder({
 
   // Google child structure: standard Ad Group or Performance Max Asset Group.
   const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName || (prefill.campaignName ? `${prefill.campaignName} - Ad Group`.slice(0, 128) : ""));
+  const googleAdGroupNameUserEditedRef = useRef(Boolean(prefill.googleAdGroupName));
   const [googleKeywordLines, setGoogleKeywordLines] = useState(prefill.googleKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
   const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(prefill.googleNegativeKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
   const googleNegativeKeywordThemeSuggestionValues = [...new Set(prefill.googleNegativeKeywordThemeSuggestions.split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean))];
@@ -4028,6 +4029,15 @@ function CampaignBuilder({
 
   // Meta child structure: Ad Set and a starter link-ad creative draft.
   const [metaAdSetName, setMetaAdSetName] = useState(prefill.metaAdSetName || (prefill.campaignName ? `${prefill.campaignName} - Ad Set`.slice(0, 128) : ""));
+  const metaAdSetNameUserEditedRef = useRef(Boolean(prefill.metaAdSetName));
+  useEffect(() => {
+    if (!googleAdGroupNameUserEditedRef.current && campaignName.trim()) {
+      setGoogleAdGroupName((campaignName.trim() + " - Ad Group").slice(0, 128));
+    }
+    if (!metaAdSetNameUserEditedRef.current && campaignName.trim()) {
+      setMetaAdSetName((campaignName.trim() + " - Ad Set").slice(0, 128));
+    }
+  }, [campaignName]);
   const [metaPageOptions, setMetaPageOptions] = useState<MetaPageResource[]>([]);
   const [metaPagesLoading, setMetaPagesLoading] = useState(false);
   const [metaPagesError, setMetaPagesError] = useState("");
@@ -21979,6 +21989,7 @@ function CampaignBuilder({
                     <input
                       value={googleAdGroupName}
                       onChange={(e) => {
+                        googleAdGroupNameUserEditedRef.current = true;
                         setGoogleAdGroupName(e.target.value);
                         clearPreview();
                       }}
@@ -22434,6 +22445,7 @@ function CampaignBuilder({
                   <input
                     value={metaAdSetName}
                     onChange={(e) => {
+                      metaAdSetNameUserEditedRef.current = true;
                       setMetaAdSetName(e.target.value);
                       clearPreview();
                     }}

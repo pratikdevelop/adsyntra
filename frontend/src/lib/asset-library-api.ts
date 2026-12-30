@@ -631,6 +631,39 @@ export async function createTextAsset(
   }
 }
 
+/**
+ * Create a standalone Google Ads extension asset (for example, a Callout).
+ */
+export async function createExtensionAsset(
+  token: string,
+  input: {
+    name: string;
+    providerExtension: ProviderExtensionContent;
+    origin?: AssetOrigin;
+    prompt?: string;
+    platformTargets?: AssetProvider[];
+    idempotencyKey?: string;
+  },
+): Promise<AssetMutationResponse> {
+  const client = createClient(token);
+  try {
+    const { data } = await client.post<AssetMutationResponse>(
+      "/api/assets/extension",
+      {
+        name: input.name,
+        providerExtension: input.providerExtension,
+        origin: input.origin ?? "MANUAL",
+        prompt: input.prompt,
+        platformTargets: input.platformTargets ?? ["googleAds"],
+        idempotencyKey: input.idempotencyKey,
+      },
+    );
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Get one asset                                                              */
 /* -------------------------------------------------------------------------- */

@@ -2239,6 +2239,12 @@ function buildMetaCreativePack(
         );
     }
 
+    if (imageMedia?.type === "VIDEO") {
+        validationWarnings.push(
+            "The generated video is available in the media preview. Save it to the Asset Library before attaching it to a compatible Meta video ad.",
+        );
+    }
+
     return {
         format: imageMedia?.type === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE",
 
@@ -2251,11 +2257,10 @@ function buildMetaCreativePack(
 
         destinationUrl: finalUrl,
 
-        mediaUrl: imageMedia?.url,
-        thumbnailUrl:
-            imageMedia?.type === "IMAGE"
-                ? imageMedia.url
-                : imageMedia?.thumbnailUrl,
+        // Keep video bytes only in GeneratedMedia.url to avoid duplicating
+        // large base64 data URLs across compatibility and provider-pack fields.
+        mediaUrl: imageMedia?.type === "IMAGE" ? imageMedia.url : undefined,
+        thumbnailUrl: imageMedia?.type === "IMAGE" ? imageMedia.url : imageMedia?.thumbnailUrl,
 
         carouselCards: [],
 
@@ -2534,9 +2539,11 @@ export async function generateCreativeVariations(
                 aspectRatio,
                 googleAspectRatio,
 
-                url: primaryMedia?.url ?? "",
+                // Generated video bytes live in media.url only; avoid repeating
+                // the same base64 payload in legacy URL fields and API responses.
+                url: primaryMedia?.type === "IMAGE" ? primaryMedia.url : "",
 
-                googleMediaUrl: googleMedia?.url ?? "",
+                googleMediaUrl: googleMedia?.type === "IMAGE" ? googleMedia.url : "",
 
                 styleLabel: styleLabels[index] ?? style,
                 previewLabel: previewLabels[index] ?? "Creative concept",

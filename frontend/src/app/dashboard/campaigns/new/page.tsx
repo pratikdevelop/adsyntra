@@ -12255,7 +12255,7 @@ function CampaignBuilder({
         const mergedResources = [
           ...previousResources.filter((item: unknown) => {
             const resource = asObject(item);
-            const type = String(resource.resourceType ?? "").replace(/[\\s_-]/g, "").toLowerCase();
+            const type = String(resource.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase();
             return !(type === resourceType && String(resource.resourceId ?? resource.id ?? "") === resourceId);
           }),
           { resourceType, resourceId, status: "created" },

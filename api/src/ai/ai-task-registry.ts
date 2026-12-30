@@ -202,12 +202,7 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
       "longHeadlines", "descriptions", "primaryTexts", "callToAction",
       "googleCallouts",
     ],
-    strictResponseModels: [
-      "openai/gpt-oss-20b",
-      "openai/gpt-oss-120b",
-      "qwen/qwen3.8-27b",
-      "meta-models/muse-spark-open",
-    ],
+    strictResponseModels: ["openai/gpt-oss-120b"],
     strictResponseFormat: {
       type: "json_schema",
       json_schema: {

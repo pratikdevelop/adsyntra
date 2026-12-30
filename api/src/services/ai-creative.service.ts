@@ -731,6 +731,10 @@ function validateCreativeRequest(
         throw new Error("numberOfVariations must be 1, 2, or 3.");
     }
 
+    if (creativeKind === "VIDEO" && count !== 1) {
+        throw new Error("Generate one AI video per request. Select 1 variation to control provider quota and generation cost.");
+    }
+
     if (style.length > 80) {
         throw new Error(
             "Creative style must not exceed 80 characters.",

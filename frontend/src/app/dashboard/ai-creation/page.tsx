@@ -1067,7 +1067,7 @@ function Page() {
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
           <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.
           Saving adds reusable items to the Asset Library; it does not attach them to a campaign or publish ads.
-          Video generation uses the backend-selected provider. NVIDIA Cosmos is a preview-only development provider and is blocked in production.
+          Video generation uses the backend-selected provider. NVIDIA Cosmos is a preview-only development provider, is blocked in production, and must not receive confidential business or customer information.
         </div>
 
         {/* Provider connections */}

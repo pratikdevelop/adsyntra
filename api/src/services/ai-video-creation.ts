@@ -60,9 +60,12 @@ function configuredProvider(): "gemini" | "nvidia-cosmos-dev" {
 }
 
 export function getConfiguredVideoProviderName(): string {
-  return configuredProvider() === "nvidia-cosmos-dev"
-    ? NVIDIA_COSMOS_VIDEO_MODEL
-    : GEMINI_VIDEO_MODEL;
+  const provider = (process.env.AI_VIDEO_PROVIDER || "gemini").trim().toLowerCase();
+  if (provider === "nvidia-cosmos-dev") return NVIDIA_COSMOS_VIDEO_MODEL;
+  if (provider === "gemini") return GEMINI_VIDEO_MODEL;
+  // This helper is used while handling provider failures. It must never throw
+  // and replace the original video error or cause already-generated copy to fail.
+  return `unknown video provider (${provider.slice(0, 40) || "empty"})`;
 }
 
 function dimensionsFor(aspectRatio: "16:9" | "9:16", provider: "gemini" | "nvidia-cosmos-dev") {

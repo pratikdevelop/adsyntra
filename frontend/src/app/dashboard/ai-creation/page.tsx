@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import { createTextAsset, uploadAsset } from "@/lib/asset-library-api";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -292,6 +293,51 @@ function formatCta(value: string): string {
   return value.replaceAll("_", " ");
 }
 
+function sanitizeAssetFileName(value: string, extension: string): string {
+  const safeName = value
+    .normalize("NFKC")
+    .replace(/[\\/:*?"<>|\\u0000-\\u001F]/g, "-")
+    .replace(/\\s+/g, " ")
+    .replace(/[. ]+$/g, "")
+    .trim()
+    .slice(0, 120);
+
+  return `${safeName || "ai-creative"}.${extension}`;
+}
+
+async function generatedMediaToFile(
+  mediaUrl: string,
+  name: string,
+  fallbackMimeType?: string,
+): Promise<File> {
+  // fetch supports data URLs and same-origin blob URLs. Remote URLs require
+  // the media host to permit browser CORS access.
+  const response = await fetch(mediaUrl);
+  if (!response.ok) {
+    throw new Error("Unable to read generated media. Please regenerate or retry.");
+  }
+
+  const blob = await response.blob();
+  const mimeType = blob.type || fallbackMimeType || "image/png";
+  const extensionByMimeType: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
+    "video/webm": "webm",
+  };
+  const extension = extensionByMimeType[mimeType.toLowerCase()];
+  if (!extension) {
+    throw new Error(`Unsupported generated media type: ${mimeType}`);
+  }
+
+  return new File([blob], sanitizeAssetFileName(name, extension), {
+    type: mimeType,
+  });
+}
+
 function Page() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
@@ -342,11 +388,173 @@ function Page() {
     useState<CreativeBrandIdentity | null>(null);
   const [assetErrors, setAssetErrors] = useState<NonNullable<GenerateCreativeResponse["assetErrors"]>>([]);
   const [selectedCreativeId, setSelectedCreativeId] = useState<string | null>(null);
+  const [savingAsset, setSavingAsset] = useState(false);
+  const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
+  const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
+  const [assetSaveMessage, setAssetSaveMessage] = useState("");
 
   const selectedVariation = useMemo(
     () => creativeVariations.find((item) => item.id === selectedCreativeId) ?? null,
     [creativeVariations, selectedCreativeId],
   );
+
+  const saveSelectedVariationToAssets = async () => {
+    if (!selectedVariation || savingAsset || savedVariationIds.includes(selectedVariation.id)) {
+      return;
+    }
+
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      if (typeof getToken !== "function") {
+        throw new Error("Authentication is not ready. Please sign in again.");
+      }
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+
+      const mediaUrl = selectedVariation.media?.url || selectedVariation.url;
+      if (mediaUrl && !selectedVariation.media?.isPlaceholder) {
+        const file = await generatedMediaToFile(
+          mediaUrl,
+          selectedVariation.name,
+          selectedVariation.media?.mimeType,
+        );
+        await uploadAsset(token, {
+          name: selectedVariation.name,
+          kind: selectedVariation.kind === "VIDEO" ? "VIDEO" : "IMAGE",
+          file,
+          origin: "AI_STUDIO",
+          prompt: selectedVariation.prompt,
+          platformTargets: selectedPlatforms,
+        });
+      }
+
+      const copySections = [
+        selectedVariation.headline.trim()
+          ? `Headline:\n${selectedVariation.headline.trim()}`
+          : "",
+        selectedVariation.primaryText.trim()
+          ? `Primary text:\n${selectedVariation.primaryText.trim()}`
+          : "",
+        selectedVariation.callToAction.trim()
+          ? `Call to action:\n${selectedVariation.callToAction.trim()}`
+          : "",
+        ...(selectedVariation.googlePack
+          ? [
+              selectedVariation.googlePack.headlines.length
+                ? `Google headlines:\n${selectedVariation.googlePack.headlines.join("\n")}`
+                : "",
+              selectedVariation.googlePack.longHeadlines.length
+                ? `Google long headlines:\n${selectedVariation.googlePack.longHeadlines.join("\n")}`
+                : "",
+              selectedVariation.googlePack.descriptions.length
+                ? `Google descriptions:\n${selectedVariation.googlePack.descriptions.join("\n")}`
+                : "",
+            ]
+          : []),
+        ...(selectedVariation.metaPack
+          ? [
+              selectedVariation.metaPack.primaryTexts.length
+                ? `Meta primary texts:\n${selectedVariation.metaPack.primaryTexts.join("\n")}`
+                : "",
+              selectedVariation.metaPack.headlines.length
+                ? `Meta headlines:\n${selectedVariation.metaPack.headlines.join("\n")}`
+                : "",
+              selectedVariation.metaPack.descriptions.length
+                ? `Meta descriptions:\n${selectedVariation.metaPack.descriptions.join("\n")}`
+                : "",
+            ]
+          : []),
+        ...generatedCapabilityCopies.flatMap((copy) =>
+          copy.texts
+            .map((item) => item.text.trim())
+            .filter(Boolean)
+            .map((value) => `${copy.platform} · ${copy.adFormat} copy:\n${value}`),
+        ),
+      ].filter(Boolean);
+
+      const textContent = copySections.join("\n\n").trim();
+      if (textContent) {
+        await createTextAsset(token, {
+          name: `${selectedVariation.name} - Creative Copy`,
+          textContent,
+          origin: "AI_STUDIO",
+          prompt: selectedVariation.prompt,
+          platformTargets: selectedPlatforms,
+          googlePack: selectedVariation.googlePack ?? null,
+        });
+      }
+
+      if (!mediaUrl && !textContent) {
+        throw new Error("This variation has no media or copy to save.");
+      }
+
+      setSavedVariationIds((current) =>
+        current.includes(selectedVariation.id)
+          ? current
+          : [...current, selectedVariation.id],
+      );
+      setAssetSaveMessage("Creative saved to your Asset Library.");
+    } catch (error) {
+      setAssetSaveMessage(
+        error instanceof Error ? error.message : "Unable to save this creative.",
+      );
+    } finally {
+      setSavingAsset(false);
+    }
+  };
+
+  const saveGeneratedAssetToAssets = async (asset: GeneratedCreativeAsset) => {
+    if (
+      savingAsset ||
+      savedGeneratedAssetIds.includes(asset.id) ||
+      asset.media.isPlaceholder ||
+      !asset.media.url
+    ) {
+      return;
+    }
+
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      if (typeof getToken !== "function") {
+        throw new Error("Authentication is not ready. Please sign in again.");
+      }
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+
+      const file = await generatedMediaToFile(
+        asset.media.url,
+        asset.name,
+        asset.media.mimeType,
+      );
+      const isLogo = asset.role === "LOGO" ||
+        asset.role === "SQUARE_LOGO" ||
+        asset.role === "LANDSCAPE_LOGO";
+
+      await uploadAsset(token, {
+        name: asset.name,
+        kind: isLogo ? "LOGO" : asset.media.type,
+        file,
+        origin: "AI_STUDIO",
+        prompt: asset.prompt,
+        platformTargets: selectedPlatforms,
+      });
+
+      setSavedGeneratedAssetIds((current) =>
+        current.includes(asset.id) ? current : [...current, asset.id],
+      );
+      setAssetSaveMessage(`"${asset.name}" saved to your Asset Library.`);
+    } catch (error) {
+      setAssetSaveMessage(
+        error instanceof Error ? error.message : "Unable to save this asset.",
+      );
+    } finally {
+      setSavingAsset(false);
+    }
+  };
 
   /* ------------------------------------------------------------------------ */
   /* Load connected providers                                                 */
@@ -1125,7 +1333,7 @@ function Page() {
             <div>
               <h2 className="font-bold text-slate-900">Campaign-format media previews</h2>
               <p className="mt-1 text-xs leading-5 text-slate-500">
-                These are temporary generated assets grouped by the requested platform capability. This standalone page does not save or attach them.
+                Save individual generated media concepts to your Asset Library. Saving does not attach them to a campaign.
               </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1152,6 +1360,23 @@ function Page() {
                       {asset.media.isPlaceholder && (
                         <p className="text-[10px] font-semibold text-amber-700">Development placeholder — not for production use</p>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void saveGeneratedAssetToAssets(asset)}
+                        disabled={
+                          savingAsset ||
+                          savedGeneratedAssetIds.includes(asset.id) ||
+                          asset.media.isPlaceholder ||
+                          !asset.media.url
+                        }
+                        className="mt-3 w-full rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savedGeneratedAssetIds.includes(asset.id)
+                          ? "Saved to Assets"
+                          : savingAsset
+                            ? "Saving..."
+                            : "Save to Assets"}
+                      </button>
                     </div>
                   </article>
                 );
@@ -1218,9 +1443,26 @@ function Page() {
                   </p>
                 )}
               </div>
-              <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
-                {selectedVariation.status || "GENERATED"}
-              </span>
+              <div className="flex flex-col items-end gap-2">
+                <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
+                  {selectedVariation.status || "GENERATED"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void saveSelectedVariationToAssets()}
+                  disabled={
+                    savingAsset ||
+                    savedVariationIds.includes(selectedVariation.id)
+                  }
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {savedVariationIds.includes(selectedVariation.id)
+                    ? "Saved to Assets"
+                    : savingAsset
+                      ? "Saving..."
+                      : "Save to Assets"}
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
@@ -1432,8 +1674,13 @@ function Page() {
               </div>
             )}
 
+            {assetSaveMessage && (
+              <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800" role="status">
+                {assetSaveMessage}
+              </p>
+            )}
             <div className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-              <strong>Standalone review only:</strong> This page currently generates and previews creative concepts. It does not save them to the Asset Library, attach them to a campaign, or publish ads. Those integrations will be implemented after the standalone studio is verified.
+              <strong>Standalone review only:</strong> Saving adds reusable media and copy to your Asset Library. It does not attach assets to a campaign or publish ads.
             </div>
           </section>
         )}

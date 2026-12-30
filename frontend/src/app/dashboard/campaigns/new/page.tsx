@@ -15277,7 +15277,30 @@ function CampaignBuilder({
       if (item.field === "HEADLINE") fieldPath = "campaign.messaging.headline";
       else if (item.field === "DESCRIPTION") fieldPath = "campaign.messaging.description";
       if (fieldPath) {
-        const current = builderPatchCurrentValue(fieldPath, "googleAds") ?? "";
+        const currentValue = builderPatchCurrentValue(fieldPath, "googleAds");
+        const current = typeof currentValue === "string" ? currentValue : "";
+        if (copy.campaignType === "SEARCH") {
+          const existing = current.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean);
+          const incoming = (relatedItems?.length ? relatedItems.map((entry) => entry.text) : [value])
+            .map((entry) => entry.trim()).filter(Boolean);
+          const maxCount = item.field === "HEADLINE" ? 15 : 4;
+          const maxCharacters = item.field === "HEADLINE" ? 30 : 90;
+          if (incoming.some((entry) => Array.from(entry).length > maxCharacters)) {
+            setAiCreativeError(`Google Search ${item.field.toLowerCase()} assets must be ${maxCharacters} characters or fewer.`);
+            return;
+          }
+          const seen = new Set(existing.map((entry) => entry.toLocaleLowerCase()));
+          const uniqueIncoming = incoming.filter((entry) => {
+            const identity = entry.toLocaleLowerCase();
+            if (seen.has(identity)) return false;
+            seen.add(identity);
+            return true;
+          });
+          if (existing.length + uniqueIncoming.length > maxCount) {
+            setAiCreativeError(`Google Search supports at most ${maxCount} ${item.field.toLowerCase()} assets. Remove an existing asset before adding more.`);
+            return;
+          }
+        }
         afterValue = appendLibraryText(current, value);
         label = `Google ${item.field.toLowerCase()}`;
       }
@@ -15367,10 +15390,14 @@ function CampaignBuilder({
             },
           );
           if (!batch.added.length) continue;
-          const selectedValues = new Set(batch.added.map((value) => value.toLocaleLowerCase()));
-          const relatedItems = fieldItems.filter((item) =>
-            selectedValues.has(item.text.trim().toLocaleLowerCase()),
-          );
+          const remainingValues = [...batch.added];
+          const relatedItems = fieldItems.filter((item) => {
+            const identity = item.text.trim().toLocaleLowerCase();
+            const selectedIndex = remainingValues.findIndex((value) => value.toLocaleLowerCase() === identity);
+            if (selectedIndex < 0) return false;
+            remainingValues.splice(selectedIndex, 1);
+            return true;
+          });
           if (!relatedItems.length) continue;
           candidates.push({
             copy,

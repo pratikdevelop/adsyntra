@@ -3928,6 +3928,15 @@ function CampaignBuilder({
   const [metaExcludedCityRadius, setMetaExcludedCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaExcludedCityRadius);
   const [metaExcludedCityDistanceUnit, setMetaExcludedCityDistanceUnit] =
     useState<"kilometer" | "mile">("kilometer");
+
+  useEffect(() => {
+    if (metaCityKeys.trim()) {
+      setMetaCityRadius((current) => current.trim() ? current : "17");
+    }
+    if (metaExcludedCityKeys.trim()) {
+      setMetaExcludedCityRadius((current) => current.trim() ? current : "17");
+    }
+  }, [metaCityKeys, metaExcludedCityKeys]);
   const [metaAgeMin, setMetaAgeMin] = useState(prefill.metaAgeMin || "18");
   const [metaAgeMax, setMetaAgeMax] = useState(prefill.metaAgeMax || "65");
   const [metaGender, setMetaGender] = useState<"ALL" | "MEN" | "WOMEN">(prefill.metaGender);
@@ -12167,7 +12176,7 @@ function CampaignBuilder({
       setCampaignSubmitting(false);
     }
   };
-  const retryMetaCampaignStep = async (action: "ad-set" | "creative") => {
+  const retryMetaCampaignStep = async () => {
     const applicationCampaignId = String(liveApiResponse?.campaign?.id ?? "").trim();
 
     if (
@@ -12180,46 +12189,32 @@ function CampaignBuilder({
       return;
     }
 
-    if (action === "ad-set") {
-      // An Ad Set retry must use corrected saved targeting. Open the recovery
-      // editor instead of resending the same failed radius from this result card.
-      window.location.assign("/dashboard/campaigns/recovery?campaignId=" + encodeURIComponent(applicationCampaignId));
-      return;
-    }
-
     const label = "Meta Ad Creative";
     const confirmed = window.confirm(
       [
-        `Retry the failed ${label} step?`,
+        "Retry the failed Meta Ad Creative step?",
         "",
-        "This uses the existing saved Meta Campaign and reuses already-created resources. It does not submit Google Ads or create another Meta Campaign.",
+        "This uses the existing saved Meta Campaign and Ad Set. It does not submit Google Ads or create another Meta Campaign or Ad Set.",
         "",
         "Continue only after reviewing the failed step and confirming that the Meta account is still correct.",
       ].join("\n"),
     );
     if (!confirmed) return;
 
-    const retryBody: Record<string, unknown> = {
-      confirm: true,
-      ...(action === "ad-set" && effectiveMetaOptimizationGoal === "LINK_CLICKS"
-        ? { billing_event: "IMPRESSIONS" }
-        : {}),
-    };
-
     try {
       campaignSubmittingRef.current = true;
       setCampaignSubmitting(true);
-      setRetryingMetaAction(action);
+      setRetryingMetaAction("creative");
       setCampaignApiError("");
       setMetaRetryResult(null);
       setMetaRetryNeedsAttention(false);
 
       const response = await fetch(
-        `/api/campaigns/${encodeURIComponent(applicationCampaignId)}/meta/${action}/retry`,
+        "/api/campaigns/" + encodeURIComponent(applicationCampaignId) + "/meta/creative/retry",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(retryBody),
+          body: JSON.stringify({ confirm: true }),
           cache: "no-store",
         },
       );
@@ -12235,26 +12230,21 @@ function CampaignBuilder({
           setMetaRetryNeedsAttention(true);
         }
         throw new Error(
-          String(
-            responseRoot.message ||
-            `${label} retry failed with HTTP ${response.status}.`,
-          ),
+          String(responseRoot.message || label + " retry failed with HTTP " + response.status + "."),
         );
       }
 
       const returnedProvider = asObject(responseRoot.provider);
       const resourceId = String(
-        action === "ad-set"
-          ? returnedProvider.adSetId ?? asObject(responseRoot.adSet).adSetId ?? ""
-          : returnedProvider.creativeId ?? asObject(responseRoot.creative).creativeId ?? "",
+        returnedProvider.creativeId ?? asObject(responseRoot.creative).creativeId ?? "",
       ).trim();
       if (!/^\d+$/.test(resourceId)) {
         throw new Error(
-          `${label} retry returned success without a valid resource ID. Check the Meta account before retrying again.`,
+          label + " retry returned success without a valid resource ID. Check the Meta account before retrying again.",
         );
       }
 
-      const resourceType = action === "ad-set" ? "adSet" : "creative";
+      const resourceType = "creative";
       setCampaignApiResponse((current) => {
         const root = asObject(current);
         const providerResults = asObject(root.providers);
@@ -12265,8 +12255,8 @@ function CampaignBuilder({
         const mergedResources = [
           ...previousResources.filter((item: unknown) => {
             const resource = asObject(item);
-            const type = String(resource.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase();
-            return !(type === resourceType.toLowerCase() && String(resource.resourceId ?? resource.id ?? "") === resourceId);
+            const type = String(resource.resourceType ?? "").replace(/[\\s_-]/g, "").toLowerCase();
+            return !(type === resourceType && String(resource.resourceId ?? resource.id ?? "") === resourceId);
           }),
           { resourceType, resourceId, status: "created" },
         ];
@@ -12292,18 +12282,14 @@ function CampaignBuilder({
       });
 
       setMetaRetryResult({
-        action,
-        message: String(
-          responseRoot.message || `${label} was created under the existing Meta Campaign.`,
-        ),
+        action: "creative",
+        message: String(responseRoot.message || label + " was created under the existing Meta Campaign and Ad Set."),
         resourceId,
       });
       setCampaignListRefresh((value) => value + 1);
     } catch (retryError) {
       setCampaignApiError(
-        retryError instanceof Error
-          ? retryError.message
-          : `${label} retry failed.`,
+        retryError instanceof Error ? retryError.message : label + " retry failed.",
       );
     } finally {
       setCampaignSubmitting(false);
@@ -28238,7 +28224,14 @@ function CampaignBuilder({
                                     </p>
                                     <button
                                       type="button"
-                                      onClick={() => void retryMetaCampaignStep(metaRetryAction)}
+                                      onClick={() => {
+                                        if (metaRetryAction === "ad-set") {
+                                          const campaignId = String(liveApiResponse?.campaign?.id ?? "").trim();
+                                          window.location.assign("/dashboard/campaigns/recovery?campaignId=" + encodeURIComponent(campaignId));
+                                        } else {
+                                          void retryMetaCampaignStep();
+                                        }
+                                      }}
                                       disabled={campaignSubmitting}
                                       className="mt-3 inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                                     >

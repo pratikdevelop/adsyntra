@@ -253,33 +253,52 @@ async function generateWithNvidiaCosmos(
       );
     }
 
-    let result: Record<string, unknown>;
+    const contentType = response.headers.get("content-type") || "unknown";
+    let result: Record<string, unknown> | null = null;
     try {
-      result = JSON.parse(responseText) as Record<string, unknown>;
+      const parsed = JSON.parse(responseText) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        result = parsed as Record<string, unknown>;
+      }
     } catch {
-      throw providerError(
-        "NVIDIA Cosmos returned an unreadable response. Please retry after checking provider availability.",
-        NVIDIA_COSMOS_VIDEO_MODEL,
-        "AI_VIDEO_INVALID_RESPONSE",
-        502,
-      );
+      // Some unavailable hosted routes return plain-text or HTML gateway pages.
+      // Preserve the transport details so the UI can distinguish 404/403/5xx
+      // from a malformed successful model response.
     }
 
     if (!response.ok) {
-      const errorObject = result.error && typeof result.error === "object"
+      const errorObject = result?.error && typeof result.error === "object"
         ? result.error as Record<string, unknown>
         : undefined;
       const providerMessage = typeof errorObject?.message === "string"
         ? errorObject.message
-        : typeof result.message === "string"
+        : typeof result?.message === "string"
           ? result.message
-          : `NVIDIA Cosmos request failed (HTTP ${response.status}).`;
+          : responseText
+            .replace(/<[^>]*>/g, " ")
+            .replace(/\s+/g, " ")
+            .trim()
+            .slice(0, 240);
       const rateLimited = response.status === 429;
       throw providerError(
-        `NVIDIA Cosmos: ${providerMessage.slice(0, 350)}`,
+        `NVIDIA Cosmos returned HTTP ${response.status} (${contentType}). ${providerMessage || "The provider returned an empty error response."}`,
         NVIDIA_COSMOS_VIDEO_MODEL,
         rateLimited ? "AI_VIDEO_PROVIDER_RATE_LIMITED" : "AI_VIDEO_PROVIDER_FAILED",
         rateLimited ? 429 : 502,
+      );
+    }
+
+    if (!result) {
+      const responsePreview = responseText
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 240);
+      throw providerError(
+        `NVIDIA Cosmos returned HTTP ${response.status} with content-type ${contentType}, not JSON. ${responsePreview || "The provider response was empty."}`,
+        NVIDIA_COSMOS_VIDEO_MODEL,
+        "AI_VIDEO_INVALID_RESPONSE",
+        502,
       );
     }
 

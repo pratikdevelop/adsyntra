@@ -1215,7 +1215,7 @@ function Page() {
                 </select>
                 {creativeKind === "VIDEO" && (
                   <p className="mt-1 text-[10px] leading-4 text-amber-700">
-                    One video is generated per request. Gemini video generation may use paid API quota.
+                    One AI video is requested per generation. Availability and quota depend on the configured provider; NVIDIA Cosmos is development-only.
                   </p>
                 )}
               </div>

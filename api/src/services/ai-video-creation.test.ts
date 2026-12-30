@@ -84,3 +84,36 @@ test("NVIDIA Cosmos is blocked in production before any provider call", async ()
     restoreEnv(saved);
   }
 });
+
+test("NVIDIA Cosmos surfaces a plain-text HTTP 404 instead of masking it as a JSON parse error", async () => {
+  const saved = saveEnv();
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.AI_VIDEO_PROVIDER = "nvidia-cosmos-dev";
+    process.env.NVIDIA_COSMOS_API_KEY = "test-cosmos-key";
+    process.env.NODE_ENV = "test";
+    process.env.VERCEL_ENV = "development";
+    globalThis.fetch = (async () => new Response("404 page not found", {
+      status: 404,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    })) as typeof fetch;
+
+    await assert.rejects(
+      generateAiVideo({
+        prompt: "A calm product scene with gentle camera movement.",
+        aspectRatio: "16:9",
+      }),
+      (error: unknown) => {
+        const message = (error as Error).message;
+        assert.match(message, /HTTP 404/);
+        assert.match(message, /text\\/plain/);
+        assert.match(message, /404 page not found/);
+        assert.equal((error as { code?: string }).code, "AI_VIDEO_PROVIDER_FAILED");
+        return true;
+      },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    restoreEnv(saved);
+  }
+});

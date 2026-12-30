@@ -2182,11 +2182,18 @@ function buildGoogleCreativePack(
         validationWarnings.push(finalUrlWarning);
     }
 
-    if (!imageMedia || imageMedia.type !== "IMAGE") {
+    if (imageMedia?.type === "VIDEO") {
         validationWarnings.push(
-            imageMedia?.type === "VIDEO"
-                ? "A video was generated and saved as a VIDEO asset. This Google creative pack contains copy only; add the video through a compatible Google video format."
-                : "No generated image is attached. Generate or upload the required media before using visual campaign formats.",
+            campaignType === "SEARCH"
+                ? "Google Search responsive search ads are text-only. This standalone video is not included in the Search ad pack; choose a video-compatible campaign format to use it."
+                : "A video was generated and saved as a VIDEO asset. This Google creative pack contains copy only; add the video through a compatible Google video format.",
+        );
+    } else if (
+        !imageMedia &&
+        !["SEARCH", "SHOPPING", "HOTEL"].includes(campaignType)
+    ) {
+        validationWarnings.push(
+            "No generated image is attached. Generate or upload the required media before using this visual campaign format.",
         );
     }
 

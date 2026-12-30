@@ -48,3 +48,29 @@ test("continues to reject unsupported claims in provider creative copy fields", 
         assert.equal(hasUnsupportedAdvertisingClaims(configuration), true);
     }
 });
+
+
+test("does not reinterpret existing Page-post copy as new ad creative text", () => {
+    const configuration = {
+        creative: {
+            pageId: "123456",
+            existingPostId: "123456_987654",
+            primaryText: "Guaranteed 25% off with free delivery.",
+            headline: "100% guaranteed savings",
+        },
+    };
+
+    assert.equal(hasUnsupportedAdvertisingClaims(configuration), false);
+});
+
+test("does not exempt malformed or cross-Page post references from claim validation", () => {
+    const configurations = [
+        { creative: { pageId: "123456", existingPostId: "not-a-post-id", primaryText: "Guaranteed results." } },
+        { creative: { pageId: "123456", existingPostId: "999999_987654", primaryText: "Guaranteed results." } },
+        { creative: { pageId: "123456", primaryText: "Guaranteed results." } },
+    ];
+
+    for (const configuration of configurations) {
+        assert.equal(hasUnsupportedAdvertisingClaims(configuration), true);
+    }
+});

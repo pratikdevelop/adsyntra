@@ -116,6 +116,16 @@ export interface CreateTextAssetInput {
   idempotencyKey?: string | null;
 }
 
+export interface CreateExtensionAssetInput {
+  ownerUserId: string;
+  name: string;
+  providerExtension: ProviderExtensionContent;
+  origin?: AssetOrigin;
+  prompt?: string | null;
+  platformTargets?: AssetProvider[];
+  idempotencyKey?: string | null;
+}
+
 /**
  * Input for synchronizing an existing Google Ads or Meta Ads record.
  *
@@ -1682,6 +1692,98 @@ export async function createTextAsset(
       }
     }
 
+    throw error;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Standalone Google Ads extension assets                                     */
+/* -------------------------------------------------------------------------- */
+
+export async function createExtensionAsset(
+  input: CreateExtensionAssetInput,
+): Promise<AssetResponse> {
+  const ownerUserId = requireOwnerUserId(input.ownerUserId);
+  const name = input.name?.trim();
+  const prompt = normalizeAssetPrompt(input.prompt);
+
+  if (!name) {
+    throw new AssetLibraryServiceError("Asset name is required.");
+  }
+  if (name.length > 150) {
+    throw new AssetLibraryServiceError("Asset name must not exceed 150 characters.");
+  }
+
+  const providerExtension = normalizeProviderExtension(input.providerExtension);
+  if (!providerExtension?.extensionType) {
+    throw new AssetLibraryServiceError("A Google Ads extension type is required.");
+  }
+
+  const extensionType = providerExtension.extensionType.toUpperCase();
+  if (
+    (extensionType === "CALLOUT" && !providerExtension.text) ||
+    (extensionType === "STRUCTURED_SNIPPET" &&
+      (!providerExtension.header || providerExtension.values.length === 0)) ||
+    (extensionType === "SITELINK" &&
+      (!providerExtension.linkText || !providerExtension.finalUrl))
+  ) {
+    throw new AssetLibraryServiceError("The Google Ads extension is missing required content.");
+  }
+
+  if (!["CALLOUT", "STRUCTURED_SNIPPET", "SITELINK"].includes(extensionType)) {
+    throw new AssetLibraryServiceError("Only Callout, Structured Snippet and Sitelink extensions can be created here.");
+  }
+
+  const origin = input.origin ?? "MANUAL";
+  const idempotencyKey = normalizeAssetIdempotencyKey(input.idempotencyKey, origin);
+  if (idempotencyKey) {
+    const existing = await findAssetByIdempotencyKey(ownerUserId, idempotencyKey);
+    if (existing) return toAssetResponse(existing);
+  }
+
+  const extensionJson = JSON.stringify(providerExtension);
+  try {
+    const created = await AssetModel.create({
+      ownerUserId,
+      name,
+      kind: "EXTENSION",
+      storageProvider: null,
+      storageKey: null,
+      originalFileName: null,
+      mimeType: "application/json",
+      sizeBytes: Buffer.byteLength(extensionJson, "utf8"),
+      width: null,
+      height: null,
+      aspectRatio: null,
+      textContent:
+        providerExtension.text ??
+        providerExtension.linkText ??
+        (providerExtension.values.length ? providerExtension.values.join(", ") : null),
+      origin,
+      idempotencyKey,
+      reviewStatus: "APPROVED",
+      reviewedAt: null,
+      reviewedByUserId: null,
+      prompt,
+      platformTargets: validatePlatformTargets(
+        input.platformTargets ?? ["googleAds"],
+      ),
+      googlePack: null,
+      providerAsset: null,
+      providerCreative: null,
+      providerExtension,
+    });
+    return toAssetResponse(created);
+  } catch (error) {
+    const mongoError = error as { code?: number };
+    if (mongoError.code === 11000 && idempotencyKey) {
+      try {
+        const existing = await findAssetByIdempotencyKey(ownerUserId, idempotencyKey);
+        if (existing) return toAssetResponse(existing);
+      } catch {
+        // Preserve the original write error if a concurrent lookup fails.
+      }
+    }
     throw error;
   }
 }

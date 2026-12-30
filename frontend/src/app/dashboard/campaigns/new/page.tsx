@@ -3037,7 +3037,7 @@ function CampaignEntry({ search }: { search: string }) {
     <CampaignBuilder key={builderStartKey} start={start} connections={connections} explicit={explicit}
       onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
       recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
-      decisionDraftId={decisionDraftId} builderPatchHistory={builderPatchHistory} />
+      decisionDraftId={decisionDraftId} builderPatchHistory={builderPatchHistory} campaignSubmittingRef={campaignSubmittingRef} />
   );
 }
 
@@ -3118,7 +3118,7 @@ function StarterAlternatives({ start, platform }: {
 
 function CampaignBuilder({
   start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
-  recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory,
+  recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory, campaignSubmittingRef
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }> & { normalizedDraft?: NormalizedCampaignDraft };
   decisionDraftId: string;
@@ -3134,6 +3134,7 @@ function CampaignBuilder({
   ) => Promise<boolean>;
   decisionSource: AiDecisionEventSource;
   builderPatchHistory: Record<string, unknown>[];
+  campaignSubmittingRef: React.MutableRefObject<boolean>;
 }) {
   const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
   const [prefill] = useState(() => templatePrefill(start));

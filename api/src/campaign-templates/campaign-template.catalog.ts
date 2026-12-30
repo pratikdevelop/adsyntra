@@ -1933,7 +1933,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
     googlePerformanceGoal: "CONVERSION_VALUE",
     metaOptimizationGoal: "OFFSITE_CONVERSIONS",
     tags: ["performance max", "asset group", "sales", "google automation"],
-    googleHeadlines: ["Shop [Brand Name]", "Explore Collection", "View Range Online", "Shop Quality Picks", "Compare Options Online"],
+    googleHeadlines: ["Shop online", "Shop [Brand Name]", "Explore Collection", "View Range Online", "Shop Quality Picks", "Compare Options Online"],
     googleLongHeadlines: [
       "Discover products and current offers from [Brand Name] on our official store",
       "Browse the full range from [Brand Name] and compare options online",
@@ -3188,7 +3188,7 @@ export const CAMPAIGN_STARTER_TEMPLATES: CampaignStarterTemplate[] = [
       "Browse the Lookbook",
     ],
     googleDescriptions: [
-      "Explore [Collection Name] from [Brand Name] across curated lifestyle imagery and product guides.",
+      "Explore [Collection Name] from [Brand Name] with lifestyle photos and product guides.",
       "See every detail, colourway and specification on our official online store.",
       "Discover why customers browse [Brand Name] first when comparing [product type].",
     ],

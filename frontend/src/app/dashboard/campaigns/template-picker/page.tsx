@@ -17,6 +17,7 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Collapse,
   Container,
   Dialog,
   DialogActions,
@@ -51,6 +52,7 @@ import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import * as personalizers from "@/features/campaign-template-picker/campaign-template-personalization";
 import { saveTemplateHandoff, prepareTemplateHandoff, truncateSafe, getTemplateCreativeFormats } from "@/features/campaign-template-picker/campaign-template-handoff";
@@ -352,16 +354,101 @@ function TemplateCreativeArtwork({
             {personalizeTemplateCopy(c.overlaySupport, businessName)}
           </Typography>
         </div>
-        <div className="relative z-10 mt-auto flex items-center gap-2 pt-3">
+        <div className="relative z-10 mt-auto flex items-center justify-between gap-2 pt-3">
           <span className="inline-flex items-center rounded-full px-3 py-1.5 text-[10px] font-extrabold text-white shadow-sm" style={{ backgroundColor: accent }}>{c.cta}</span>
-          <span className="rounded-full border border-white/70 bg-white/65 px-2.5 py-1 text-[9px] font-bold tracking-wide text-slate-600 backdrop-blur">CREATIVE CONCEPT</span>
+          <span
+            className="rounded-full border px-2.5 py-1 text-[9px] font-bold tracking-wide backdrop-blur"
+            style={{
+              borderColor: withAlpha(text, 0.16),
+              backgroundColor: "rgba(255,255,255,0.72)",
+              color: withAlpha(text, 0.78),
+            }}
+          >
+            {compact ? c.aspectRatio : "CREATIVE CONCEPT"}
+          </span>
         </div>
       </Box>
-      <Box className="flex items-center justify-between gap-3" sx={{ px: 1.75, py: 1.1, bgcolor: "background.paper" }}>
-        <Typography variant="caption" fontWeight={800}>Visual direction</Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right" }}>{c.aspectRatio} · {c.style}</Typography>
+      <Box
+        className="flex items-center justify-between gap-3"
+        sx={{
+          px: 1.75,
+          py: 1,
+          bgcolor: "background.paper",
+          borderTop: "1px solid",
+          borderColor: "divider",
+        }}
+      >
+        <Typography variant="caption" fontWeight={750} color="text.secondary">
+          {compact ? c.style : "Visual direction"}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right", fontWeight: 600 }}>
+          {compact ? "Click to preview" : `${c.aspectRatio} · ${c.style}`}
+        </Typography>
       </Box>
     </div>
+  );
+}
+
+function TemplateFinderSteps({ activeStep }: { activeStep: 1 | 2 }) {
+  const steps = [
+    { num: 1, label: "Business details" },
+    { num: 2, label: "Choose template" },
+    { num: 3, label: "Customize & launch" },
+  ] as const;
+  return (
+    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" aria-label="Template Finder progress">
+      {steps.map((step, index) => {
+        const done = step.num < activeStep;
+        const current = step.num === activeStep;
+        return (
+          <Stack key={step.num} direction="row" alignItems="center" spacing={0.75}>
+            <Box
+              sx={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 0.75,
+                px: 1.15,
+                py: 0.45,
+                borderRadius: 99,
+                border: "1px solid",
+                borderColor: current ? "primary.main" : done ? "success.main" : "divider",
+                bgcolor: (theme) => current
+                  ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.18 : 0.1)
+                  : done
+                    ? alpha(theme.palette.success.main, theme.palette.mode === "dark" ? 0.14 : 0.08)
+                    : "transparent",
+              }}
+            >
+              <Box
+                sx={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: "50%",
+                  display: "grid",
+                  placeItems: "center",
+                  fontSize: 11,
+                  fontWeight: 800,
+                  bgcolor: current ? "primary.main" : done ? "success.main" : "action.selected",
+                  color: current || done ? "#fff" : "text.secondary",
+                }}
+              >
+                {done ? <CheckRoundedIcon sx={{ fontSize: 12 }} /> : step.num}
+              </Box>
+              <Typography
+                variant="caption"
+                fontWeight={current ? 800 : 650}
+                color={current ? "text.primary" : done ? "success.main" : "text.secondary"}
+              >
+                {step.label}
+              </Typography>
+            </Box>
+            {index < steps.length - 1 && (
+              <Box sx={{ width: 12, height: 1, bgcolor: "divider", display: { xs: "none", sm: "block" } }} />
+            )}
+          </Stack>
+        );
+      })}
+    </Stack>
   );
 }
 
@@ -533,6 +620,33 @@ function MarketingPlaybookPreview({
           <Typography variant="body2" fontWeight={800}>{fitAssessment.domainMismatch.title}</Typography>
           <Typography variant="body2" sx={{ mt: 0.35, lineHeight: 1.6 }}>{fitAssessment.domainMismatch.summary}</Typography>
         </Alert>
+      )}
+
+      {playbook.mustCustomize?.length ? (
+        <Box sx={{ p: 1.75, borderRadius: 2.5, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+          <Typography variant="subtitle2" fontWeight={850}>Must customize before launch</Typography>
+          <Stack spacing={0.5} sx={{ mt: 0.75 }}>
+            {playbook.mustCustomize.slice(0, 6).map((item) => (
+              <Typography key={item} variant="body2" color="text.secondary">• {item}</Typography>
+            ))}
+          </Stack>
+        </Box>
+      ) : null}
+
+      {playbook.budgetAndBiddingStarter && (
+        <Box sx={{ p: 1.75, borderRadius: 2.5, border: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+          <Typography variant="subtitle2" fontWeight={850}>Bidding &amp; budget starting guidance</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.6 }}>
+            <strong>Google Ads:</strong> {playbook.budgetAndBiddingStarter.googleBidding}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4 }}>
+            <strong>Meta Ads:</strong> {playbook.budgetAndBiddingStarter.metaBidStrategy}
+          </Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.6, lineHeight: 1.55 }}>
+            {playbook.budgetAndBiddingStarter.budgetNote}
+            {playbook.budgetAndBiddingStarter.policyNote ? ` ${playbook.budgetAndBiddingStarter.policyNote}` : ""}
+          </Typography>
+        </Box>
       )}
 
       {playbook.businessFit.notSuitableFor.length > 0 && (
@@ -713,7 +827,20 @@ function PreviewDialog({
             </div>
             <Typography component="div" variant="h5" fontWeight={900} sx={{ letterSpacing: "-.045em", lineHeight: 1.15 }}>{template.name}</Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: 780, lineHeight: 1.6 }}>{template.description}</Typography>
-            <IconButton onClick={onClose} sx={{ position: "absolute", right: 12, top: 12, bgcolor: "rgba(255,255,255,.72)", "&:hover": { bgcolor: "#fff" } }} aria-label="Close preview">
+            <IconButton
+              onClick={onClose}
+              sx={{
+                position: "absolute",
+                right: 12,
+                top: 12,
+                bgcolor: (muiTheme) => alpha(muiTheme.palette.background.paper, 0.85),
+                border: 1,
+                borderColor: "divider",
+                backdropFilter: "blur(8px)",
+                "&:hover": { bgcolor: "background.paper" },
+              }}
+              aria-label="Close preview"
+            >
               <CloseRoundedIcon />
             </IconButton>
           </DialogTitle>
@@ -742,8 +869,10 @@ function PreviewDialog({
                 },
               }}
             >
-              <Tab label="Preview" /><Tab label="Ad copy" /><Tab label="Formats" />
-              {template.marketingPlaybook && <Tab label="Strategy" />}
+              <Tab label="Ad previews" /><Tab label="Copy & keywords" /><Tab label="Formats & specs" />
+              {template.marketingPlaybook && (
+                <Tab label={template.marketingPlaybook.mustCustomize?.length ? `Strategy & checklist (${template.marketingPlaybook.mustCustomize.length})` : "Strategy"} />
+              )}
             </Tabs>
           </Box>
           <DialogContent ref={contentRef} dividers sx={{ minWidth: 0, overflowX: "hidden", minHeight: { xs: 320, sm: 360 }, maxHeight: { sm: "68vh" }, p: { xs: 2, sm: 3 }, bgcolor: "background.default" }}>
@@ -870,6 +999,23 @@ function PreviewDialog({
                     {safeArray(template.googleDescriptions).length > 0 && <CopyBlock label="Google descriptions" value={safeArray(template.googleDescriptions).join("\n")} multiline />}
                   </>
                 )}
+                {template.marketingPlaybook?.metaCopyVariants?.length ? (
+                  <CopyBlock
+                    label="Meta copy variations"
+                    value={template.marketingPlaybook.metaCopyVariants.map((variant) => `${variant.label}: ${variant.primaryText}`).join("\n\n")}
+                    multiline
+                  />
+                ) : null}
+                {template.marketingPlaybook?.googleAssetsStarter && (
+                  <CopyBlock
+                    label="Google sitelink & callout ideas"
+                    value={[
+                      `Callouts: ${template.marketingPlaybook.googleAssetsStarter.callouts.join(" | ")}`,
+                      `Sitelinks: ${template.marketingPlaybook.googleAssetsStarter.sitelinks.map((s) => s.text).join(" | ")}`,
+                    ].join("\n")}
+                    multiline
+                  />
+                )}
               </div>
             )}
             {tab === 2 && (
@@ -894,6 +1040,16 @@ function PreviewDialog({
                       {template.creative.visualDirection}
                     </Typography>
                   )}
+                  {template.marketingPlaybook?.aspectRatioBriefs?.length ? (
+                    <Stack spacing={0.75} sx={{ mt: 1.75 }}>
+                      <Typography variant="caption" color="text.secondary" fontWeight={850}>ASPECT RATIO PRODUCTION BRIEFS</Typography>
+                      {template.marketingPlaybook.aspectRatioBriefs.map((brief) => (
+                        <Typography key={brief.ratio} variant="caption" color="text.secondary">
+                          • <strong>{brief.ratio}</strong> ({brief.placements}): {brief.guidance}
+                        </Typography>
+                      ))}
+                    </Stack>
+                  ) : null}
                 </Box>
 
                 <Box>
@@ -1074,11 +1230,29 @@ function PreviewDialog({
               <MarketingPlaybookPreview playbook={template.marketingPlaybook} fitAssessment={fitAssessment ?? undefined} />
             )}
           </DialogContent>
-          <DialogActions sx={{ p: { xs: 1.5, sm: 2.25 }, bgcolor: "background.paper", borderTop: 1, borderColor: "divider", boxShadow: (theme) => theme.palette.mode === "dark" ? "0 -8px 24px rgba(0,0,0,.18)" : "0 -8px 24px rgba(15,23,42,.035)" }}>
-            <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
-            <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, boxShadow: "0 10px 22px -10px rgba(143,105,48,.48)" }}>
-              Use this template
-            </Button>
+          <DialogActions
+            sx={{
+              p: { xs: 1.5, sm: 2.25 },
+              px: { xs: 2, sm: 3 },
+              justifyContent: "space-between",
+              gap: 1.5,
+              bgcolor: "background.paper",
+              borderTop: 1,
+              borderColor: "divider",
+              boxShadow: (theme) => theme.palette.mode === "dark" ? "0 -8px 24px rgba(0,0,0,.18)" : "0 -8px 24px rgba(15,23,42,.035)",
+            }}
+          >
+            <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", sm: "block" } }}>
+              {template.marketingPlaybook?.mustCustomize?.length
+                ? `${template.marketingPlaybook.mustCustomize.length} items to customize (URL, location, offer, budget) in Campaign Builder`
+                : "Customize destination, targeting, and budget in Campaign Builder"}
+            </Typography>
+            <Stack direction="row" spacing={1.25} sx={{ ml: "auto" }}>
+              <Button color="inherit" onClick={onClose} sx={{ textTransform: "none", fontWeight: 700 }}>Close</Button>
+              <Button variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => onUse(template)} sx={{ textTransform: "none", fontWeight: 850, borderRadius: 2.5, px: 2.5, boxShadow: "0 10px 22px -10px rgba(143,105,48,.48)" }}>
+                Use this template
+              </Button>
+            </Stack>
           </DialogActions>
         </>
       )}
@@ -1243,6 +1417,11 @@ export default function CampaignTemplatePickerPage() {
 
   const [descriptionError, setDescriptionError] = useState("");
   const [urlError, setUrlError] = useState("");
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
+  const [showRecentActivity, setShowRecentActivity] = useState(false);
+  const filledOptionalCount = [productOrService, targetCustomer, differentiator, workflow, offer, locationOverride]
+    .filter((value) => value.trim().length > 0)
+    .length;
 
   const [industry, setIndustry] = useState<CampaignTemplateIndustry | null>(null);
   const [industryLabel, setIndustryLabel] = useState("");
@@ -2004,29 +2183,38 @@ export default function CampaignTemplatePickerPage() {
             <Box
               sx={{
                 px: { xs: 2.5, sm: 3, md: 4 },
-                py: { xs: 3, sm: 4 },
+                py: { xs: 3, sm: 3.75 },
                 background: theme.palette.mode === "dark" ? "linear-gradient(135deg, rgba(77,59,30,.42), rgba(43,37,26,.92) 60%, rgba(121,82,31,.22))" : "linear-gradient(135deg, rgba(185,139,62,.16) 0%, rgba(232,211,164,.24) 60%, rgba(248,241,224,.72) 100%)",
                 borderBottom: "1px solid",
                 borderColor: "divider",
                 position: "relative",
               }}
             >
-              <Chip
-                icon={<AutoAwesomeRoundedIcon />}
-                label="Template Finder"
-                color="primary"
-                size="small"
-                sx={{ mb: 2, fontWeight: 700 }}
-              />
+              <Stack
+                direction={{ xs: "column", md: "row" }}
+                alignItems={{ xs: "flex-start", md: "center" }}
+                justifyContent="space-between"
+                spacing={1.5}
+                sx={{ mb: 2 }}
+              >
+                <Chip
+                  icon={<AutoAwesomeRoundedIcon />}
+                  label="Template Finder"
+                  color="primary"
+                  size="small"
+                  sx={{ fontWeight: 750 }}
+                />
+                <TemplateFinderSteps activeStep={1} />
+              </Stack>
               <Typography
                 variant="h4"
                 fontWeight={900}
-                sx={{ letterSpacing: "-.04em", lineHeight: 1.1, fontSize: { xs: "1.7rem", sm: "2.1rem" } }}
+                sx={{ letterSpacing: "-.04em", lineHeight: 1.1, fontSize: { xs: "1.65rem", sm: "2.05rem" } }}
               >
                 Tell us about your business
               </Typography>
-              <Typography color="text.secondary" sx={{ mt: 1.5, maxWidth: 620, lineHeight: 1.7, fontSize: { xs: ".9rem", sm: "1rem" } }}>
-                We&apos;ll use your saved Business Profile to generate campaign ideas. You can do this before connecting an ad account; connect later when you are ready for live provider setup or publishing.
+              <Typography color="text.secondary" sx={{ mt: 1.25, maxWidth: 640, lineHeight: 1.65, fontSize: { xs: ".9rem", sm: "0.975rem" } }}>
+                We&apos;ll match campaign templates to your business profile and pre-fill copy starters. You can browse and preview before connecting an ad account.
               </Typography>
             </Box>
 
@@ -2084,7 +2272,20 @@ export default function CampaignTemplatePickerPage() {
                     inputProps={{ maxLength: 500, "aria-label": "Business description" }}
                     placeholder="We provide home cleaning and deep-cleaning services for homes and small offices. Customers can request a quote online."
                     error={Boolean(descriptionError)}
-                    helperText={descriptionError || "What do you offer, and who do you serve?"}
+                    helperText={
+                      descriptionError
+                        ? descriptionError
+                        : (
+                          <Box component="span" sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
+                            <span>
+                              {businessDescription.trim().length < 20
+                                ? `What do you offer and who do you serve? (${20 - businessDescription.trim().length} more chars needed)`
+                                : "Ready to match templates to your business"}
+                            </span>
+                            <span>{businessDescription.length}/500</span>
+                          </Box>
+                        )
+                    }
                   />
 
                   <TextField
@@ -2107,27 +2308,73 @@ export default function CampaignTemplatePickerPage() {
                   />
 
                   <Card variant="outlined" sx={{ borderRadius: 3, borderColor: "divider", boxShadow: "none" }}>
-                    <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
-                      <details className="group">
-                        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-600">
-                          <div className="min-w-0">
+                    <CardContent sx={{ p: { xs: 2, sm: 2.5 }, "&:last-child": { pb: { xs: 2, sm: 2.5 } } }}>
+                      <Box
+                        component="button"
+                        type="button"
+                        aria-expanded={showOptionalDetails || Boolean(personalizationSuggestions)}
+                        onClick={() => setShowOptionalDetails((current) => !current)}
+                        sx={{
+                          width: "100%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 1.5,
+                          textAlign: "left",
+                          bgcolor: "transparent",
+                          border: 0,
+                          p: 0,
+                          cursor: "pointer",
+                          color: "inherit",
+                          borderRadius: 1.5,
+                          "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 4 },
+                        }}
+                      >
+                        <Box sx={{ minWidth: 0 }}>
+                          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
                             <Typography variant="subtitle1" fontWeight={850}>
                               Optional campaign details
-                              <Chip size="small" variant="outlined" label="6 fields" sx={{ ml: 1, verticalAlign: "middle" }} />
                             </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              Add extra context or let AI suggest it. You can skip this and continue.
-                            </Typography>
-                          </div>
-                          <span className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 group-open:hidden">
-                            Add details
-                          </span>
-                          <span className="hidden shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 group-open:inline-flex">
-                            Hide details
-                          </span>
-                        </summary>
+                            <Chip
+                              size="small"
+                              variant="outlined"
+                              color={filledOptionalCount > 0 ? "primary" : "default"}
+                              label={filledOptionalCount > 0 ? `${filledOptionalCount} of 6 filled` : "6 fields"}
+                            />
+                          </Stack>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25 }}>
+                            Fine-tune copy with product, offer, audience, or let AI suggest them.
+                          </Typography>
+                        </Box>
+                        <Box
+                          sx={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 0.5,
+                            px: 1.25,
+                            py: 0.6,
+                            borderRadius: 2,
+                            border: 1,
+                            borderColor: "divider",
+                            bgcolor: "background.default",
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Typography variant="caption" fontWeight={750}>
+                            {showOptionalDetails || Boolean(personalizationSuggestions) ? "Hide" : "Customize"}
+                          </Typography>
+                          <ExpandMoreRoundedIcon
+                            fontSize="small"
+                            sx={{
+                              transform: showOptionalDetails || Boolean(personalizationSuggestions) ? "rotate(180deg)" : "rotate(0deg)",
+                              transition: "transform .2s ease",
+                            }}
+                          />
+                        </Box>
+                      </Box>
 
-                        <Stack spacing={2} sx={{ mt: 2.25 }}>
+                      <Collapse in={showOptionalDetails || Boolean(personalizationSuggestions)}>
+                        <Stack spacing={2} sx={{ mt: 2.25, pt: 2, borderTop: 1, borderColor: "divider" }}>
                           {(savedBusinessProfile || savedTemplateFinderContext) && (
                             <Typography variant="caption" color="text.secondary">
                               Saved business information is already included. Only add details that are specific to this campaign.
@@ -2237,10 +2484,21 @@ export default function CampaignTemplatePickerPage() {
                                               </Alert>
                                             )}
                                             {suggestion.sources.length > 0 && (
-                                              <details className="mt-2 rounded-lg border border-slate-200 px-3 py-2">
-                                                <summary className="cursor-pointer select-none text-xs font-semibold text-slate-700">
+                                              <Box
+                                                component="details"
+                                                sx={{
+                                                  mt: 1,
+                                                  borderRadius: 2,
+                                                  border: 1,
+                                                  borderColor: "divider",
+                                                  bgcolor: "background.default",
+                                                  px: 1.5,
+                                                  py: 0.9,
+                                                }}
+                                              >
+                                                <Box component="summary" sx={{ cursor: "pointer", userSelect: "none", fontSize: 12, fontWeight: 700, color: "text.secondary" }}>
                                                   View source{suggestion.sources.length === 1 ? "" : "s"} ({suggestion.sources.length})
-                                                </summary>
+                                                </Box>
                                                 <Stack spacing={1} sx={{ mt: 1 }}>
                                                   {suggestion.sources.map((source, index) => (
                                                     <Box key={suggestion.field + "-source-" + index} sx={{ pl: 1.25, borderLeft: 2, borderColor: "divider" }}>
@@ -2258,7 +2516,7 @@ export default function CampaignTemplatePickerPage() {
                                                     </Box>
                                                   ))}
                                                 </Stack>
-                                              </details>
+                                              </Box>
                                             )}
                                             {editingSuggestionFields.has(suggestion.field) && (
                                               <TextField
@@ -2335,7 +2593,7 @@ export default function CampaignTemplatePickerPage() {
                             </Box>
                           )}
                         </Stack>
-                      </details>
+                      </Collapse>
                     </CardContent>
                   </Card>
 
@@ -2424,57 +2682,94 @@ export default function CampaignTemplatePickerPage() {
                 : "0 12px 30px rgba(143,105,48,.045)",
             }}
           >
-            <Box sx={{ minWidth: 0 }}>
-              <Button
-                color="inherit"
-                size="small"
-                startIcon={<ArrowBackRoundedIcon />}
-                onClick={() => {
-                  setIndustry(null);
-                  setTemplates([]);
-                  setCatalogError("");
-                  setObjectiveFilter("ALL");
-                  setProviderFilter("ALL");
-                  setBrowseAllCatalog(false);
-                  setQuery("");
-                  lastLoadedQueryKey.current = "";
-                }}
-                sx={{ mb: 1, textTransform: "none", fontWeight: 700, color: "text.secondary" }}
-              >
-                Edit business details
-              </Button>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <Stack direction={{ xs: "column", md: "row" }} alignItems={{ xs: "flex-start", md: "center" }} justifyContent="space-between" spacing={1} sx={{ mb: 1.25 }}>
+                <Button
+                  color="inherit"
+                  size="small"
+                  startIcon={<ArrowBackRoundedIcon />}
+                  onClick={() => {
+                    setIndustry(null);
+                    setTemplates([]);
+                    setCatalogError("");
+                    setObjectiveFilter("ALL");
+                    setProviderFilter("ALL");
+                    setBrowseAllCatalog(false);
+                    setQuery("");
+                    lastLoadedQueryKey.current = "";
+                  }}
+                  sx={{ ml: -0.75, textTransform: "none", fontWeight: 750, color: "text.secondary" }}
+                >
+                  Edit business details
+                </Button>
+                <TemplateFinderSteps activeStep={2} />
+              </Stack>
               <Typography
                 variant="h4"
                 fontWeight={900}
                 sx={{
                   letterSpacing: "-.04em",
                   lineHeight: 1.12,
-                  fontSize: { xs: "1.55rem", sm: "1.9rem", md: "2.1rem" },
+                  fontSize: { xs: "1.5rem", sm: "1.85rem", md: "2rem" },
                 }}
               >
                 Choose a campaign template
               </Typography>
-              <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: ".9rem", lineHeight: 1.6 }}>
-                Pick a starting point. You can review the ad preview and customize everything before launch.
+              <Typography color="text.secondary" sx={{ mt: 0.6, fontSize: ".9rem", lineHeight: 1.55 }}>
+                Preview ad placements, copy variations, and launch readiness before opening Campaign Builder.
               </Typography>
+              <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.85} sx={{ mt: 1.5 }}>
+                <Chip
+                  size="small"
+                  icon={<BusinessRoundedIcon />}
+                  label={businessName.trim() || "Your business"}
+                  sx={{ maxWidth: { xs: "100%", sm: 240 }, fontWeight: 650 }}
+                />
+                <Chip size="small" variant="outlined" label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} />
+                {locationOverride.trim() && (
+                  <Chip size="small" variant="outlined" label={`Area: ${locationOverride.trim()}`} />
+                )}
+                {offer.trim() && (
+                  <Chip size="small" variant="outlined" color="primary" label={`Offer: ${offer.trim()}`} />
+                )}
+              </Stack>
             </Box>
-            <Stack direction="row" useFlexGap flexWrap="wrap" spacing={1} sx={{ flexShrink: 0 }}>
-              <Chip
-                size="small"
-                icon={<BusinessRoundedIcon />}
-                label={businessName.trim() || "Your business"}
-                sx={{ maxWidth: { xs: "100%", sm: 220 } }}
-              />
-              <Chip size="small" variant="outlined" label={industryLabel || CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[industry]} />
-            </Stack>
           </Box>
 
-          <AiProcessingDisclosure compact />
+          <Stack direction={{ xs: "column", md: "row" }} alignItems={{ xs: "stretch", md: "center" }} justifyContent="space-between" spacing={1}>
+            <Box sx={{ flex: 1 }}>
+              <AiProcessingDisclosure compact />
+            </Box>
+            {decisionHistory.length > 0 && (
+              <Button
+                size="small"
+                variant="outlined"
+                color="inherit"
+                onClick={() => setShowRecentActivity((current) => !current)}
+                endIcon={(
+                  <ExpandMoreRoundedIcon
+                    fontSize="small"
+                    sx={{ transform: showRecentActivity ? "rotate(180deg)" : "rotate(0deg)", transition: "transform .2s ease" }}
+                  />
+                )}
+                sx={{
+                  alignSelf: { xs: "flex-start", md: "center" },
+                  borderColor: "divider",
+                  bgcolor: "background.paper",
+                  textTransform: "none",
+                  fontWeight: 700,
+                  borderRadius: 2,
+                  flexShrink: 0,
+                }}
+              >
+                Recent activity ({decisionHistory.length})
+              </Button>
+            )}
+          </Stack>
 
-          {decisionHistory.length > 0 && (
+          <Collapse in={showRecentActivity && decisionHistory.length > 0}>
             <Box
               sx={{
-                mt: 1.25,
                 p: 1.5,
                 borderRadius: 2.5,
                 border: "1px solid",
@@ -2484,9 +2779,9 @@ export default function CampaignTemplatePickerPage() {
             >
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1 }}>
                 <Typography variant="subtitle2" fontWeight={850}>
-                  Recent activity
+                  Recent template finder activity
                 </Typography>
-                <Chip size="small" variant="outlined" label={`${decisionHistory.length} events`} />
+                <Chip size="small" variant="outlined" label={`Last ${Math.min(decisionHistory.length, 5)} of ${decisionHistory.length}`} />
               </Stack>
               <Stack spacing={0.75}>
                 {decisionHistory.slice(-5).reverse().map((event, index) => {
@@ -2534,7 +2829,7 @@ export default function CampaignTemplatePickerPage() {
                 })}
               </Stack>
             </Box>
-          )}
+          </Collapse>
 
           <Box
             sx={{
@@ -2542,7 +2837,7 @@ export default function CampaignTemplatePickerPage() {
               top: { md: 72 },
               zIndex: 10,
               borderRadius: 3,
-              p: { xs: 1.5, md: 2.25 },
+              p: { xs: 1.5, md: 1.75 },
               bgcolor: alpha(theme.palette.background.paper, theme.palette.mode === "dark" ? 0.96 : 0.94),
               backdropFilter: "blur(16px)",
               border: "1px solid",
@@ -2550,24 +2845,87 @@ export default function CampaignTemplatePickerPage() {
               boxShadow: theme.palette.mode === "dark" ? "0 14px 34px rgba(2,6,23,.16)" : "0 14px 34px rgba(30,45,90,.055)",
             }}
           >
-            <Stack spacing={2}>
-              <Stack direction={{ xs: "column", sm: "row" }} alignItems={{ xs: "stretch", sm: "center" }} justifyContent="space-between" spacing={1}>
-                <Box>
-                  <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.02em" }}>
-                    Filters
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    Choose a goal or search by use case
-                  </Typography>
-                </Box>
-                <Chip
+            <Stack spacing={1.35}>
+              <Stack direction={{ xs: "column", lg: "row" }} alignItems={{ xs: "stretch", lg: "center" }} spacing={1.25}>
+                <TextField
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
                   size="small"
-                  icon={<TuneRoundedIcon />}
-                  label={loadingTemplates ? "Updating…" : `${templates.length} matches`}
-                  variant="outlined"
-                  sx={{ alignSelf: { xs: "flex-start", sm: "center" }, fontWeight: 750, bgcolor: "background.paper" }}
+                  fullWidth
+                  placeholder="Search templates by goal, format, or use case…"
+                  inputProps={{ "aria-label": "Search templates" }}
+                  sx={{ flex: 1, minWidth: { lg: 260 } }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <SearchRoundedIcon color="action" fontSize="small" />
+                      </InputAdornment>
+                    ),
+                    endAdornment: query ? (
+                      <InputAdornment position="end">
+                        <IconButton size="small" onClick={() => setQuery("")} aria-label="Clear search">
+                          <CloseRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </InputAdornment>
+                    ) : undefined,
+                    sx: { borderRadius: 2, bgcolor: "background.default" },
+                  }}
                 />
+
+                <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center">
+                  {([
+                    { value: "ALL", label: "All channels" },
+                    { value: "googleAds", label: "Google Ads" },
+                    { value: "metaAds", label: "Meta Ads" },
+                  ] as const).map((option) => {
+                    const active = providerFilter === option.value;
+                    return (
+                      <Chip
+                        key={option.value}
+                        size="small"
+                        clickable
+                        aria-pressed={active}
+                        label={option.label}
+                        color={active ? "primary" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        onClick={() => setProviderFilter(option.value)}
+                        sx={{ fontWeight: active ? 750 : 500 }}
+                      />
+                    );
+                  })}
+
+                  <Divider orientation="vertical" flexItem sx={{ mx: 0.25, display: { xs: "none", sm: "block" } }} />
+
+                  {([
+                    { value: false, label: "Matched to business" },
+                    { value: true, label: "All catalog" },
+                  ] as const).map((option) => {
+                    const active = browseAllCatalog === option.value;
+                    return (
+                      <Chip
+                        key={String(option.value)}
+                        size="small"
+                        clickable
+                        aria-pressed={active}
+                        label={option.label}
+                        color={active ? "secondary" : "default"}
+                        variant={active ? "filled" : "outlined"}
+                        onClick={() => setBrowseAllCatalog(option.value)}
+                        sx={{ fontWeight: active ? 750 : 500 }}
+                      />
+                    );
+                  })}
+
+                  <Chip
+                    size="small"
+                    icon={<TuneRoundedIcon />}
+                    label={loadingTemplates ? "Updating…" : `${templates.length} ${templates.length === 1 ? "match" : "matches"}`}
+                    variant="outlined"
+                    sx={{ fontWeight: 750, bgcolor: "background.default" }}
+                  />
+                </Stack>
               </Stack>
+
               <Box
                 sx={{
                   display: "flex",
@@ -2575,15 +2933,15 @@ export default function CampaignTemplatePickerPage() {
                   gap: 1,
                   overflowX: "auto",
                   scrollSnapType: "x mandatory",
-                  pb: { xs: 0.5, md: 0 },
+                  pt: 0.25,
                   "&::-webkit-scrollbar": { display: "none" },
                   scrollbarWidth: "none",
                 }}
               >
-                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
+                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.25 }}>
                   GOAL
                 </Typography>
-                <Stack direction="row" spacing={1} sx={{ flexWrap: "nowrap" }}>
+                <Stack direction="row" spacing={0.75} sx={{ flexWrap: "nowrap" }}>
                   {GOAL_OPTIONS.map((option) => {
                     const active = objectiveFilter === option.value;
                     return (
@@ -2601,88 +2959,12 @@ export default function CampaignTemplatePickerPage() {
                           scrollSnapAlign: "start",
                           fontWeight: active ? 700 : 500,
                           transition: "all .15s ease",
-                          "&:hover": { transform: "translateY(-1px)" },
                         }}
                       />
                     );
                   })}
                 </Stack>
               </Box>
-
-              <Box sx={{ display: "flex", alignItems: { xs: "flex-start", sm: "center" }, flexWrap: "wrap", gap: 1 }}>
-                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
-                  PLATFORM
-                </Typography>
-                {([
-                  { value: "ALL", label: "All platforms" },
-                  { value: "googleAds", label: "Google Ads" },
-                  { value: "metaAds", label: "Meta Ads" },
-                ] as const).map((option) => {
-                  const active = providerFilter === option.value;
-                  return (
-                    <Chip
-                      key={option.value}
-                      size="small"
-                      clickable
-                      aria-pressed={active}
-                      label={option.label}
-                      color={active ? "primary" : "default"}
-                      variant={active ? "filled" : "outlined"}
-                      onClick={() => setProviderFilter(option.value)}
-                      sx={{ fontWeight: active ? 750 : 500 }}
-                    />
-                  );
-                })}
-              </Box>
-
-              <Box sx={{ display: "flex", alignItems: { xs: "flex-start", sm: "center" }, flexWrap: "wrap", gap: 1 }}>
-                <Typography variant="caption" color="text.secondary" fontWeight={800} sx={{ flexShrink: 0, mr: 0.5 }}>
-                  SCOPE
-                </Typography>
-                {([
-                  { value: false, label: "Matched to your business" },
-                  { value: true, label: "All catalog templates" },
-                ] as const).map((option) => {
-                  const active = browseAllCatalog === option.value;
-                  return (
-                    <Chip
-                      key={String(option.value)}
-                      size="small"
-                      clickable
-                      aria-pressed={active}
-                      label={option.label}
-                      color={active ? "primary" : "default"}
-                      variant={active ? "filled" : "outlined"}
-                      onClick={() => setBrowseAllCatalog(option.value)}
-                      sx={{ fontWeight: active ? 750 : 500 }}
-                    />
-                  );
-                })}
-              </Box>
-
-              <TextField
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                size="small"
-                fullWidth
-                placeholder="Search templates by goal or use case…"
-                inputProps={{ "aria-label": "Search templates" }}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <SearchRoundedIcon color="action" fontSize="small" />
-                    </InputAdornment>
-                  ),
-                  endAdornment: query ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" onClick={() => setQuery("")} aria-label="Clear search">
-                        <CloseRoundedIcon fontSize="small" />
-                      </IconButton>
-                    </InputAdornment>
-                  ) : undefined,
-                  sx: { borderRadius: 2 },
-                }}
-              />
             </Stack>
           </Box>
 
@@ -2701,11 +2983,18 @@ export default function CampaignTemplatePickerPage() {
           )}
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div>
+            <Stack direction="row" spacing={1} alignItems="baseline">
               <Typography variant="subtitle1" fontWeight={900} sx={{ letterSpacing: "-.025em" }}>
                 Templates
               </Typography>
-            </div>
+              <Typography variant="caption" color="text.secondary">
+                {loadingTemplates
+                  ? "Searching catalog…"
+                  : browseAllCatalog
+                    ? `Showing ${templates.length} from full catalog`
+                    : `Showing ${templates.length} recommended for your business`}
+              </Typography>
+            </Stack>
             {(objectiveFilter !== "ALL" || providerFilter !== "ALL" || browseAllCatalog || query) && (
               <Button
                 color="primary"
@@ -2768,25 +3057,24 @@ export default function CampaignTemplatePickerPage() {
                       />
                     </Box>
 
-                    <CardContent sx={{ minWidth: 0, p: { xs: 2.25, sm: 3 }, display: "flex", flexDirection: "column", flex: 1 }}>
-                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ minWidth: 0, "& .MuiChip-root": { maxWidth: "100%", height: "auto" }, "& .MuiChip-label": { whiteSpace: "normal", overflowWrap: "anywhere", py: 0.45 } }}>
-                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} sx={{ maxWidth: "100%" }} />
-                        {item.marketingPlaybook?.useCaseLabel && (
-                          <Chip size="small" variant="outlined" label={item.marketingPlaybook.useCaseLabel} />
-                        )}
+                    <CardContent sx={{ minWidth: 0, p: { xs: 2, sm: 2.5 }, display: "flex", flexDirection: "column", flex: 1 }}>
+                      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ minWidth: 0 }}>
+                        <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} sx={{ fontWeight: 750 }} />
                         {item.providers?.includes("googleAds") && (
-                          <Chip size="small" icon={<GoogleIcon />} variant="outlined" label="Google Ads" />
+                          <Chip size="small" icon={<GoogleIcon />} variant="outlined" label="Google" />
                         )}
                         {item.providers?.includes("metaAds") && (
-                          <Chip size="small" icon={<FacebookRoundedIcon />} variant="outlined" label="Meta Ads · Single Image" />
+                          <Chip size="small" icon={<FacebookRoundedIcon />} variant="outlined" label="Meta" />
                         )}
-                        {!item.providers?.includes("metaAds") && item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" &&
-                          <Chip size="small" color="warning" variant="outlined" label="Meta preview only" />}
+                        {!item.providers?.includes("metaAds") && item.marketingPlaybook?.providerPlans.metaAds?.availability === "PREVIEW_ONLY" && (
+                          <Chip size="small" color="warning" variant="outlined" label="Meta preview only" />
+                        )}
                         {fitAssessment.domainMismatch && (
                           <Chip size="small" color="warning" label={fitAssessment.domainMismatch.badgeLabel} />
                         )}
                       </Stack>
-                      <Typography variant="h6" fontWeight={800} sx={{ mt: 1.25, lineHeight: 1.3, fontSize: { xs: "1.05rem", sm: "1.15rem" } }}>
+
+                      <Typography variant="h6" fontWeight={850} sx={{ mt: 1.25, lineHeight: 1.25, fontSize: { xs: "1.05rem", sm: "1.12rem" }, letterSpacing: "-.015em" }}>
                         {personalizers.personalizeCampaignTemplateCopy(item.name, currentPersonalization)}
                       </Typography>
 
@@ -2795,7 +3083,7 @@ export default function CampaignTemplatePickerPage() {
                         color="text.secondary"
                         sx={{
                           mt: 0.75,
-                          lineHeight: 1.6,
+                          lineHeight: 1.55,
                           flex: 1,
                           display: "-webkit-box",
                           WebkitLineClamp: 2,
@@ -2806,8 +3094,23 @@ export default function CampaignTemplatePickerPage() {
                         {personalizers.personalizeCampaignTemplateCopy(item.description, currentPersonalization)}
                       </Typography>
 
+                      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mt: 1.35 }}>
+                        <Typography variant="caption" color="text.secondary" fontWeight={700}>
+                          {item.googleCampaignType.replace(/_/g, " ")}
+                          {item.marketingPlaybook?.useCaseLabel ? ` · ${item.marketingPlaybook.useCaseLabel}` : ""}
+                        </Typography>
+                        {item.marketingPlaybook?.mustCustomize?.length ? (
+                          <Chip
+                            size="small"
+                            variant="outlined"
+                            label={`${item.marketingPlaybook.mustCustomize.length} setup checks`}
+                            sx={{ height: 22, fontSize: 11, fontWeight: 650 }}
+                          />
+                        ) : null}
+                      </Stack>
+
                       {fitAssessment.domainMismatch && (
-                        <Alert severity="warning" variant="outlined" sx={{ mt: 1.5, py: 0.5, borderRadius: 2 }}>
+                        <Alert severity="warning" variant="outlined" sx={{ mt: 1.25, py: 0.4, px: 1.25, borderRadius: 2 }}>
                           <Typography variant="caption" sx={{ display: "block", lineHeight: 1.45 }}>
                             <strong>Domain notice:</strong> {fitAssessment.domainMismatch.title}. You can still preview, use, and customize it.
                           </Typography>
@@ -2815,21 +3118,21 @@ export default function CampaignTemplatePickerPage() {
                       )}
 
                       {recommendation && (
-                        <Box sx={{ mt: 1.5, pl: 1.25, borderLeft: 2, borderColor: "primary.main" }}>
+                        <Box sx={{ mt: 1.35, pl: 1.25, borderLeft: 2, borderColor: "primary.main" }}>
                           <Typography variant="caption" color="text.secondary" fontWeight={800}>
                             WHY IT FITS
                           </Typography>
-                          <Typography variant="body2" sx={{ mt: 0.25, lineHeight: 1.5 }}>
+                          <Typography variant="body2" sx={{ mt: 0.2, lineHeight: 1.45, fontSize: "0.84rem" }}>
                             {recommendation.fitReason}
                           </Typography>
                         </Box>
                       )}
-                      <Divider sx={{ my: 2 }} />
+                      <Divider sx={{ my: 1.75 }} />
                       <div className="mt-auto flex flex-col gap-2 sm:flex-row">
-                        <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
+                        <Button fullWidth variant="outlined" startIcon={<VisibilityRoundedIcon />} onClick={() => setPreview(item)} sx={{ minHeight: 41, borderRadius: 2.5, textTransform: "none", fontWeight: 800, borderColor: "divider", color: "text.primary" }}>
                           Preview
                         </Button>
-                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 43, borderRadius: 2.5, textTransform: "none", fontWeight: 850, boxShadow: "0 8px 18px -9px rgba(143,105,48,.48)" }}>
+                        <Button fullWidth variant="contained" endIcon={<ArrowForwardRoundedIcon />} onClick={() => handleUseTemplate(item)} disabled={navigating} sx={{ minHeight: 41, borderRadius: 2.5, textTransform: "none", fontWeight: 850, boxShadow: "0 8px 18px -9px rgba(143,105,48,.48)" }}>
                           {navigating ? "Opening…" : "Use template"}
                         </Button>
                       </div>
@@ -2840,20 +3143,52 @@ export default function CampaignTemplatePickerPage() {
           </Box>
 
           {!loadingTemplates && templates.length === 0 && (
-            <Card variant="outlined" sx={{ borderStyle: "dashed", borderRadius: 3 }}>
-              <CardContent sx={{ py: { xs: 6, md: 8 }, textAlign: "center" }}>
-                <Typography variant="h6" fontWeight={800}>No matching templates</Typography>
-                <Typography color="text.secondary" sx={{ mt: 0.75, mb: 2 }}>
-                  {query ? `No results for "${query}". Try one of these:` : "No templates for this goal. Try one of these:"}
+            <Card variant="outlined" sx={{ borderStyle: "dashed", borderRadius: 3.5, bgcolor: "background.paper" }}>
+              <CardContent sx={{ py: { xs: 5, md: 7 }, px: { xs: 2.5, sm: 4 }, textAlign: "center", maxWidth: 640, mx: "auto" }}>
+                <Box
+                  sx={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: "50%",
+                    mx: "auto",
+                    mb: 1.75,
+                    display: "grid",
+                    placeItems: "center",
+                    bgcolor: (muiTheme) => alpha(muiTheme.palette.primary.main, 0.12),
+                    color: "primary.main",
+                  }}
+                >
+                  <SearchRoundedIcon />
+                </Box>
+                <Typography variant="h6" fontWeight={850}>No templates match these filters</Typography>
+                <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, mb: 2.5, lineHeight: 1.6 }}>
+                  {query
+                    ? `No results found for "${query}". Try a broader search, switch channels, or browse the full catalog.`
+                    : "Try switching goals, removing the channel filter, or viewing all templates across every industry."}
                 </Typography>
-                <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap">
+                <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
                   {GOAL_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
-                    <Chip key={o.value} label={o.label} clickable onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
+                    <Chip key={o.value} label={o.label} clickable variant="outlined" onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
                   ))}
+                </Stack>
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} justifyContent="center">
                   {!browseAllCatalog && (
-                    <Chip label="Browse all catalog templates" color="secondary" variant="outlined" clickable onClick={() => { setBrowseAllCatalog(true); setObjectiveFilter("ALL"); setProviderFilter("ALL"); setQuery(""); }} />
+                    <Button
+                      variant="outlined"
+                      color="secondary"
+                      onClick={() => { setBrowseAllCatalog(true); setObjectiveFilter("ALL"); setProviderFilter("ALL"); setQuery(""); }}
+                      sx={{ textTransform: "none", fontWeight: 750, borderRadius: 2 }}
+                    >
+                      Browse full catalog
+                    </Button>
                   )}
-                  <Chip label="Show all" color="primary" clickable onClick={() => { setObjectiveFilter("ALL"); setProviderFilter("ALL"); setQuery(""); }} />
+                  <Button
+                    variant="contained"
+                    onClick={() => { setObjectiveFilter("ALL"); setProviderFilter("ALL"); setQuery(""); }}
+                    sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2 }}
+                  >
+                    Reset all filters
+                  </Button>
                 </Stack>
               </CardContent>
             </Card>

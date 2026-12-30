@@ -1,20 +1,15 @@
 "use client";
 
-import type {
-  CampaignTemplateIndustry,
-  CampaignTemplateMarketingPlaybook,
+import {
+  CAMPAIGN_TEMPLATE_INDUSTRY_LABELS,
+  type CampaignTemplateIndustry,
+  type CampaignTemplateMarketingPlaybook,
 } from "./campaign-template-picker.types";
 import { assessTemplateBusinessFit, type TemplateFitProfileInput } from "./campaign-template-fit";
 
-const VALID_INDUSTRIES = new Set<CampaignTemplateIndustry>([
-  "ECOMMERCE",
-  "LOCAL_SERVICES",
-  "EDUCATION",
-  "REAL_ESTATE",
-  "SAAS",
-  "HOSPITALITY",
-  "GENERAL",
-]);
+const VALID_INDUSTRIES = new Set<CampaignTemplateIndustry>(
+  Object.keys(CAMPAIGN_TEMPLATE_INDUSTRY_LABELS) as CampaignTemplateIndustry[],
+);
 
 interface CampaignTemplateBuilderGuidanceProps {
   playbook: CampaignTemplateMarketingPlaybook;
@@ -132,12 +127,69 @@ export default function CampaignTemplateBuilderGuidance({
         </div>
       )}
 
+      {playbook.mustCustomize?.length ? (
+        <div className={panelClass}>
+          <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+            Customize before launch
+          </h4>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-slate-700 dark:text-slate-200">
+            {playbook.mustCustomize.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {hasOptionalGuidance && (
         <details className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-900">
           <summary className="cursor-pointer select-none text-sm font-semibold text-slate-800 dark:text-slate-100">
-            Optional strategy ideas
+            Optional strategy, extensions &amp; budget guidance
           </summary>
           <div className="mt-3 space-y-4">
+            {playbook.budgetAndBiddingStarter && (
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Bidding &amp; budget starter</h4>
+                <p className={bodyClass}>
+                  <strong>Google Ads:</strong> {playbook.budgetAndBiddingStarter.googleBidding}
+                </p>
+                <p className={bodyClass}>
+                  <strong>Meta Ads:</strong> {playbook.budgetAndBiddingStarter.metaBidStrategy}
+                </p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {playbook.budgetAndBiddingStarter.budgetNote}
+                  {playbook.budgetAndBiddingStarter.policyNote ? ` ${playbook.budgetAndBiddingStarter.policyNote}` : ""}
+                </p>
+              </div>
+            )}
+
+            {playbook.googleAssetsStarter && (
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Sitelink &amp; callout ideas</h4>
+                {playbook.googleAssetsStarter.callouts.length > 0 && (
+                  <p className={bodyClass}>
+                    <strong>Callouts:</strong> {playbook.googleAssetsStarter.callouts.join(" · ")}
+                  </p>
+                )}
+                {playbook.googleAssetsStarter.sitelinks.length > 0 && (
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    <strong>Sitelinks:</strong> {playbook.googleAssetsStarter.sitelinks.map((s) => s.text).join(" · ")}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {playbook.aspectRatioBriefs?.length ? (
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Creative aspect-ratio specs</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-slate-600 dark:text-slate-300">
+                  {playbook.aspectRatioBriefs.map((brief) => (
+                    <li key={brief.ratio}>
+                      <strong>{brief.ratio}</strong> ({brief.placements}): {brief.guidance}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {playbook.audienceSegments.length > 0 && (
               <div>
                 <h4 className="text-sm font-semibold text-slate-900 dark:text-white">Audience ideas</h4>

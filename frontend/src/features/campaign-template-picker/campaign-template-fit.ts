@@ -121,7 +121,13 @@ function isPhysicalLocalTemplate(template: TemplateFitTemplateInput): boolean {
   const models = playbook?.businessFit.businessModels ?? [];
   if (
     template.industry === "LOCAL_SERVICES" ||
-    playbook?.verticalId === "LOCAL_SERVICES"
+    template.industry === "HEALTHCARE" ||
+    template.industry === "BEAUTY" ||
+    template.industry === "SPORTS" ||
+    template.industry === "FOOD_AND_BEVERAGE" ||
+    playbook?.verticalId === "LOCAL_SERVICES" ||
+    playbook?.verticalId === "HEALTHCARE" ||
+    playbook?.verticalId === "BEAUTY_FITNESS"
   ) {
     return true;
   }

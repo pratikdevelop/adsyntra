@@ -15285,7 +15285,7 @@ function CampaignBuilder({
             .map((entry) => entry.trim()).filter(Boolean);
           const maxCount = item.field === "HEADLINE" ? 15 : 4;
           const maxCharacters = item.field === "HEADLINE" ? 30 : 90;
-          if (incoming.some((entry) => Array.from(entry).length > maxCharacters)) {
+          if (incoming.some((entry) => entry.length > maxCharacters)) {
             setAiCreativeError(`Google Search ${item.field.toLowerCase()} assets must be ${maxCharacters} characters or fewer.`);
             return;
           }

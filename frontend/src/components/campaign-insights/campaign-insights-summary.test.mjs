@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildDemoReviewRecommendations, buildInsightsSummary, pickKpiKeys, pickTopActions } from "./campaign-insights-summary.ts";
+import { buildDemoReviewRecommendations, buildInsightsSummary, evaluateTargets, parseTargetField, pickKpiKeys, pickTopActions } from "./campaign-insights-summary.ts";
 
 const healthyMetrics = {
   spend: 1200,
@@ -174,4 +174,127 @@ test("zero-delivery demo still offers a safe delivery-check sample recommendatio
   assert.equal(recommendations[0].demoOnly, true);
   assert.equal(recommendations[0].proposedAction.type, "review_campaign");
   assert.match(recommendations[0].rationale, /intentionally shows no spend, impressions or clicks/i);
+});
+
+// ---------------------------------------------------------------------------
+// Advertiser targets
+// ---------------------------------------------------------------------------
+
+const targets = (overrides = {}) => ({ targetCpa: null, targetRoas: null, currency: "INR", ...overrides });
+
+test("no targets means nothing to evaluate", () => {
+  assert.deepEqual(evaluateTargets(null, healthyMetrics, "INR"), []);
+  assert.deepEqual(evaluateTargets(targets(), healthyMetrics, "INR"), []);
+});
+
+test("cost per conversion: above the target misses, at or below meets", () => {
+  const [miss] = evaluateTargets(targets({ targetCpa: 24 }), healthyMetrics, "INR");
+  assert.equal(miss.status, "misses");
+  assert.equal(miss.metric, "cpa");
+  assert.equal(miss.gapPercent, 25);
+  const [atTarget] = evaluateTargets(targets({ targetCpa: 30 }), healthyMetrics, "INR");
+  assert.equal(atTarget.status, "meets");
+  const [better] = evaluateTargets(targets({ targetCpa: 40 }), healthyMetrics, "INR");
+  assert.equal(better.status, "meets");
+  assert.equal(better.gapPercent, -25);
+});
+
+test("ROAS: below the target misses, at or above meets", () => {
+  const [miss] = evaluateTargets(targets({ targetRoas: 5 }), healthyMetrics, "INR");
+  assert.equal(miss.status, "misses");
+  assert.equal(miss.gapPercent, 20);
+  assert.equal(evaluateTargets(targets({ targetRoas: 4 }), healthyMetrics, "INR")[0].status, "meets");
+  assert.equal(evaluateTargets(targets({ targetRoas: 3 }), healthyMetrics, "INR")[0].status, "meets");
+});
+
+test("withheld CPA and ROAS are never compared with a target", () => {
+  const withheld = { ...healthyMetrics, cpa: null, roas: null };
+  const items = evaluateTargets(targets({ targetCpa: 20, targetRoas: 4 }), withheld, "INR");
+  assert.deepEqual(items.map((item) => item.status), ["withheld", "withheld"]);
+  assert.ok(items.every((item) => item.actual === null && item.gapPercent === null));
+  assert.match(items[0].reason, /attribution is not verified/);
+});
+
+test("no conversions in the period is no data, not a missed target", () => {
+  const none = { ...healthyMetrics, conversions: 0, cpa: null, roas: null };
+  const items = evaluateTargets(targets({ targetCpa: 20, targetRoas: 4 }), none, "INR");
+  assert.deepEqual(items.map((item) => item.status), ["no_data", "no_data"]);
+});
+
+test("a CPA target is withheld when the currency differs or is unknown, but ROAS is unitless", () => {
+  const mismatch = evaluateTargets(targets({ targetCpa: 20, targetRoas: 3, currency: "USD" }), healthyMetrics, "INR");
+  assert.equal(mismatch[0].status, "withheld");
+  assert.match(mismatch[0].reason, /saved in USD but this report is in INR/);
+  assert.equal(mismatch[1].status, "meets");
+  const unknown = evaluateTargets(targets({ targetCpa: 20, targetRoas: 3 }), healthyMetrics, null);
+  assert.equal(unknown[0].status, "withheld");
+  assert.equal(unknown[1].status, "meets");
+  const noSavedCurrency = evaluateTargets(targets({ targetCpa: 40, currency: null }), healthyMetrics, "INR");
+  assert.equal(noSavedCurrency[0].status, "meets");
+});
+
+test("a large missed target needs attention and says so in plain words", () => {
+  const summary = summarize({ targetChecks: evaluateTargets(targets({ targetCpa: 24 }), healthyMetrics, "INR") });
+  assert.equal(summary.verdict, "attention");
+  assert.equal(summary.detail, "Cost per conversion is 25% above your target.");
+});
+
+test("a small missed target means watch closely", () => {
+  const summary = summarize({ targetChecks: evaluateTargets(targets({ targetRoas: 4.2 }), healthyMetrics, "INR") });
+  assert.equal(summary.verdict, "watch");
+  assert.equal(summary.detail, "ROAS is 5% below your target.");
+  const tiny = summarize({ targetChecks: evaluateTargets(targets({ targetRoas: 4.01 }), healthyMetrics, "INR") });
+  assert.match(tiny.detail, /less than 1% below your target/);
+});
+
+test("target misses are combined with period findings", () => {
+  const summary = summarize({
+    findings: [{ category: "efficiency", priority: "high", title: "Cost per conversion increased materially" }],
+    targetChecks: evaluateTargets(targets({ targetCpa: 24 }), healthyMetrics, "INR"),
+  });
+  assert.equal(summary.verdict, "attention");
+  assert.match(summary.detail, /1 high-priority change found/);
+  assert.match(summary.detail, /Cost per conversion is 25% above your target\.$/);
+});
+
+test("meeting every target is reported as on target", () => {
+  const summary = summarize({ targetChecks: evaluateTargets(targets({ targetCpa: 40, targetRoas: 3 }), healthyMetrics, "INR") });
+  assert.equal(summary.verdict, "on_target");
+  assert.equal(summary.headline, "Meeting your targets");
+  assert.equal(summary.detail, "All 2 targets you set are being met in this period.");
+  const single = summarize({ targetChecks: evaluateTargets(targets({ targetCpa: 40 }), healthyMetrics, "INR") });
+  assert.equal(single.detail, "The target you set is being met in this period.");
+});
+
+test("a target that could not be checked is never reported as met", () => {
+  const withheld = { ...healthyMetrics, cpa: null, roas: null };
+  const onlyWithheld = summarize({ currentMetrics: withheld, targetChecks: evaluateTargets(targets({ targetCpa: 20 }), withheld, "INR") });
+  assert.equal(onlyWithheld.verdict, "no_major_changes");
+  const mixed = summarize({ targetChecks: evaluateTargets(targets({ targetCpa: 40, currency: "USD", targetRoas: 3 }), healthyMetrics, "INR") });
+  assert.equal(mixed.verdict, "on_target");
+  assert.match(mixed.detail, /The 1 target that could be checked is being met\. The rest could not be checked/);
+});
+
+test("limited data still outranks on target, but a real miss outranks limited data", () => {
+  const meeting = evaluateTargets(targets({ targetCpa: 40 }), healthyMetrics, "INR");
+  assert.equal(summarize({ coverageComplete: false, targetChecks: meeting }).verdict, "limited_data");
+  const missing = evaluateTargets(targets({ targetCpa: 24 }), healthyMetrics, "INR");
+  assert.equal(summarize({ coverageComplete: false, targetChecks: missing }).verdict, "attention");
+});
+
+test("no delivery outranks targets", () => {
+  const zero = { ...healthyMetrics, impressions: 0 };
+  const summary = summarize({ currentMetrics: zero, targetChecks: evaluateTargets(targets({ targetCpa: 24 }), zero, "INR") });
+  assert.equal(summary.verdict, "no_delivery");
+});
+
+test("target fields: empty clears, numbers parse, junk is rejected", () => {
+  assert.deepEqual(parseTargetField(""), { ok: true, value: null });
+  assert.deepEqual(parseTargetField("   "), { ok: true, value: null });
+  assert.deepEqual(parseTargetField("250"), { ok: true, value: 250 });
+  assert.deepEqual(parseTargetField(" 1,250.50 "), { ok: true, value: 1250.5 });
+  assert.deepEqual(parseTargetField(".5"), { ok: true, value: 0.5 });
+  for (const bad of ["0", "-3", "abc", "3x", "1e3", "1.2.3", "Infinity", "₹250"]) {
+    assert.deepEqual(parseTargetField(bad), { ok: false }, `${bad} should be rejected`);
+  }
 });

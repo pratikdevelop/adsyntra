@@ -7,7 +7,7 @@ import { getGoogleAdsCampaignStatus, updateGoogleAdsCampaignConfiguration, updat
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
 import { requestGoogleAdsJson } from "../services/google-ads-api-request.service.js";
-import { generateCampaignInsightNarrative, hasCampaignInsightAiEvidence } from "../campaign-insights/campaign-insights.ai.js";
+import { generateCampaignInsightNarrative } from "../campaign-insights/campaign-insights.ai.js";
 import { buildCampaignInsightMetrics, withholdConversionEfficiency } from "../campaign-insights/campaign-insights.metrics.js";
 import { metaAttributionRowsMatchSetting, resolveMetaAttributionSetting } from "../campaign-insights/campaign-insights.attribution.js";
 import { buildCampaignHierarchyAnalysis } from "../campaign-insights/campaign-insights.hierarchy.js";
@@ -18,6 +18,8 @@ import { buildGoogleCampaignInsightQueries, buildGoogleDemographicInsightQueries
 import { buildGoogleCampaignConversionActionQuery, buildGoogleCampaignConversionGoalsQuery, buildGoogleCampaignGoalConfigurationQuery, buildGoogleConversionActionMetadataQuery, buildGoogleConversionTrackingSettingQuery, createGoogleAttributionContextUnavailable, googleConversionActionCustomerIdsFromRows, googleConversionActionIdsFromRows, resolveGoogleCampaignAttributionContext, type GoogleCampaignAttributionContext } from "../campaign-insights/campaign-insights.google-attribution.js";
 import { analyzeCampaignPerformance, type CampaignInsightProvider, type CampaignInsightSnapshot } from "../campaign-insights/campaign-insights.analysis.js";
 import { buildCampaignInsightDemoAnalysis } from "../campaign-insights/campaign-insights.demo.js";
+import { CampaignInsightTargetsValidationError, parseCampaignInsightTargets } from "../campaign-insights/campaign-insights.targets.js";
+import { getCampaignInsightTargets, saveCampaignInsightTargets } from "../campaign-insights/campaign-insights.targets.service.js";
 import {
   buildGoogleCampaignBudgetGuidance,
   buildGoogleCampaignBudgetLookupQuery,
@@ -2068,6 +2070,55 @@ router.get("/:provider/:campaignId/report", async (req: Request, res: Response) 
   }
 });
 
+function sendTargetsError(res: Response, error: unknown, fallbackMessage: string) {
+  if (error instanceof CampaignInsightsRouteError) {
+    return res.status(error.statusCode).json({ success: false, message: error.message });
+  }
+  if (error instanceof CampaignInsightTargetsValidationError) {
+    return res.status(400).json({ success: false, message: error.message });
+  }
+  return res.status(500).json({ success: false, message: fallbackMessage });
+}
+
+// Advertiser-supplied targets for one campaign. Stored per user, selected account and campaign.
+router.get("/:provider/:campaignId/targets", async (req: Request, res: Response) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const provider = parseProvider(String(req.params.provider));
+    const campaignId = parseCampaignId(String(req.params.campaignId), provider);
+    const account = await getSelectedAccount(userId, provider);
+    const targets = await getCampaignInsightTargets({
+      userId,
+      provider,
+      accountId: String(account.externalAccountId),
+      campaignId,
+    });
+    return res.status(200).json({ success: true, targets });
+  } catch (error) {
+    return sendTargetsError(res, error, "Campaign targets could not be loaded.");
+  }
+});
+
+router.put("/:provider/:campaignId/targets", async (req: Request, res: Response) => {
+  const userId = requireUser(req, res);
+  if (!userId) return;
+  try {
+    const provider = parseProvider(String(req.params.provider));
+    const campaignId = parseCampaignId(String(req.params.campaignId), provider);
+    const values = parseCampaignInsightTargets(req.body);
+    const account = await getSelectedAccount(userId, provider);
+    const targets = await saveCampaignInsightTargets(
+      { userId, provider, accountId: String(account.externalAccountId), campaignId },
+      values,
+      stringValue(account.currency) ?? null,
+    );
+    return res.status(200).json({ success: true, targets });
+  } catch (error) {
+    return sendTargetsError(res, error, "Campaign targets could not be saved.");
+  }
+});
+
 router.post("/:provider/:campaignId/analyze", campaignInsightsAiLimiter, async (req: Request, res: Response) => {
   const userId = requireUser(req, res);
   if (!userId) return;
@@ -2077,7 +2128,6 @@ router.post("/:provider/:campaignId/analyze", campaignInsightsAiLimiter, async (
     const account = await getSelectedAccount(userId, provider);
     const range = getRequestedRange(req, stringValue(account.timezone));
     const analysis = await buildReport(userId, provider, campaignId, range, account);
-    if (hasCampaignInsightAiEvidence(analysis)) await enforceCampaignInsightAiQuota(userId);
     const narrative = await generateCampaignInsightNarrative(analysis, {
       userId,
       requestId: stringValue(req.header("x-request-id")) ?? undefined,

@@ -12,6 +12,7 @@
 export type SummaryVerdict =
   | "attention"
   | "watch"
+  | "on_target"
   | "no_major_changes"
   | "limited_data"
   | "no_delivery";
@@ -35,11 +36,33 @@ export interface SummaryFinding {
   title: string;
 }
 
+/** Targets the advertiser typed in for one campaign. Never suggested by this code or by AI. */
+export interface AdvertiserTargets {
+  targetCpa: number | null;
+  targetRoas: number | null;
+  /** Account currency when the targets were saved. A CPA target is only comparable in that currency. */
+  currency: string | null;
+}
+
+export type TargetStatus = "meets" | "misses" | "withheld" | "no_data";
+
+export interface TargetCheckItem {
+  metric: "cpa" | "roas";
+  label: string;
+  target: number;
+  actual: number | null;
+  status: TargetStatus;
+  /** Positive = worse than the target, negative = better. Null when no comparison was made. */
+  gapPercent: number | null;
+  reason: string | null;
+}
+
 export interface SummaryInput {
   currentMetrics: SummaryMetrics;
   findings: SummaryFinding[];
   coverageComplete: boolean;
   currentPartial: boolean;
+  targetChecks?: TargetCheckItem[];
 }
 
 export interface InsightsSummary {
@@ -160,6 +183,13 @@ export function buildDemoReviewRecommendations(input: {
   ];
 }
 
+/**
+ * A missed target is "Needs attention" when it is worse than the target by more than
+ * this many percent, and "Watch closely" otherwise. This is a product heuristic, not
+ * a provider rule.
+ */
+export const TARGET_MISS_ATTENTION_PERCENT = 10;
+
 const MEASUREMENT_QUALITY_CATEGORY = "measurement_quality";
 const PRIORITY_RANK: Record<ActionCandidate["priority"], number> = { high: 0, medium: 1, low: 2 };
 
@@ -173,8 +203,77 @@ function describeFindings(items: SummaryFinding[]): string {
   return shown ? `${shown}${more}.` : "";
 }
 
+function describeGap(gapPercent: number): string {
+  return gapPercent < 1 ? "less than 1%" : `${Math.round(gapPercent)}%`;
+}
+
+function describeTargetMiss(item: TargetCheckItem): string {
+  const gap = describeGap(item.gapPercent ?? 0);
+  return item.metric === "cpa"
+    ? `Cost per conversion is ${gap} above your target.`
+    : `ROAS is ${gap} below your target.`;
+}
+
 function hasConversions(metrics: SummaryMetrics): boolean {
   return typeof metrics.conversions === "number" && metrics.conversions > 0;
+}
+
+/**
+ * Compares the advertiser's targets with the report's CPA and ROAS. A value the report
+ * withheld (null while conversions exist) is never compared: attribution must be verified
+ * first, so the item is reported as "withheld" instead of guessing.
+ */
+export function evaluateTargets(
+  targets: AdvertiserTargets | null,
+  metrics: SummaryMetrics,
+  periodCurrency: string | null,
+): TargetCheckItem[] {
+  if (!targets) return [];
+  const items: TargetCheckItem[] = [];
+
+  const unavailable = (actual: number | null | undefined): { status: TargetStatus; reason: string } =>
+    hasConversions(metrics)
+      ? { status: "withheld", reason: "Conversion attribution is not verified, so this value is withheld." }
+      : { status: "no_data", reason: actual === 0 ? "No value was recorded in this period." : "No conversions were recorded in this period." };
+
+  if (typeof targets.targetCpa === "number") {
+    const target = targets.targetCpa;
+    const base = { metric: "cpa" as const, label: "Cost per conversion", target };
+    if (!periodCurrency) {
+      items.push({ ...base, actual: null, status: "withheld", gapPercent: null, reason: "The account currency is unavailable, so cost per conversion cannot be compared with your target." });
+    } else if (targets.currency && targets.currency !== periodCurrency) {
+      items.push({ ...base, actual: null, status: "withheld", gapPercent: null, reason: `Your target was saved in ${targets.currency} but this report is in ${periodCurrency}. Update the target to compare.` });
+    } else if (typeof metrics.cpa === "number") {
+      const gap = ((metrics.cpa - target) / target) * 100;
+      items.push({ ...base, actual: metrics.cpa, status: metrics.cpa > target ? "misses" : "meets", gapPercent: gap, reason: null });
+    } else {
+      items.push({ ...base, actual: null, gapPercent: null, ...unavailable(metrics.cpa) });
+    }
+  }
+
+  if (typeof targets.targetRoas === "number") {
+    const target = targets.targetRoas;
+    const base = { metric: "roas" as const, label: "ROAS", target };
+    if (typeof metrics.roas === "number") {
+      const gap = ((target - metrics.roas) / target) * 100;
+      items.push({ ...base, actual: metrics.roas, status: metrics.roas < target ? "misses" : "meets", gapPercent: gap, reason: null });
+    } else {
+      items.push({ ...base, actual: null, gapPercent: null, ...unavailable(metrics.roas) });
+    }
+  }
+
+  return items;
+}
+
+export type ParsedTargetField = { ok: true; value: number | null } | { ok: false };
+
+/** Parses what the advertiser typed into a target field. Empty means "no target". */
+export function parseTargetField(raw: string): ParsedTargetField {
+  const cleaned = raw.trim().replace(/,/g, "");
+  if (cleaned === "") return { ok: true, value: null };
+  if (!/^\d*\.?\d+$/.test(cleaned)) return { ok: false };
+  const value = Number(cleaned);
+  return Number.isFinite(value) && value > 0 ? { ok: true, value } : { ok: false };
 }
 
 /**
@@ -216,22 +315,32 @@ export function buildInsightsSummary(input: SummaryInput): InsightsSummary {
   const issues = input.findings.filter((item) => item.category !== MEASUREMENT_QUALITY_CATEGORY);
   const high = issues.filter((item) => item.priority === "high");
   const medium = issues.filter((item) => item.priority === "medium");
+  const checks = input.targetChecks ?? [];
+  const misses = checks.filter((item) => item.status === "misses");
+  const largeMisses = misses.filter((item) => (item.gapPercent ?? 0) > TARGET_MISS_ATTENTION_PERCENT);
+  const missText = misses.map(describeTargetMiss).join(" ");
 
-  if (high.length > 0) {
+  if (high.length > 0 || largeMisses.length > 0) {
+    const findingText = high.length > 0
+      ? `${high.length} high-priority ${plural(high.length, "change")} found compared with the previous period. ${describeFindings(high)}`.trim()
+      : "";
     return {
       verdict: "attention",
       headline: "Needs attention",
-      detail: `${high.length} high-priority ${plural(high.length, "change")} found compared with the previous period. ${describeFindings(high)}`.trim(),
+      detail: [findingText, missText].filter(Boolean).join(" "),
       kpiKeys,
       efficiencyWithheld,
     };
   }
 
-  if (medium.length > 0) {
+  if (medium.length > 0 || misses.length > 0) {
+    const findingText = medium.length > 0
+      ? `${medium.length} ${plural(medium.length, "change")} worth watching compared with the previous period. ${describeFindings(medium)}`.trim()
+      : "";
     return {
       verdict: "watch",
       headline: "Watch closely",
-      detail: `${medium.length} ${plural(medium.length, "change")} worth watching compared with the previous period. ${describeFindings(medium)}`.trim(),
+      detail: [findingText, missText].filter(Boolean).join(" "),
       kpiKeys,
       efficiencyWithheld,
     };
@@ -244,6 +353,20 @@ export function buildInsightsSummary(input: SummaryInput): InsightsSummary {
       headline: "Limited data",
       detail:
         "Some reporting data is partial or missing, so conclusions are limited. See the reporting notes below.",
+      kpiKeys,
+      efficiencyWithheld,
+    };
+  }
+
+  const meets = checks.filter((item) => item.status === "meets").length;
+  if (meets > 0) {
+    const unchecked = checks.length - meets;
+    return {
+      verdict: "on_target",
+      headline: "Meeting your targets",
+      detail: unchecked === 0
+        ? `${meets === 1 ? "The target" : `All ${meets} targets`} you set ${meets === 1 ? "is" : "are"} being met in this period.`
+        : `The ${meets} ${plural(meets, "target")} that could be checked ${meets === 1 ? "is" : "are"} being met. The rest could not be checked (see Targets below).`,
       kpiKeys,
       efficiencyWithheld,
     };

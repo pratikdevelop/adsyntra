@@ -29,7 +29,17 @@ import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
-import { buildDemoReviewRecommendations, buildInsightsSummary, pickTopActions, type SummaryMetricKey, type SummaryVerdict } from "./campaign-insights-summary";
+import {
+  buildDemoReviewRecommendations,
+  buildInsightsSummary,
+  evaluateTargets,
+  parseTargetField,
+  pickTopActions,
+  type AdvertiserTargets,
+  type SummaryMetricKey,
+  type SummaryVerdict,
+  type TargetCheckItem,
+} from "./campaign-insights-summary";
 import { loadAiDecisionEvents, recordAiDecisionEvent } from "@/lib/ai-decision-events";
 
 type ProviderKey = "googleAds" | "metaAds";
@@ -323,6 +333,7 @@ interface Props {
 const SUMMARY_SEVERITY: Record<SummaryVerdict, "error" | "warning" | "success" | "info"> = {
   attention: "error",
   watch: "warning",
+  on_target: "success",
   no_major_changes: "success",
   limited_data: "info",
   no_delivery: "warning",
@@ -824,6 +835,18 @@ export default function CampaignInsightsPanel({
   const [error, setError] = useState<string | null>(null);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [showDataDetails, setShowDataDetails] = useState(false);
+  const targetsUrl = `${backendUrl}/api/campaign-insights/${provider}/${encodeURIComponent(campaignId)}/targets`;
+  // Targets belong to one campaign: the state remembers which URL it was loaded for, so a
+  // campaign switch never shows the previous campaign's targets while the new ones load.
+  const [targetsState, setTargetsState] = useState<{ key: string; value: AdvertiserTargets | null; error: string | null }>({ key: "", value: null, error: null });
+  const targets = targetsState.key === targetsUrl ? targetsState.value : null;
+  const targetsError = targetsState.key === targetsUrl ? targetsState.error : null;
+  const [targetEditorOpen, setTargetEditorOpen] = useState(false);
+  const [targetCpaInput, setTargetCpaInput] = useState("");
+  const [targetRoasInput, setTargetRoasInput] = useState("");
+  const [targetSaving, setTargetSaving] = useState(false);
+  const [targetFormError, setTargetFormError] = useState<string | null>(null);
+  const targetRequestSequence = useRef(0);
   const [demoScenario, setDemoScenario] = useState<DemoScenario>("performance");
   const [budgetApplyDialogOpen, setBudgetApplyDialogOpen] = useState(false);
   const [budgetApplyChange, setBudgetApplyChange] = useState<{ currentAmount: number; proposedAmount: number; currency: string | null } | null>(null);
@@ -911,6 +934,62 @@ export default function CampaignInsightsPanel({
   useEffect(() => {
     if (!isDemoMode) void requestReport();
   }, [requestReport, isDemoMode]);
+
+  useEffect(() => {
+    if (isDemoMode) return;
+    const requestId = ++targetRequestSequence.current;
+    void (async () => {
+      try {
+        const tokenResponse = await axios.get("/api/token");
+        const token = tokenResponse.data?.token;
+        if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+        const response = await axios.get(targetsUrl, { headers: { Authorization: `Bearer ${token}` } });
+        if (requestId !== targetRequestSequence.current) return;
+        if (!response.data?.success) throw new Error(response.data?.message || "Your targets could not be loaded.");
+        setTargetsState({ key: targetsUrl, value: (response.data.targets ?? null) as AdvertiserTargets | null, error: null });
+      } catch {
+        if (requestId !== targetRequestSequence.current) return;
+        setTargetsState({ key: targetsUrl, value: null, error: "Your targets could not be loaded right now." });
+      }
+    })();
+  }, [targetsUrl, isDemoMode]);
+
+  const saveTargets = useCallback(async (values: { targetCpa: number | null; targetRoas: number | null }) => {
+    setTargetSaving(true);
+    setTargetFormError(null);
+    try {
+      const tokenResponse = await axios.get("/api/token");
+      const token = tokenResponse.data?.token;
+      if (typeof token !== "string" || !token.trim()) throw new Error("Your session has expired. Please sign in again.");
+      const response = await axios.put(targetsUrl, values, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.data?.success) throw new Error(response.data?.message || "Your targets could not be saved.");
+      targetRequestSequence.current += 1;
+      setTargetsState({ key: targetsUrl, value: (response.data.targets ?? null) as AdvertiserTargets | null, error: null });
+      setTargetEditorOpen(false);
+    } catch (saveError) {
+      setTargetFormError(axios.isAxiosError(saveError)
+        ? String(saveError.response?.data?.message || "Your targets could not be saved.")
+        : saveError instanceof Error ? saveError.message : "Your targets could not be saved.");
+    } finally {
+      setTargetSaving(false);
+    }
+  }, [targetsUrl]);
+
+  const openTargetEditor = () => {
+    setTargetCpaInput(targets?.targetCpa != null ? String(targets.targetCpa) : "");
+    setTargetRoasInput(targets?.targetRoas != null ? String(targets.targetRoas) : "");
+    setTargetFormError(null);
+    setTargetEditorOpen(true);
+  };
+  const submitTargetForm = () => {
+    const cpa = parseTargetField(targetCpaInput);
+    const roas = parseTargetField(targetRoasInput);
+    if (!cpa.ok || !roas.ok) {
+      setTargetFormError("Enter a number greater than zero, or leave the field empty for no target.");
+      return;
+    }
+    void saveTargets({ targetCpa: cpa.value, targetRoas: roas.value });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -1477,8 +1556,12 @@ export default function CampaignInsightsPanel({
       && report.budgetGuidance.source === "google_ads_recommendation"
       && typeof report.budgetGuidance.currentDailyAmount === "number"
       && typeof report.budgetGuidance.recommendedDailyAmount === "number" ? 1 : 0);
+  const targetChecks: TargetCheckItem[] = report && !isDemoMode
+    ? evaluateTargets(targets, report.current.metrics, report.current.period.currency ?? null)
+    : [];
   const summary = report
     ? buildInsightsSummary({
+        targetChecks,
         currentMetrics: report.current.metrics,
         findings: report.findings,
         coverageComplete: report.coverage.complete,
@@ -1771,6 +1854,86 @@ export default function CampaignInsightsPanel({
                   <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
                     Cost per conversion and ROAS are withheld until conversion attribution is verified. See the reporting notes.
                   </Typography>
+                )}
+                {!isDemoMode && (
+                  <Box sx={{ mt: 1.5 }}>
+                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>Your targets</Typography>
+                      <Button size="small" onClick={openTargetEditor} disabled={targetEditorOpen} sx={{ textTransform: "none" }}>
+                        {targets ? "Edit targets" : "Set targets"}
+                      </Button>
+                    </Stack>
+                    {targetChecks.length === 0 && !targetEditorOpen && !targetsError && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                        Enter a target cost per conversion or ROAS to see whether this campaign meets it. Only numbers you enter are used.
+                      </Typography>
+                    )}
+                    {targetsError && (
+                      <Typography variant="caption" color="error" sx={{ display: "block" }}>{targetsError}</Typography>
+                    )}
+                    <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                      {targetChecks.map((item) => {
+                        const targetCurrency = currency ?? targets?.currency ?? null;
+                        const gap = item.gapPercent === null ? "" : item.gapPercent < 1 ? "less than 1%" : `${Math.round(item.gapPercent)}%`;
+                        const chip = item.status === "meets"
+                          ? { label: "Meets target", color: "success" as const }
+                          : item.status === "misses"
+                            ? { label: `${item.metric === "cpa" ? "Above" : "Below"} target by ${gap}`, color: (item.gapPercent ?? 0) > 10 ? "error" as const : "warning" as const }
+                            : item.status === "withheld"
+                              ? { label: "Can't be checked", color: "default" as const }
+                              : { label: "No data", color: "default" as const };
+                        return (
+                          <Box key={item.metric}>
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Chip size="small" label={chip.label} color={chip.color} />
+                              <Typography variant="body2">
+                                {item.label}: {formatMetricAmount(item.metric, item.actual, targetCurrency)} (target {formatMetricAmount(item.metric, item.target, targetCurrency)})
+                              </Typography>
+                            </Stack>
+                            {item.reason && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: "block", ml: 0.5 }}>{item.reason}</Typography>
+                            )}
+                          </Box>
+                        );
+                      })}
+                    </Stack>
+                    <Collapse in={targetEditorOpen} unmountOnExit>
+                      <Box sx={{ mt: 1.25, p: 1.5, border: 1, borderColor: "divider", borderRadius: 2 }}>
+                        <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25}>
+                          <TextField
+                            size="small"
+                            label={`Target cost per conversion (${currency ?? targets?.currency ?? "account currency"})`}
+                            value={targetCpaInput}
+                            onChange={(event) => setTargetCpaInput(event.target.value)}
+                            slotProps={{ htmlInput: { inputMode: "decimal" } }}
+                            disabled={targetSaving}
+                            fullWidth
+                          />
+                          <TextField
+                            size="small"
+                            label="Target ROAS (3 means 3x)"
+                            value={targetRoasInput}
+                            onChange={(event) => setTargetRoasInput(event.target.value)}
+                            slotProps={{ htmlInput: { inputMode: "decimal" } }}
+                            disabled={targetSaving}
+                            fullWidth
+                          />
+                        </Stack>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+                          Leave a field empty for no target. Targets are saved for this campaign only.
+                        </Typography>
+                        {targetFormError && (
+                          <Typography variant="caption" color="error" sx={{ display: "block", mt: 0.5 }}>{targetFormError}</Typography>
+                        )}
+                        <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                          <Button size="small" variant="contained" onClick={submitTargetForm} disabled={targetSaving} sx={{ textTransform: "none" }}>
+                            {targetSaving ? "Saving…" : "Save targets"}
+                          </Button>
+                          <Button size="small" onClick={() => setTargetEditorOpen(false)} disabled={targetSaving} sx={{ textTransform: "none" }}>Cancel</Button>
+                        </Stack>
+                      </Box>
+                    </Collapse>
+                  </Box>
                 )}
                 {topActions.length > 0 && (
                   <Box sx={{ mt: 1.5 }}>

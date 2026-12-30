@@ -16168,7 +16168,7 @@ function CampaignBuilder({
   };
 
   const generateCampaignCreatives = async (options?: { textOnly?: boolean }) => {
-    const textOnly = options?.textOnly ?? textOnly;
+    const textOnly = options?.textOnly ?? aiCreativeTextOnly;
     setAiCreativeError("");
     setAiCreativeNotice("");
     if (!textOnly) {

@@ -47,7 +47,7 @@ export function mergeAutoAppliedCopyBatch(
   for (const { candidate } of ordered) {
     const value = typeof candidate.text === "string" ? candidate.text.trim() : "";
     if (!value) continue;
-    if (Array.from(value).length > maxCharacters) {
+    if (value.length > maxCharacters) {
       skippedTooLong.push(value);
       continue;
     }

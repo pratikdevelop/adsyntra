@@ -70,8 +70,12 @@ test("AI Creative task registers the optional Google Callouts field and strict G
   const definition = getAiTaskDefinition("ai-creative.copy");
   assert.ok(definition.allowedOutputFields.includes("googleCallouts"));
   assert.equal(definition.strictResponseFormat?.type, "json_schema");
-  assert.equal(definition.strictResponseFormat?.json_schema.strict, true);
-  assert.equal(definition.strictResponseFormat?.json_schema.schema.additionalProperties, false);
+  if (definition.strictResponseFormat?.type === "json_schema") {
+    assert.equal(definition.strictResponseFormat.json_schema.strict, true);
+    assert.equal(definition.strictResponseFormat.json_schema.schema.additionalProperties, false);
+  } else {
+    assert.fail("AI Creative task must expose a strict JSON schema.");
+  }
 });
 
 test("governance policy blocks prohibited request fields before consuming quota or calling the provider", async () => {

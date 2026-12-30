@@ -78,3 +78,45 @@ test("async profile hydration cannot overwrite an edited field", () => {
   assert.equal(mergeCampaignDraftField(edited, hydrated), edited);
   assert.equal(mergeCampaignDraftField(undefined, hydrated), hydrated);
 });
+
+
+test("preserves object-shaped AI location, audience, language, keyword and creative suggestions", () => {
+  const draft = fromOnboardingAiRun({
+    aiCampaignDraft: {
+      blueprint: {
+        targeting: {
+          includedLocations: [{ name: "Bhopal", countryCode: "IN" }],
+          excludedLocations: [{ name: "Sehore", countryCode: "IN" }],
+          audienceThemes: ["local homeowners"],
+          keywordThemes: ["home repair"],
+          languageCodes: ["en"],
+        },
+        strategy: { audiences: [{ name: "Property owners" }], negativeKeywordThemes: ["jobs", "free"] },
+        messaging: {
+          headlines: ["Reliable home repairs"], longHeadlines: ["Local repair experts"],
+          primaryTexts: ["Book a trusted repair visit"], descriptions: ["Service for your home"],
+          callToActionSuggestions: ["LEARN_MORE"],
+        },
+      },
+    },
+  });
+  assert.deepEqual(draft.fields["targeting.includedLocations"].value, ["Bhopal, IN"]);
+  assert.deepEqual(draft.fields["targeting.excludedLocations"].value, ["Sehore, IN"]);
+  assert.deepEqual(draft.fields["targeting.audienceSuggestions"].value, ["local homeowners", "Property owners"]);
+  assert.deepEqual(draft.fields["targeting.keywordSuggestions"].value, ["home repair"]);
+  assert.deepEqual(draft.fields["targeting.negativeKeywordSuggestions"].value, ["jobs", "free"]);
+  assert.deepEqual(draft.fields["targeting.languageSuggestions"].value, ["en"]);
+  assert.deepEqual(draft.fields["creative.longHeadlines"].value, ["Local repair experts"]);
+  assert.deepEqual(draft.fields["creative.callToActionSuggestions"].value, ["LEARN_MORE"]);
+});
+
+test("maps backend provenance labels without treating system defaults as AI suggestions", () => {
+  const draft = fromOnboardingAiRun({
+    aiCampaignDraft: { providerDrafts: { providers: { googleAds: { fields: [
+      { path: "campaign.optimizationIntent", value: "CLICKS", source: "AI_BLUEPRINT", state: "SUGGESTED" },
+      { path: "campaign.status", value: "PAUSED", source: "SYSTEM_DEFAULT", state: "RESOLVED" },
+    ] } } } },
+  });
+  assert.equal(draft.fields["googleAds.campaign.optimizationIntent"].source, "AI_DRAFT");
+  assert.equal(draft.fields["googleAds.campaign.status"].source, "DEFAULT");
+});

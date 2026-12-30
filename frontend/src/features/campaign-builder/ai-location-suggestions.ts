@@ -7,12 +7,16 @@ function asRecord(value: unknown): Record<string, unknown> | null {
  * Read only the canonical AI blueprint's included target locations.
  * Business Profile service areas/address are deliberately not considered here.
  */
-export function resolveAiBlueprintLocationSuggestions(targeting: unknown): string[] {
+export function resolveAiBlueprintLocationSuggestions(
+  targeting: unknown,
+  targetMode: "INCLUDE" | "EXCLUDE" = "INCLUDE",
+): string[] {
   const targetingRecord = asRecord(targeting);
-  const includedLocations = Array.isArray(targetingRecord?.includedLocations)
-    ? targetingRecord.includedLocations
+  const locationField = targetMode === "EXCLUDE" ? "excludedLocations" : "includedLocations";
+  const locations = Array.isArray(targetingRecord?.[locationField])
+    ? targetingRecord[locationField]
     : [];
-  const suggestions = includedLocations.flatMap((entry) => {
+  const suggestions = locations.flatMap((entry) => {
     const location = asRecord(entry);
     const name = typeof location?.name === "string" ? location.name.trim() : "";
     if (!name) return [];

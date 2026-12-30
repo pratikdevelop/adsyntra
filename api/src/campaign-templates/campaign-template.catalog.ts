@@ -308,7 +308,7 @@ function googlePlacementSuggestions(campaignType: string): GoogleAdsPlacementSug
   }
 }
 
-function buildCampaignTemplateHierarchy(
+export function buildCampaignTemplateHierarchy(
   item: Omit<CampaignStarterTemplate, "hierarchy">,
 ): CampaignTemplateHierarchy {
 
@@ -556,7 +556,7 @@ function verticalCreative(input: {
   };
 }
 
-function resolveMetaTemplateCapability(
+export function resolveMetaTemplateCapability(
   meta: Omit<NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]>, "availability"> |
     NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]>,
 ): NonNullable<CampaignTemplateMarketingPlaybook["providerPlans"]["metaAds"]> {

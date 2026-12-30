@@ -5,7 +5,8 @@ export type AiTaskId =
   | "ai-creative.copy"
   | "campaign-template.ranking"
   | "campaign-template.personalization"
-  | "campaign-template.keyword-assistance";
+  | "campaign-template.keyword-assistance"
+  | "campaign-template.custom-generation";
 
 export interface AiTaskDataContract {
   allowedInputData: readonly string[];
@@ -247,6 +248,60 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     burstLimit: 8,
     burstWindowMs: 60_000,
     allowedOutputFields: ["suggestions"],
+    repairPolicy: "one-validation-repair",
+    cacheTtlMs: 0,
+  },
+  "campaign-template.custom-generation": {
+    id: "campaign-template.custom-generation",
+    dataContract: taskDataContract([
+      "Advertiser-entered business name, description and optional campaign details",
+      "Unmatched search query or campaign plan objective and provider filter",
+      "Non-sensitive Business Profile attributes such as industry, business model and currency",
+    ]),
+    promptId: "campaign-template.custom-generation",
+    promptVersion: "v1",
+    modelEnvVar: "AI_TEXT_MODEL",
+    inputSchemaId: "campaign-template-custom-generation-context.v1",
+    outputSchemaId: "campaign-template-custom-generation-response.v1",
+    maxTokens: 2_800,
+    timeoutMs: 25_000,
+    dailyLimitEnvVar: "AI_CUSTOM_TEMPLATE_DAILY_LIMIT",
+    dailyLimit: 20,
+    burstLimit: 6,
+    burstWindowMs: 60_000,
+    allowedOutputFields: [
+      "name",
+      "description",
+      "useCaseLabel",
+      "subIndustry",
+      "summary",
+      "productCategories",
+      "businessModels",
+      "notSuitableFor",
+      "businessProblem",
+      "primaryAction",
+      "whyThisFits",
+      "whenToUse",
+      "whenNotToUse",
+      "bestFor",
+      "avoidIf",
+      "messageAngles",
+      "audienceSegments",
+      "googleHeadlines",
+      "googleDescriptions",
+      "googleKeywordThemes",
+      "googleNegativeKeywords",
+      "googleSitelinks",
+      "googleCallouts",
+      "metaPrimaryText",
+      "metaHeadline",
+      "metaDescription",
+      "metaCallToAction",
+      "metaCopyVariants",
+      "creative",
+      "mustCustomize",
+      "recommendationReason",
+    ],
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 0,
   },

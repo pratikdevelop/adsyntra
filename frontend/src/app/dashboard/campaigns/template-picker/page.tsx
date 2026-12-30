@@ -790,6 +790,15 @@ function PreviewDialog({
         <>
           <DialogTitle sx={{ px: { xs: 2, sm: 3 }, py: { xs: 2, sm: 2.5 }, pr: 7, background: theme.palette.mode === "dark" ? `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.17)}, ${theme.palette.background.paper} 62%, ${alpha(theme.palette.secondary.main, 0.12)})` : `linear-gradient(120deg, ${alpha(theme.palette.primary.main, 0.075)}, #ffffff 58%, ${alpha(theme.palette.secondary.main, 0.07)})`, borderBottom: 1, borderColor: "divider" }}>
             <div className="mb-2 flex flex-wrap items-center gap-2">
+              {template.id.startsWith("ai-custom-") && (
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  icon={<AutoAwesomeRoundedIcon />}
+                  label="AI generated starter · Review before launch"
+                />
+              )}
               <Chip size="small" color="primary" label={OBJECTIVE_LABELS[template.objective] ?? template.objective} />
               <Chip size="small" variant="outlined" label={CAMPAIGN_TEMPLATE_INDUSTRY_LABELS[template.industry]} />
               {template.providers?.includes("googleAds") && <Chip size="small" icon={<GoogleIcon />} label="Google Ads" variant="outlined" />}
@@ -1432,6 +1441,14 @@ export default function CampaignTemplatePickerPage() {
   const [query, setQuery] = useState("");
   const [templates, setTemplates] = useState<CampaignStarterTemplate[]>([]);
   const [recommendations, setRecommendations] = useState<CampaignTemplateRecommendation[]>([]);
+  const [aiCustomTemplate, setAiCustomTemplate] = useState<CampaignStarterTemplate | null>(null);
+  const [aiCustomRecommendation, setAiCustomRecommendation] = useState<CampaignTemplateRecommendation | null>(null);
+  const [generatingCustomTemplate, setGeneratingCustomTemplate] = useState(false);
+  const [customTemplateError, setCustomTemplateError] = useState("");
+  const displayedTemplates = useMemo(
+    () => (aiCustomTemplate ? [aiCustomTemplate, ...templates.filter((t) => t.id !== aiCustomTemplate.id)] : templates),
+    [aiCustomTemplate, templates],
+  );
   const [, setMatchingExplanation] = useState("");
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [catalogError, setCatalogError] = useState("");
@@ -2147,6 +2164,58 @@ export default function CampaignTemplatePickerPage() {
     }
   };
 
+  const handleGenerateCustomTemplate = async () => {
+    if (generatingCustomTemplate) return;
+    const trimmedDescription = businessDescription.trim();
+    if (trimmedDescription.length < 10) {
+      setCustomTemplateError("Add a short business description before generating a custom AI template.");
+      return;
+    }
+    setGeneratingCustomTemplate(true);
+    setCustomTemplateError("");
+    try {
+      const response = await fetch("/api/campaign-templates/custom", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          businessName: businessName.trim() || undefined,
+          businessDescription: trimmedDescription,
+          websiteUrl: websiteUrl.trim() || undefined,
+          productOrService: productOrService.trim() || undefined,
+          targetCustomer: targetCustomer.trim() || undefined,
+          differentiator: differentiator.trim() || undefined,
+          workflow: workflow.trim() || undefined,
+          offer: offer.trim() || undefined,
+          locationOverride: locationOverride.trim() || undefined,
+          query: query.trim() || undefined,
+          objective: objectiveFilter !== "ALL" ? objectiveFilter : undefined,
+          provider: providerFilter !== "ALL" ? providerFilter : undefined,
+          industry: industry ?? undefined,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.data?.template) {
+        setCustomTemplateError(
+          payload?.message || "Could not generate an AI template right now. Please try again or reset filters.",
+        );
+        return;
+      }
+      setAiCustomTemplate(payload.data.template as CampaignStarterTemplate);
+      setAiCustomRecommendation((payload.data.recommendation as CampaignTemplateRecommendation) ?? null);
+      setToast({
+        msg: "Custom AI starter template created. Review and customize before launching.",
+        severity: "success",
+      });
+    } catch {
+      setCustomTemplateError("Network error while generating your AI template. Please try again.");
+    } finally {
+      setGeneratingCustomTemplate(false);
+    }
+  };
+
   // -----------------------------------------------------------------------
   // STEP 1: business form
   // -----------------------------------------------------------------------
@@ -2696,6 +2765,9 @@ export default function CampaignTemplatePickerPage() {
                     setProviderFilter("ALL");
                     setBrowseAllCatalog(false);
                     setQuery("");
+                    setAiCustomTemplate(null);
+                    setAiCustomRecommendation(null);
+                    setCustomTemplateError("");
                     lastLoadedQueryKey.current = "";
                   }}
                   sx={{ ml: -0.75, textTransform: "none", fontWeight: 750, color: "text.secondary" }}
@@ -2990,21 +3062,39 @@ export default function CampaignTemplatePickerPage() {
               <Typography variant="caption" color="text.secondary">
                 {loadingTemplates
                   ? "Searching catalog…"
-                  : browseAllCatalog
-                    ? `Showing ${templates.length} from full catalog`
-                    : `Showing ${templates.length} recommended for your business`}
+                  : aiCustomTemplate && templates.length === 0
+                    ? "Showing 1 AI-generated starter template for your plan"
+                    : browseAllCatalog
+                      ? `Showing ${displayedTemplates.length} from full catalog`
+                      : `Showing ${displayedTemplates.length} recommended for your business`}
               </Typography>
             </Stack>
-            {(objectiveFilter !== "ALL" || providerFilter !== "ALL" || browseAllCatalog || query) && (
-              <Button
-                color="primary"
-                size="small"
-                onClick={() => { setObjectiveFilter("ALL"); setProviderFilter("ALL"); setBrowseAllCatalog(false); setQuery(""); }}
-                sx={{ textTransform: "none", fontWeight: 800 }}
-              >
-                Clear filters
-              </Button>
-            )}
+            <Stack direction="row" spacing={1} alignItems="center">
+              {aiCustomTemplate && (
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={() => {
+                    setAiCustomTemplate(null);
+                    setAiCustomRecommendation(null);
+                    setCustomTemplateError("");
+                  }}
+                  sx={{ textTransform: "none", fontWeight: 700, color: "text.secondary" }}
+                >
+                  Dismiss AI template
+                </Button>
+              )}
+              {(objectiveFilter !== "ALL" || providerFilter !== "ALL" || browseAllCatalog || query) && (
+                <Button
+                  color="primary"
+                  size="small"
+                  onClick={() => { setObjectiveFilter("ALL"); setProviderFilter("ALL"); setBrowseAllCatalog(false); setQuery(""); }}
+                  sx={{ textTransform: "none", fontWeight: 800 }}
+                >
+                  Clear filters
+                </Button>
+              )}
+            </Stack>
           </div>
 
           
@@ -3019,9 +3109,12 @@ export default function CampaignTemplatePickerPage() {
           >
             {loadingTemplates
               ? Array.from({ length: 6 }).map((_, i) => <TemplateCardSkeleton key={i} />)
-              : templates.map((item) => {
+              : displayedTemplates.map((item) => {
+                  const isAiCustom = Boolean(aiCustomTemplate && item.id === aiCustomTemplate.id);
                   const fitAssessment = assessTemplateBusinessFit({ template: item, profile: fitProfile });
-                  const recommendation = recommendations.find(candidate => candidate.templateId === item.id);
+                  const recommendation = isAiCustom
+                    ? aiCustomRecommendation ?? undefined
+                    : recommendations.find(candidate => candidate.templateId === item.id);
                   return (
                   <Card
                     key={item.id}
@@ -3034,7 +3127,11 @@ export default function CampaignTemplatePickerPage() {
                       flexDirection: "column",
                       position: "relative",
                       overflow: "hidden",
-                      borderColor: fitAssessment.domainMismatch ? "warning.main" : theme.palette.divider,
+                      borderColor: isAiCustom
+                        ? "primary.main"
+                        : fitAssessment.domainMismatch
+                          ? "warning.main"
+                          : theme.palette.divider,
                       bgcolor: "background.paper",
                       boxShadow: theme.palette.mode === "dark" ? "0 8px 28px rgba(2,6,23,.22)" : "0 8px 28px rgba(15,23,42,.045)",
                       transition: "transform .22s ease, box-shadow .22s ease, border-color .22s ease",
@@ -3059,6 +3156,16 @@ export default function CampaignTemplatePickerPage() {
 
                     <CardContent sx={{ minWidth: 0, p: { xs: 2, sm: 2.5 }, display: "flex", flexDirection: "column", flex: 1 }}>
                       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ minWidth: 0 }}>
+                        {isAiCustom && (
+                          <Chip
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            icon={<AutoAwesomeRoundedIcon />}
+                            label="AI generated"
+                            sx={{ fontWeight: 750 }}
+                          />
+                        )}
                         <Chip size="small" color="primary" label={OBJECTIVE_LABELS[item.objective] ?? item.objective} sx={{ fontWeight: 750 }} />
                         {item.providers?.includes("googleAds") && (
                           <Chip size="small" icon={<GoogleIcon />} variant="outlined" label="Google" />
@@ -3109,6 +3216,14 @@ export default function CampaignTemplatePickerPage() {
                         ) : null}
                       </Stack>
 
+                      {isAiCustom && (
+                        <Alert severity="info" variant="outlined" sx={{ mt: 1.25, py: 0.4, px: 1.25, borderRadius: 2 }}>
+                          <Typography variant="caption" sx={{ display: "block", lineHeight: 1.45 }}>
+                            AI-generated starter draft. Review copy, targeting, URL, and budget before launching.
+                          </Typography>
+                        </Alert>
+                      )}
+
                       {fitAssessment.domainMismatch && (
                         <Alert severity="warning" variant="outlined" sx={{ mt: 1.25, py: 0.4, px: 1.25, borderRadius: 2 }}>
                           <Typography variant="caption" sx={{ display: "block", lineHeight: 1.45 }}>
@@ -3142,9 +3257,9 @@ export default function CampaignTemplatePickerPage() {
                 })}
           </Box>
 
-          {!loadingTemplates && templates.length === 0 && (
+          {!loadingTemplates && templates.length === 0 && !aiCustomTemplate && (
             <Card variant="outlined" sx={{ borderStyle: "dashed", borderRadius: 3.5, bgcolor: "background.paper" }}>
-              <CardContent sx={{ py: { xs: 5, md: 7 }, px: { xs: 2.5, sm: 4 }, textAlign: "center", maxWidth: 640, mx: "auto" }}>
+              <CardContent sx={{ py: { xs: 5, md: 6.5 }, px: { xs: 2.5, sm: 4 }, textAlign: "center", maxWidth: 680, mx: "auto" }}>
                 <Box
                   sx={{
                     width: 48,
@@ -3158,37 +3273,66 @@ export default function CampaignTemplatePickerPage() {
                     color: "primary.main",
                   }}
                 >
-                  <SearchRoundedIcon />
+                  <AutoAwesomeRoundedIcon />
                 </Box>
-                <Typography variant="h6" fontWeight={850}>No templates match these filters</Typography>
+                <Typography variant="h6" fontWeight={850}>No catalog templates match these filters</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, mb: 2.5, lineHeight: 1.6 }}>
                   {query
-                    ? `No results found for "${query}". Try a broader search, switch channels, or browse the full catalog.`
-                    : "Try switching goals, removing the channel filter, or viewing all templates across every industry."}
+                    ? `No ready-made template matched "${query}". Generate a custom AI starter template for your plan, or adjust your filters.`
+                    : "No ready-made template fits this exact filter combination. Generate a custom AI starter template for your business or reset filters."}
                 </Typography>
-                <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-                  {GOAL_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
-                    <Chip key={o.value} label={o.label} clickable variant="outlined" onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
-                  ))}
-                </Stack>
-                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} justifyContent="center">
+
+                {customTemplateError && (
+                  <Alert severity="error" variant="outlined" sx={{ mb: 2.25, textAlign: "left", borderRadius: 2 }} onClose={() => setCustomTemplateError("")}>
+                    {customTemplateError}
+                  </Alert>
+                )}
+
+                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.25} justifyContent="center" sx={{ mb: 2.25 }}>
+                  <Button
+                    variant="contained"
+                    startIcon={generatingCustomTemplate ? <CircularProgress size={16} color="inherit" /> : <AutoAwesomeRoundedIcon />}
+                    onClick={() => { void handleGenerateCustomTemplate(); }}
+                    disabled={generatingCustomTemplate}
+                    sx={{
+                      textTransform: "none",
+                      fontWeight: 850,
+                      borderRadius: 2.5,
+                      px: 2.5,
+                      background: "linear-gradient(135deg,#B98A3D 0%,#886126 100%)",
+                      boxShadow: "0 10px 22px -10px rgba(143,105,48,.48)",
+                    }}
+                  >
+                    {generatingCustomTemplate
+                      ? "Generating AI template…"
+                      : query.trim()
+                        ? `Create AI template for "${query.trim().slice(0, 28)}"`
+                        : "Create custom AI template"}
+                  </Button>
                   {!browseAllCatalog && (
                     <Button
                       variant="outlined"
                       color="secondary"
                       onClick={() => { setBrowseAllCatalog(true); setObjectiveFilter("ALL"); setProviderFilter("ALL"); setQuery(""); }}
-                      sx={{ textTransform: "none", fontWeight: 750, borderRadius: 2 }}
+                      sx={{ textTransform: "none", fontWeight: 750, borderRadius: 2.5 }}
                     >
                       Browse full catalog
                     </Button>
                   )}
                   <Button
-                    variant="contained"
+                    variant="outlined"
+                    color="inherit"
                     onClick={() => { setObjectiveFilter("ALL"); setProviderFilter("ALL"); setQuery(""); }}
-                    sx={{ textTransform: "none", fontWeight: 800, borderRadius: 2 }}
+                    sx={{ textTransform: "none", fontWeight: 750, borderRadius: 2.5, borderColor: "divider" }}
                   >
-                    Reset all filters
+                    Reset filters
                   </Button>
+                </Stack>
+
+                <Stack direction="row" spacing={1} justifyContent="center" useFlexGap flexWrap="wrap">
+                  {GOAL_OPTIONS.filter((o) => o.value !== "ALL" && o.value !== objectiveFilter).slice(0, 3).map((o) => (
+                    <Chip key={o.value} size="small" label={o.label} clickable variant="outlined" onClick={() => { setObjectiveFilter(o.value); setQuery(""); }} />
+                  ))}
                 </Stack>
               </CardContent>
             </Card>

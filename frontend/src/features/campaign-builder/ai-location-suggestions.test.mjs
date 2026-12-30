@@ -39,3 +39,23 @@ test("does not convert service areas or business profile context into AI targeti
 
   assert.deepEqual(result, []);
 });
+
+
+test("reads AI blueprint excluded locations separately from included locations", () => {
+  const targeting = {
+    includedLocations: [{ name: "Bhopal", countryCode: "IN" }],
+    excludedLocations: [{ name: "Sehore", countryCode: "IN" }],
+    serviceAreas: [{ name: "Pune", countryCode: "IN" }],
+  };
+  assert.deepEqual(resolveAiBlueprintLocationSuggestions(targeting), ["Bhopal, IN"]);
+  assert.deepEqual(resolveAiBlueprintLocationSuggestions(targeting, "EXCLUDE"), ["Sehore, IN"]);
+});
+
+test("does not infer target locations from Business Profile service areas or address", () => {
+  assert.deepEqual(resolveAiBlueprintLocationSuggestions({
+    includedLocations: [],
+    excludedLocations: [],
+    serviceAreas: ["Bhopal"],
+    businessAddress: "Bhopal, IN",
+  }), []);
+});

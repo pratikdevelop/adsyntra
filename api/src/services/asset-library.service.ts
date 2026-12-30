@@ -1721,7 +1721,8 @@ export async function createExtensionAsset(
 
   const extensionType = providerExtension.extensionType.toUpperCase();
   if (
-    (extensionType === "CALLOUT" && !providerExtension.text) ||
+    (extensionType === "CALLOUT" &&
+      (!providerExtension.text || providerExtension.text.length > 25)) ||
     (extensionType === "STRUCTURED_SNIPPET" &&
       (!providerExtension.header || providerExtension.values.length === 0)) ||
     (extensionType === "SITELINK" &&

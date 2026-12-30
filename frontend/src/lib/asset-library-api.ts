@@ -544,6 +544,7 @@ export async function uploadAsset(
     origin?: AssetOrigin;
     prompt?: string;
     platformTargets?: AssetProvider[];
+    idempotencyKey?: string;
   },
 ): Promise<AssetMutationResponse> {
   if (!input.file) {
@@ -558,6 +559,10 @@ export async function uploadAsset(
   form.append("name", input.name);
   form.append("kind", input.kind);
   form.append("origin", input.origin ?? "MANUAL");
+
+  if (input.idempotencyKey) {
+    form.append("idempotencyKey", input.idempotencyKey);
+  }
 
   if (input.prompt) {
     form.append("prompt", input.prompt);
@@ -599,6 +604,7 @@ export async function createTextAsset(
     prompt?: string;
     platformTargets?: AssetProvider[];
     googlePack?: GoogleCreativePack | null;
+    idempotencyKey?: string;
   },
 ): Promise<AssetMutationResponse> {
   const client = createClient(token);
@@ -610,6 +616,7 @@ export async function createTextAsset(
     prompt: input.prompt,
     platformTargets: input.platformTargets ?? [],
     googlePack: input.googlePack ?? null,
+    idempotencyKey: input.idempotencyKey,
   };
 
   try {

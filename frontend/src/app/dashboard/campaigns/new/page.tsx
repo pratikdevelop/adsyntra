@@ -154,7 +154,7 @@ import {
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
-import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
+import { buildMetaGeoLocationPayload, convertMetaCityRadiusUnit, getMetaCityRadiusBounds, getMetaCityRadiusError, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import { resolveMetaExistingPostWebsiteSettings } from "@/features/campaign-builder/meta-existing-post-mode";
 import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, isCampaignBuilderAutosaveSnapshot, restoreCampaignBuilderControls } from "@/features/campaign-builder/campaign-builder-autosave";
@@ -8381,7 +8381,7 @@ function CampaignBuilder({
         (current) => appendUniqueValues(current, values),
       );
       (excluded ? setMetaExcludedCityRadius : setMetaCityRadius)(
-        (current) => current.trim() ? current : "10",
+        (current) => current.trim() ? current : "17",
       );
     }
     if (metaLocationKind === "zip") {
@@ -8534,7 +8534,7 @@ function CampaignBuilder({
     const suggestMetaCityRadius = () => {
       if (!matches.some((match) => match.kind === "city")) return;
       (targetMode === "EXCLUDE" ? setMetaExcludedCityRadius : setMetaCityRadius)(
-        (currentRadius) => currentRadius.trim() ? currentRadius : "10",
+        (currentRadius) => currentRadius.trim() ? currentRadius : "17",
       );
     };
     if (current && JSON.stringify(current) === JSON.stringify(afterValue)) {
@@ -9983,6 +9983,22 @@ function CampaignBuilder({
         ], "Enter a valid Meta age range, with minimum age no greater than maximum age.");
       }
 
+      const includedCityRadiusError = cityKeys.length
+        ? getMetaCityRadiusError(metaCityRadius, metaCityDistanceUnit, "Included city radius")
+        : null;
+      const excludedCityRadiusError = excludedCityKeys.length
+        ? getMetaCityRadiusError(metaExcludedCityRadius, metaExcludedCityDistanceUnit, "Excluded city radius")
+        : null;
+      if (includedCityRadiusError || excludedCityRadiusError) {
+        return failField(
+          [
+            ...(includedCityRadiusError ? ["metaCityRadius" as const] : []),
+            ...(excludedCityRadiusError ? ["metaExcludedCityRadius" as const] : []),
+          ],
+          [includedCityRadiusError, excludedCityRadiusError].filter(Boolean).join(" "),
+        );
+      }
+
       const locationError = getMetaLocationTargetingError(
         {
           countries: metaCountries,
@@ -10004,14 +10020,6 @@ function CampaignBuilder({
       );
       if (locationError) {
         return failField(locationError.startsWith("Excluded locations:") ? "metaExcludedLocations" : "metaIncludedLocations", locationError);
-      }
-      const hasInvalidIncludedCityRadius = cityKeys.length > 0 && (!Number.isFinite(Number(metaCityRadius)) || Number(metaCityRadius) <= 0);
-      const hasInvalidExcludedCityRadius = excludedCityKeys.length > 0 && (!Number.isFinite(Number(metaExcludedCityRadius)) || Number(metaExcludedCityRadius) <= 0);
-      if (hasInvalidIncludedCityRadius || hasInvalidExcludedCityRadius) {
-        return failField([
-          ...(hasInvalidIncludedCityRadius ? ["metaCityRadius" as const] : []),
-          ...(hasInvalidExcludedCityRadius ? ["metaExcludedCityRadius" as const] : []),
-        ], "Included and excluded city radius values must be greater than zero.");
       }
       // Account currency belongs to Platforms & Budget (Step 2).
       // Meta Pixel / conversion validation is handled in Ad Set setup (Step 3).
@@ -12172,7 +12180,14 @@ function CampaignBuilder({
       return;
     }
 
-    const label = action === "ad-set" ? "Meta Ad Set" : "Meta Ad Creative";
+    if (action === "ad-set") {
+      // An Ad Set retry must use corrected saved targeting. Open the recovery
+      // editor instead of resending the same failed radius from this result card.
+      window.location.assign("/dashboard/campaigns/recovery?campaignId=" + encodeURIComponent(applicationCampaignId));
+      return;
+    }
+
+    const label = "Meta Ad Creative";
     const confirmed = window.confirm(
       [
         `Retry the failed ${label} step?`,
@@ -21373,11 +21388,12 @@ function CampaignBuilder({
                           {metaCityKeys.trim() && (
                             <div className="grid grid-cols-2 gap-2">
                               <div>
-                                <label className={labelClass}>Included city radius (suggested starting value: 10 km)</label>
+                                <label className={labelClass}>Included city radius (17–80 km / 10–50 miles)</label>
                                 <input
                                   type="number"
-                                  min="1"
-                                  max="80"
+                                  min={getMetaCityRadiusBounds(metaCityDistanceUnit).min}
+                                  max={getMetaCityRadiusBounds(metaCityDistanceUnit).max}
+                                  step="0.1"
                                   value={metaCityRadius}
                                   ref={bindFieldRef("metaCityRadius")}
                                   {...nativeFieldProps("metaCityRadius")}
@@ -21394,9 +21410,9 @@ function CampaignBuilder({
                                 <select
                                   value={metaCityDistanceUnit}
                                   onChange={(e) => {
-                                    setMetaCityDistanceUnit(
-                                      e.target.value as "kilometer" | "mile",
-                                    );
+                                    const nextUnit = e.target.value as "kilometer" | "mile";
+                                    setMetaCityRadius((current) => convertMetaCityRadiusUnit(current, metaCityDistanceUnit, nextUnit));
+                                    setMetaCityDistanceUnit(nextUnit);
                                     clearPreview();
                                   }}
                                   className={inputClass}
@@ -21477,11 +21493,12 @@ function CampaignBuilder({
                           {metaExcludedCityKeys.trim() && (
                             <div className="grid grid-cols-2 gap-2">
                               <div>
-                                <label className={labelClass}>Excluded city radius (suggested starting value: 10 km)</label>
+                                <label className={labelClass}>Excluded city radius (17–80 km / 10–50 miles)</label>
                                 <input
                                   type="number"
-                                  min="1"
-                                  max="80"
+                                  min={getMetaCityRadiusBounds(metaExcludedCityDistanceUnit).min}
+                                  max={getMetaCityRadiusBounds(metaExcludedCityDistanceUnit).max}
+                                  step="0.1"
                                   value={metaExcludedCityRadius}
                                   ref={bindFieldRef("metaExcludedCityRadius")}
                                   {...nativeFieldProps("metaExcludedCityRadius")}
@@ -21498,7 +21515,9 @@ function CampaignBuilder({
                                 <select
                                   value={metaExcludedCityDistanceUnit}
                                   onChange={(e) => {
-                                    setMetaExcludedCityDistanceUnit(e.target.value as "kilometer" | "mile");
+                                    const nextUnit = e.target.value as "kilometer" | "mile";
+                                    setMetaExcludedCityRadius((current) => convertMetaCityRadiusUnit(current, metaExcludedCityDistanceUnit, nextUnit));
+                                    setMetaExcludedCityDistanceUnit(nextUnit);
                                     clearPreview();
                                   }}
                                   className={inputClass}
@@ -28214,7 +28233,7 @@ function CampaignBuilder({
                                   <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3">
                                     <p className="text-xs leading-5 text-blue-900">
                                       {metaRetryAction === "ad-set"
-                                        ? "The Meta Campaign already exists, but Ad Set creation failed. Retry will reuse that Campaign and create only the missing Ad Set."
+                                        ? "The Meta Campaign already exists, but Ad Set creation failed. Review and correct the saved location targeting, then create only the missing Ad Set under this Campaign."
                                         : "The Meta Campaign and Ad Set already exist, but Creative creation failed. Retry will reuse both and create only the missing Ad Creative."}
                                     </p>
                                     <button
@@ -28225,7 +28244,7 @@ function CampaignBuilder({
                                     >
                                       {retryingMetaAction === metaRetryAction
                                         ? `Retrying ${metaRetryAction === "ad-set" ? "Ad Set" : "Creative"}...`
-                                        : `Retry failed ${metaRetryAction === "ad-set" ? "Ad Set" : "Creative"} step`}
+                                        : metaRetryAction === "ad-set" ? "Review & fix failed Ad Set" : "Retry failed Creative step"}
                                     </button>
                                   </div>
                                 )}

@@ -1872,10 +1872,17 @@ async function generateCapabilitySpecificCopies(input: {
                 appendTexts("HEADLINE", copy.headlines);
                 if (input.brief.includeGoogleExtensions) {
                     copy.googleCallouts.forEach((text, calloutIndex) => {
+                        const normalizedText = text.trim();
+                        const alreadyIncluded = googleExtensions.some(
+                            (extension) =>
+                                extension.text.toLowerCase() === normalizedText.toLowerCase(),
+                        );
+                        if (!normalizedText || alreadyIncluded) return;
+
                         googleExtensions.push({
                             id: `${input.generationId}-${target.capabilityId}-${index + 1}-callout-${calloutIndex + 1}`,
                             extensionType: "CALLOUT",
-                            text,
+                            text: normalizedText,
                         });
                     });
                 }

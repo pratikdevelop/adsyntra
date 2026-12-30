@@ -391,6 +391,8 @@ function Page() {
   const [savingAsset, setSavingAsset] = useState(false);
   const assetSaveLockRef = useRef(false);
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
+  const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
+  const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
 
@@ -416,7 +418,7 @@ function Page() {
       if (!token) throw new Error("Please sign in again to save assets.");
 
       const mediaUrl = selectedVariation.media?.url || selectedVariation.url;
-      if (mediaUrl && !selectedVariation.media?.isPlaceholder) {
+      if (mediaUrl && !selectedVariation.media?.isPlaceholder && !savedVariationMediaIds.includes(selectedVariation.id)) {
         const file = await generatedMediaToFile(
           mediaUrl,
           selectedVariation.name,
@@ -430,6 +432,9 @@ function Page() {
           prompt: selectedVariation.prompt,
           platformTargets: selectedPlatforms,
         });
+        setSavedVariationMediaIds((current) =>
+          current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+        );
       }
 
       const copySections = [
@@ -477,7 +482,7 @@ function Page() {
       ].filter(Boolean);
 
       const textContent = copySections.join("\n\n").trim();
-      if (textContent) {
+      if (textContent && !savedVariationCopyIds.includes(selectedVariation.id)) {
         await createTextAsset(token, {
           name: `${selectedVariation.name} - Creative Copy`,
           textContent,
@@ -486,9 +491,12 @@ function Page() {
           platformTargets: selectedPlatforms,
           googlePack: selectedVariation.googlePack ?? null,
         });
+        setSavedVariationCopyIds((current) =>
+          current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+        );
       }
 
-      if (!mediaUrl && !textContent) {
+      if ((!mediaUrl || selectedVariation.media?.isPlaceholder) && !textContent) {
         throw new Error("This variation has no media or copy to save.");
       }
 

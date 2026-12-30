@@ -84,7 +84,7 @@ const FETCH_PAGE_SIZE = 100;
 
 type UploadAssetKind = "IMAGE" | "VIDEO" | "LOGO" | "TEXT";
 
-type SourceFilter = "ALL" | "ADSyntra" | AssetProvider;
+type SourceFilter = "ALL" | "ADSyntra" | "AI_STUDIO" | AssetProvider;
 
 const KIND_FILTERS: Array<{
   label: string;
@@ -106,6 +106,7 @@ const SOURCE_FILTERS: Array<{
 }> = [
   { label: "All sources", value: "ALL" },
   { label: "AdSyntra", value: "ADSyntra" },
+  { label: "AI Studio", value: "AI_STUDIO" },
   { label: "Google Ads", value: "googleAds" },
   { label: "Meta Ads", value: "metaAds" },
 ];
@@ -1027,12 +1028,14 @@ export default function AssetLibraryPage() {
       token: string,
       provider: AssetProvider | undefined,
       query: string,
+      origin?: "AI_STUDIO",
     ): Promise<LibraryAsset[]> => {
       const firstResult = await listAssets(token, {
         page: 1,
         pageSize: FETCH_PAGE_SIZE,
         search: query,
         provider,
+        origin,
       });
 
       const combinedAssets = [...firstResult.assets];
@@ -1052,6 +1055,7 @@ export default function AssetLibraryPage() {
               pageSize: FETCH_PAGE_SIZE,
               search: query,
               provider,
+              origin,
             }),
         ),
       );
@@ -1120,6 +1124,7 @@ export default function AssetLibraryPage() {
             token,
             provider,
             targetQuery,
+            targetSource === "AI_STUDIO" ? "AI_STUDIO" : undefined,
           );
 
           let filteredAssets = allAssets;
@@ -1151,6 +1156,7 @@ export default function AssetLibraryPage() {
             kind: targetKind === "ALL" ? "ALL" : targetKind,
             search: targetQuery,
             provider,
+            origin: targetSource === "AI_STUDIO" ? "AI_STUDIO" : undefined,
           });
 
           visibleAssets = listResult.assets;

@@ -1,3 +1,5 @@
+import type { AiModelResponseFormat } from "./ai-model.adapter.js";
+
 export type AiTaskId =
   | "campaign-insights.deep-analysis"
   | "campaign-setup.blueprint-generation"
@@ -94,6 +96,9 @@ export interface AiTaskDefinition {
   burstLimit: number;
   burstWindowMs: number;
   allowedOutputFields: readonly string[];
+  /** Strict schemas are only sent to providers/models documented to support them. */
+  strictResponseModels?: readonly string[];
+  strictResponseFormat?: AiModelResponseFormat;
   repairPolicy: "none" | "one-validation-repair";
   cacheTtlMs: number;
 }
@@ -182,10 +187,10 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
       "Selected template ad message/seed copy and approved creative instructions",
     ]),
     promptId: "ai-creative.copy-generation",
-    promptVersion: "v1",
+    promptVersion: "v2",
     modelEnvVar: "AI_TEXT_MODEL",
     inputSchemaId: "ai-creative-brief-and-target.v1",
-    outputSchemaId: "ai-creative-copy-pack.v1",
+    outputSchemaId: "ai-creative-copy-pack.v2",
     maxTokens: 1_600,
     timeoutMs: 45_000,
     dailyLimitEnvVar: "AI_CREATIVE_COPY_DAILY_LIMIT",
@@ -195,7 +200,50 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     allowedOutputFields: [
       "headline", "primaryText", "longHeadline", "headlines",
       "longHeadlines", "descriptions", "primaryTexts", "callToAction",
+      "googleCallouts",
     ],
+    strictResponseModels: [
+      "openai/gpt-oss-20b",
+      "openai/gpt-oss-120b",
+      "qwen/qwen3.8-27b",
+      "meta-models/muse-spark-open",
+    ],
+    strictResponseFormat: {
+      type: "json_schema",
+      json_schema: {
+        name: "ai_creative_copy_pack",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: {
+            googleCallouts: { type: "array", items: { type: "string" } },
+            headline: { type: "string" },
+            primaryText: { type: "string" },
+            longHeadline: { type: "string" },
+            headlines: { type: "array", items: { type: "string" } },
+            longHeadlines: { type: "array", items: { type: "string" } },
+            descriptions: { type: "array", items: { type: "string" } },
+            primaryTexts: { type: "array", items: { type: "string" } },
+            callToAction: {
+              type: "string",
+              enum: ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"],
+            },
+          },
+          required: [
+            "googleCallouts",
+            "headline",
+            "primaryText",
+            "longHeadline",
+            "headlines",
+            "longHeadlines",
+            "descriptions",
+            "primaryTexts",
+            "callToAction",
+          ],
+          additionalProperties: false,
+        },
+      },
+    },
     repairPolicy: "one-validation-repair",
     cacheTtlMs: 0,
   },

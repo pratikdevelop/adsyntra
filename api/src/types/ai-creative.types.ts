@@ -335,6 +335,12 @@ export interface MetaCreativePack {
 
 /* -------------------------------------------------------------------------- */
 
+export interface GeneratedGoogleExtension {
+  id: string;
+  extensionType: "CALLOUT";
+  text: string;
+}
+
 export interface GeneratedVariation {
   id: string;
 
@@ -375,6 +381,9 @@ export interface GeneratedVariation {
   googlePack?: GoogleCreativePack;
 
   metaPack?: MetaCreativePack;
+
+  /** Standalone Google Ads extension recommendations for the Asset Library. */
+  googleExtensions?: GeneratedGoogleExtension[];
 
   provider: AiTextProvider;
 
@@ -716,6 +725,9 @@ export interface CreativeInstructionSummary {
 /** Legacy generic copy contract retained for existing service callers. */
 
 export interface GeneratedCopy {
+  /** Non-promotional Google callouts based only on supplied creative context. */
+  googleCallouts: string[];
+
   headline: string;
 
   primaryText: string;

@@ -1572,9 +1572,9 @@ ${brief.prompt}
 FIELD REQUIREMENTS
 ${fieldInstructions}
 
-Return exactly this JSON shape:
+Return exactly this JSON shape. Always include every key; use an empty googleCallouts array when Google Callouts are not requested:
 {
-  ${target.platform === "googleAds" && brief.includeGoogleExtensions ? '"googleCallouts": [],' : ""}
+  "googleCallouts": [],
   "headline": "",
   "primaryText": "",
   "longHeadline": "",

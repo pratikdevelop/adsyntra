@@ -156,6 +156,7 @@ import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/fe
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
 import { buildMetaGeoLocationPayload, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
+import { resolveMetaExistingPostWebsiteSettings } from "@/features/campaign-builder/meta-existing-post-mode";
 import {
   fromManualBusinessProfile,
   fromOnboardingAiRun,
@@ -4060,8 +4061,59 @@ function CampaignBuilder({
   const [metaDestinationType, setMetaDestinationType] = useState<
     "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP"
   >(prefill.metaDestinationType);
+  const metaExistingPostWebsiteSettings = resolveMetaExistingPostWebsiteSettings(
+    metaObjectiveMap[objective],
+    metaCreativeFormat,
+  );
+  const metaExistingPostRestoreConfigRef = useRef<{
+    destinationType: typeof metaDestinationType;
+    optimizationGoal: string;
+    billingEvent: string;
+  } | null>(null);
   const [metaInstantFormId, setMetaInstantFormId] =
     useState(prefill.metaInstantFormId);
+
+  const toggleMetaExistingPagePost = (enabled: boolean) => {
+    if (enabled) {
+      if (!metaExistingPostWebsiteSettings) {
+        setMetaPagePostsError("Existing Page posts currently require a supported Sales, Traffic or Leads objective with a Single Image creative.");
+        return;
+      }
+      metaExistingPostRestoreConfigRef.current = {
+        destinationType: metaDestinationType,
+        optimizationGoal: metaOptimizationGoal,
+        billingEvent: metaBillingEvent,
+      };
+      setMetaDestinationType(metaExistingPostWebsiteSettings.destinationType);
+      setMetaOptimizationGoal(metaExistingPostWebsiteSettings.optimizationGoal);
+      setMetaBillingEvent(metaExistingPostWebsiteSettings.billingEvent);
+      setMetaUseExistingPagePost(true);
+      setMetaExistingPostId("");
+      setMetaPagePostOptions([]);
+      setMetaPagePostsNextCursor(null);
+      setMetaPagePostsError("");
+      clearFieldError("metaDestinationType");
+      clearFieldError("metaOptimizationGoal");
+      clearFieldError("metaBillingEvent");
+      clearFieldError("metaTemplateConfiguration");
+      if (metaPageId) void loadMetaPagePosts(metaPageId);
+    } else {
+      setMetaUseExistingPagePost(false);
+      setMetaExistingPostId("");
+      setMetaPagePostOptions([]);
+      setMetaPagePostsNextCursor(null);
+      setMetaPagePostsError("");
+      const restore = metaExistingPostRestoreConfigRef.current;
+      if (restore) {
+        setMetaDestinationType(restore.destinationType);
+        setMetaOptimizationGoal(restore.optimizationGoal);
+        setMetaBillingEvent(restore.billingEvent);
+      }
+      metaExistingPostRestoreConfigRef.current = null;
+    }
+    clearFieldError("metaExistingPostId");
+    clearPreview();
+  };
 
   const [metaInstantFormOptions, setMetaInstantFormOptions] =
     useState<MetaInstantFormResource[]>([]);
@@ -10523,21 +10575,24 @@ function CampaignBuilder({
       if (metaUseExistingPagePost) {
         const selectedPost = metaPagePostOptions.find((post) => post.id === metaExistingPostId);
         if (
+          !metaExistingPostWebsiteSettings ||
           metaCreativeFormat !== "SINGLE_IMAGE" ||
           metaDestinationType !== "WEBSITE" ||
+          effectiveMetaOptimizationGoal !== metaExistingPostWebsiteSettings.optimizationGoal ||
+          effectiveMetaBillingEvent !== metaExistingPostWebsiteSettings.billingEvent ||
           !metaPageId ||
           !selectedPost ||
           !selectedPost.id.startsWith(metaPageId + "_")
         ) {
-          return failField("metaExistingPostId", "Select a published post from the chosen Facebook Page. Existing Page posts currently support Website Single Image creatives.");
+          return failField("metaExistingPostId", "Select a published post from the chosen Facebook Page and keep the supported Website Single Image objective, optimization and billing combination.");
         }
       }
       if (
         templateMetaLaunchEnabled &&
         (
           objective !== templateMetaLaunchPlan?.objective ||
-          effectiveMetaOptimizationGoal !== templateMetaLaunchPlan?.optimizationGoal ||
-          metaDestinationType !== templateMetaLaunchPlan?.destinationType ||
+          (!metaUseExistingPagePost && effectiveMetaOptimizationGoal !== templateMetaLaunchPlan?.optimizationGoal) ||
+          (!metaUseExistingPagePost && metaDestinationType !== templateMetaLaunchPlan?.destinationType) ||
           !prefill.metaSupportedCreativeFormats.includes(metaCreativeFormat)
         )
       ) {
@@ -25394,7 +25449,22 @@ function CampaignBuilder({
                     Open Asset Library
                   </button>
                 </div>
-                <div className="mt-5">
+                <div className="mt-5 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-3 sm:p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Creative preview</p>
+                      <p className="mt-1 text-sm text-slate-700">
+                        {metaUseExistingPagePost
+                          ? "Preview is driven by the selected published Facebook Page post."
+                          : "Preview updates as you edit the ad copy, media and call to action."}
+                      </p>
+                    </div>
+                    <span className={metaUseExistingPagePost
+                      ? "rounded-full bg-blue-100 px-3 py-1.5 text-[11px] font-semibold text-blue-800"
+                      : "rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-600"}>
+                      {metaUseExistingPagePost ? "Existing Page post" : "Ad draft"}
+                    </span>
+                  </div>
                   <ProviderAdPreview
                     provider="metaAds"
                     pageName={selectedMetaPage?.name || "Facebook Page"}
@@ -25415,6 +25485,9 @@ function CampaignBuilder({
                       selectedMetaPrivateImageAsset?.contentUrl ||
                       undefined
                     }
+                    existingPost={metaUseExistingPagePost
+                      ? metaPagePostOptions.find((post) => post.id === metaExistingPostId) ?? null
+                      : null}
                   />
                 </div>
                 <div
@@ -25516,7 +25589,9 @@ function CampaignBuilder({
                     {fieldError("metaDestinationType")}
                     {templateMetaLaunchEnabled && (
                       <p className="mt-1 text-xs leading-5 text-slate-500">
-                        This destination is part of the selected template&apos;s validated Meta launch plan and cannot be changed here.
+                        {metaUseExistingPagePost
+                          ? "Existing Page post mode has explicitly switched this draft to the supported Website path. Turn off the post option below to restore the template destination."
+                          : "This destination is part of the selected template's validated Meta launch plan. The existing-post option below can switch a supported Single Image draft to the Website path."}
                       </p>
                     )}
                   </div>
@@ -25777,60 +25852,111 @@ function CampaignBuilder({
                       <input
                         type="checkbox"
                         checked={metaUseExistingPagePost}
-                        disabled={!metaPageId || metaCreativeFormat !== "SINGLE_IMAGE" || metaDestinationType !== "WEBSITE"}
-                        onChange={(event) => {
-                          const checked = event.target.checked;
-                          setMetaUseExistingPagePost(checked);
-                          setMetaExistingPostId("");
-                          setMetaPagePostOptions([]);
-                          setMetaPagePostsNextCursor(null);
-                          setMetaPagePostsError("");
-                          if (checked && metaPageId) void loadMetaPagePosts(metaPageId);
-                          clearPreview();
-                        }}
+                        disabled={!metaPageId || !metaExistingPostWebsiteSettings}
+                        onChange={(event) => toggleMetaExistingPagePost(event.target.checked)}
                         className="mt-0.5 h-4 w-4 rounded border-slate-300"
                       />
-                      <span>Use an existing published Facebook Page post as the ad creative</span>
+                      <span>
+                        <span className="block">Use an existing published Facebook Page post as the ad creative</span>
+                        <span className="mt-1 block text-xs font-normal leading-5 text-slate-600">
+                          Select a post from this Page. Its published text and media replace the generated creative in the preview and provider request.
+                        </span>
+                      </span>
                     </label>
                     <p className="mt-2 text-xs leading-5 text-slate-600">
-                      Select one of the posts published by this Page. Meta will use the post's existing copy, media and link instead of the template-generated copy and image. This option is currently available for Single Image + Website creatives.
+                      {metaDestinationType !== "WEBSITE"
+                        ? "This template starts with an Instant Form. Enabling this option switches the draft to Website + Single Image using the selected objective's supported optimization and billing settings. For Leads, select a verified Pixel event or Custom Conversion before preflight."
+                        : "Available for Single Image + Website. The selected published post supplies its own copy, media and destination; the preview below uses the post content instead of the old template text."}
                     </p>
+                    {!metaExistingPostWebsiteSettings && (
+                      <p className="mt-2 text-xs font-medium text-amber-700">
+                        Existing posts are not enabled for the current objective or creative format. Choose a supported Sales, Traffic or Leads Single Image setup.
+                      </p>
+                    )}
+                    {!metaPageId && (
+                      <p className="mt-2 text-xs font-medium text-amber-700">
+                        Select a Facebook Page with advertising access to load its published posts.
+                      </p>
+                    )}
                     {metaUseExistingPagePost && (
                       <div className="mt-3 space-y-2">
-                        <label className={labelClass}>Published Page post *</label>
-                        <select
-                          value={metaExistingPostId}
-                          onChange={(event) => {
-                            setMetaExistingPostId(event.target.value);
-                            clearPreview();
-                          }}
-                          disabled={metaPagePostsLoading || metaPagePostOptions.length === 0}
-                          className={inputClass}
-                        
-                  ref={bindFieldRef("metaExistingPostId")}
-                  {...nativeFieldProps("metaExistingPostId")}
-                >
-                          <option value="">
-                            {metaPagePostsLoading
-                              ? "Loading published Page posts..."
-                              : metaPagePostOptions.length
-                                ? "Select a published post"
-                                : "No published posts loaded"}
-                          </option>
-                          {metaPagePostOptions.map((post) => {
-                            const created = post.createdTime
-                              ? new Date(post.createdTime).toLocaleString()
-                              : "Date not returned";
-                            const summary = post.message.trim().replace(/\s+/g, " ").slice(0, 110);
-                            return (
-                              <option key={post.id} value={post.id}>
-                                {created} · {summary || "Post without text"}
-                              </option>
-                            );
-                          })}
-                        </select>
-                  {fieldError("metaExistingPostId")}
-                
+                        <div
+                          className="space-y-2"
+                          ref={bindFieldRef("metaExistingPostId")}
+                          {...nativeFieldProps("metaExistingPostId")}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <label className={labelClass}>Choose a published Page post *</label>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                              {metaPagePostOptions.length} loaded
+                            </span>
+                          </div>
+                          {metaPagePostsLoading && (
+                            <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500">
+                              Loading published posts from the selected Facebook Page…
+                            </div>
+                          )}
+                          {!metaPagePostsLoading && metaPagePostOptions.length === 0 && (
+                            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs leading-5 text-slate-600">
+                              {metaPagePostsError
+                                ? "Post lookup did not complete. Retry the Page post lookup below."
+                                : "No published posts were returned for this Page. Check Page permissions and try again."}
+                            </div>
+                          )}
+                          {metaPagePostOptions.length > 0 && (
+                            <div className="grid max-h-96 gap-2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 sm:grid-cols-2">
+                              {metaPagePostOptions.map((post) => {
+                                const selected = post.id === metaExistingPostId;
+                                const created = post.createdTime
+                                  ? new Date(post.createdTime).toLocaleString()
+                                  : "Date not returned";
+                                const summary = post.message.trim().replace(/\s+/g, " ");
+                                return (
+                                  <button
+                                    key={post.id}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    onClick={() => {
+                                      setMetaExistingPostId(post.id);
+                                      clearFieldError("metaExistingPostId");
+                                      clearPreview();
+                                    }}
+                                    className={selected
+                                      ? "flex min-w-0 items-start gap-3 rounded-lg border border-blue-500 bg-blue-50 p-2.5 text-left ring-2 ring-blue-100"
+                                      : "flex min-w-0 items-start gap-3 rounded-lg border border-slate-200 bg-white p-2.5 text-left transition hover:border-blue-300 hover:bg-slate-50"}
+                                  >
+                                    {post.pictureUrl ? (
+                                      <img
+                                        src={post.pictureUrl}
+                                        alt=""
+                                        loading="lazy"
+                                        className="h-16 w-16 shrink-0 rounded-lg object-cover"
+                                      />
+                                    ) : (
+                                      <div className="grid h-16 w-16 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                        Text post
+                                      </div>
+                                    )}
+                                    <span className="min-w-0 flex-1">
+                                      <span className="flex items-center justify-between gap-2">
+                                        <span className="text-[10px] font-medium text-slate-500">{created}</span>
+                                        <span className={selected
+                                          ? "rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white"
+                                          : "rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600"}>
+                                          {selected ? "Selected" : "Select"}
+                                        </span>
+                                      </span>
+                                      <span className="mt-1 block break-words text-xs leading-5 text-slate-800">
+                                        {summary || "This post has no text. Meta will use its published media."}
+                                      </span>
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                        {fieldError("metaExistingPostId")}
                         {metaPagePostsError && (
                           <div className="space-y-1">
                             <p className="text-xs text-red-600">{metaPagePostsError}</p>
@@ -25870,9 +25996,9 @@ function CampaignBuilder({
                             type="button"
                             onClick={() => void loadMetaPagePosts(metaPageId, metaPagePostsNextCursor ?? undefined)}
                             disabled={metaPagePostsLoading}
-                            className="text-xs font-semibold text-blue-700 disabled:opacity-50"
+                            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
                           >
-                            {metaPagePostsLoading ? "Loading..." : "Load more Page posts"}
+                            {metaPagePostsLoading ? "Loading…" : "Load more published posts"}
                           </button>
                         )}
                       </div>

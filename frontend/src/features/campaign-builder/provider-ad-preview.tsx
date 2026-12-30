@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import axios from "axios";
+import { resolveMetaPreviewContent, type MetaExistingPagePostPreview } from "./meta-existing-post-mode.js";
 
 type GooglePreviewProps = {
   provider: "googleAds";
@@ -23,6 +24,7 @@ type MetaPreviewProps = {
   callToAction: string;
   destinationUrl: string;
   imageUrl?: string;
+  existingPost?: MetaExistingPagePostPreview | null;
 };
 
 export type ProviderAdPreviewProps = GooglePreviewProps | MetaPreviewProps;
@@ -128,29 +130,125 @@ function GooglePreview(props: GooglePreviewProps) {
 
 function MetaPreview(props: MetaPreviewProps) {
   const [placement, setPlacement] = useState<(typeof META_PLACEMENTS)[number]>("Feed");
+  const content = resolveMetaPreviewContent(props);
+  const activePlacement = content.isExistingPost ? "Feed" : placement;
   const initial = props.pageName.trim().charAt(0).toUpperCase() || "M";
+  const createdLabel = content.createdTime
+    ? new Date(content.createdTime).toLocaleDateString()
+    : "Published Page post";
+
   return (
-    <div className="mx-auto w-full max-w-lg min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      <div className="flex flex-wrap gap-1 border-b border-slate-100 p-3" aria-label="Meta placements">
-        {META_PLACEMENTS.map((item) => <button key={item} type="button" aria-pressed={placement === item} onClick={() => setPlacement(item)} className={placement === item ? "rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-white" : "rounded-md px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"}>{item}</button>)}
-      </div>
-      {placement === "Feed" ? (
-        <>
-          <div className="flex items-center gap-2.5 px-4 py-3"><span className="grid h-9 w-9 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white">{initial}</span><div><p className="text-xs font-bold text-slate-900">{props.pageName || "Facebook Page"}</p><p className="text-[10px] text-slate-500">Sponsored · Feed</p></div></div>
-          {props.primaryText && <p className="whitespace-pre-wrap px-4 pb-3 text-sm text-slate-800">{props.primaryText}</p>}
-          {props.imageUrl ? <img src={props.imageUrl} alt="" className="aspect-square w-full object-cover" /> : <div className="grid aspect-square place-items-center bg-slate-100 text-xs text-slate-500">Creative media</div>}
-          <div className="flex items-center justify-between gap-3 bg-slate-50 px-4 py-3"><div className="min-w-0"><p className="truncate text-[10px] uppercase text-slate-500">{displayDomain(props.destinationUrl)}</p><p className="mt-1 text-sm font-semibold text-slate-900">{props.headline || "Ad headline"}</p>{props.description && <p className="text-xs text-slate-600">{props.description}</p>}</div><span className="shrink-0 rounded-md bg-slate-200 px-3 py-2 text-xs font-semibold">{ctaLabel(props.callToAction)}</span></div>
-        </>
-      ) : (
-        <div className="mx-auto w-full max-w-[330px]">
-          <div className="relative aspect-[9/16] overflow-hidden bg-slate-900">
-            {props.imageUrl ? <img src={props.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" /> : <div className="absolute inset-0 grid place-items-center bg-slate-800 text-xs text-white/70">Creative media</div>}
-            <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-transparent to-black/75" />
-            <div className="absolute inset-x-0 top-0 flex items-center gap-2 p-4 text-white"><span className="grid h-8 w-8 place-items-center rounded-full bg-slate-900/70 text-xs font-bold">{initial}</span><span className="text-xs font-semibold">{props.pageName || "Facebook Page"}</span></div>
-            <div className="absolute inset-x-0 bottom-0 space-y-3 p-4 text-white"><p className="line-clamp-3 text-sm">{props.primaryText}</p><span className="block rounded-full bg-white px-4 py-2.5 text-center text-xs font-bold text-slate-900">{ctaLabel(props.callToAction)}</span></div>
+    <div className="mx-auto w-full max-w-[540px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#0866ff] text-[11px] font-extrabold text-white">f</span>
+          <div>
+            <p className="text-xs font-bold text-slate-900">Meta placement preview</p>
+            <p className="text-[10px] text-slate-500">{content.isExistingPost ? "Published Page post" : "Editable ad creative"}</p>
           </div>
         </div>
+        <span className={content.isExistingPost
+          ? "rounded-full bg-blue-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-blue-700"
+          : "rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-600"}>
+          {content.isExistingPost ? "Original post" : "Draft"}
+        </span>
+      </div>
+      {!content.isExistingPost && (
+        <div className="flex flex-wrap gap-1 border-b border-slate-100 px-3 py-2" aria-label="Meta placements">
+          {META_PLACEMENTS.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={placement === item}
+              onClick={() => setPlacement(item)}
+              className={placement === item
+                ? "rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white"
+                : "rounded-lg px-3 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100"}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
       )}
+      <div className="bg-[#f3f4f6] p-3 sm:p-4">
+        {activePlacement === "Feed" ? (
+          <div className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200/70">
+            <div className="flex items-center gap-3 px-4 py-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-700 text-xs font-bold text-white shadow-sm">
+                {initial}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-slate-900">{props.pageName || "Facebook Page"}</p>
+                <p className="mt-0.5 text-[10px] text-slate-500">
+                  {content.isExistingPost ? createdLabel + " · Published post" : "Sponsored · Feed"}
+                </p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-500">•••</span>
+            </div>
+            {content.primaryText ? (
+              <p className="whitespace-pre-wrap break-words px-4 pb-3 text-[13px] leading-5 text-slate-800">{content.primaryText}</p>
+            ) : content.isExistingPost ? (
+              <p className="px-4 pb-3 text-xs italic text-slate-500">This Page post has no text. Meta will use the published post content.</p>
+            ) : null}
+            {content.imageUrl ? (
+              <img src={content.imageUrl} alt="" className="max-h-[460px] w-full bg-slate-100 object-cover" />
+            ) : (
+              <div className="grid aspect-[4/3] place-items-center bg-slate-100 px-6 text-center text-xs leading-5 text-slate-500">
+                {content.isExistingPost
+                  ? "Meta did not return a preview image for this post. The published Page post remains the creative source."
+                  : "Choose an image from the Asset Library to complete this preview."}
+              </div>
+            )}
+            {content.isExistingPost ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-white px-4 py-3">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-blue-700">Existing Page post</p>
+                  <p className="mt-1 text-xs text-slate-600">Original text and media · supplied by Facebook</p>
+                </div>
+                {content.permalinkUrl && (
+                  <a href={content.permalinkUrl} target="_blank" rel="noreferrer"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50">
+                    View original post
+                  </a>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-3 bg-slate-50 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-[10px] uppercase tracking-wide text-slate-500">{displayDomain(content.destinationUrl)}</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-900">{content.headline || "Ad headline"}</p>
+                  {content.description && <p className="mt-0.5 text-xs text-slate-600">{content.description}</p>}
+                </div>
+                <span className="shrink-0 rounded-lg bg-slate-200 px-3 py-2 text-xs font-semibold text-slate-800">{ctaLabel(content.callToAction)}</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="mx-auto w-full max-w-[320px]">
+            <div className="relative aspect-[9/16] overflow-hidden rounded-2xl bg-slate-900 shadow-lg">
+              {content.imageUrl ? (
+                <img src={content.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              ) : (
+                <div className="absolute inset-0 grid place-items-center bg-slate-800 text-xs text-white/70">Creative media</div>
+              )}
+              <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/75" />
+              <div className="absolute inset-x-0 top-0 flex items-center gap-2 p-4 text-white">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20 text-xs font-bold">{initial}</span>
+                <span className="text-xs font-semibold">{props.pageName || "Facebook Page"}</span>
+              </div>
+              <div className="absolute inset-x-0 bottom-0 space-y-3 p-4 text-white">
+                <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-5">{content.primaryText || "Your ad text appears here."}</p>
+                <span className="block rounded-full bg-white px-4 py-2.5 text-center text-xs font-bold text-slate-900">{ctaLabel(content.callToAction)}</span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+      <p className="px-4 py-3 text-[10px] leading-4 text-slate-500">
+        {content.isExistingPost
+          ? "This preview uses the text and image returned for the selected Page post. Meta controls the final post CTA, link and placement rendering."
+          : "Conceptual preview only. Final rendering depends on Meta's selected placements, account eligibility and available media."}
+      </p>
     </div>
   );
 }

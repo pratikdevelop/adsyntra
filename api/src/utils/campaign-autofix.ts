@@ -112,7 +112,7 @@ export function autoFixCampaign(body: Obj): { fixes: string[]; errors: string[] 
             if (!hasExistingPost) {
                 for (const key of ["primaryText", "headline", "description"]) {
                     if (typeof draft[key] !== "string") continue;
-                    const original = draft[key].trim().replace(/[ \\t]+/g, " ");
+                    const original = draft[key].trim().replace(/[ \t]+/g, " ");
                     const safe = stripRiskyClaims(original);
                     if (safe !== original) fixes.push(`Meta ${key}: removed claim from "${original}"`);
                     draft[key] = safe;

@@ -4500,6 +4500,7 @@ function CampaignBuilder({
 
   useEffect(() => {
     if (
+      isOnboardingAiDraft ||
       !templatePositiveKeywordThemes.length ||
       !selectedPlatforms.includes("googleAds") ||
       googleCampaignType !== "SEARCH"
@@ -4517,6 +4518,7 @@ function CampaignBuilder({
     autoAddedTemplateKeywordSuggestionsRef.current.add(key);
     addTemplateKeywordSuggestions();
   }, [
+    isOnboardingAiDraft,
     templatePositiveKeywordThemes.join("|"),
     selectedPlatforms.join(","),
     connections.googleAds.selectedAccountId,

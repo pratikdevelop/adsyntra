@@ -153,6 +153,8 @@ import {
   type CampaignPatchValue,
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
+import { mergeGoogleKeywordSuggestions } from "@/features/campaign-builder/google-keyword-suggestions";
+import { mergeMetaLocationCountryContexts, resolveMetaLocationCountryContexts, type MetaLocationCountryContext } from "@/features/campaign-builder/meta-location-country-context";
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
 import { buildMetaGeoLocationPayload, convertMetaCityRadiusUnit, getMetaCityRadiusBounds, getMetaCityRadiusError, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
@@ -3928,6 +3930,8 @@ function CampaignBuilder({
   const [metaExcludedCityRadius, setMetaExcludedCityRadius] = useState(EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.metaExcludedCityRadius);
   const [metaExcludedCityDistanceUnit, setMetaExcludedCityDistanceUnit] =
     useState<"kilometer" | "mile">("kilometer");
+  const [metaIncludedCountryContexts, setMetaIncludedCountryContexts] = useState<MetaLocationCountryContext[]>([]);
+  const [metaExcludedCountryContexts, setMetaExcludedCountryContexts] = useState<MetaLocationCountryContext[]>([]);
 
   useEffect(() => {
     if (metaCityKeys.trim()) {
@@ -3976,7 +3980,7 @@ function CampaignBuilder({
     useState(prefill.metaExcludedCustomAudienceIds);
 
   // Google child structure: standard Ad Group or Performance Max Asset Group.
-  const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName || (isOnboardingAiDraft && prefill.campaignName ? `${prefill.campaignName} - Search Ad Group`.slice(0, 128) : ""));
+  const [googleAdGroupName, setGoogleAdGroupName] = useState(prefill.googleAdGroupName || (prefill.campaignName ? `${prefill.campaignName} - Ad Group`.slice(0, 128) : ""));
   const [googleKeywordLines, setGoogleKeywordLines] = useState(prefill.googleKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleKeywordLines);
   const [googleNegativeKeywordLines, setGoogleNegativeKeywordLines] = useState(prefill.googleNegativeKeywordLines || EMPTY_CAMPAIGN_BUILDER_TEXT_DEFAULTS.googleNegativeKeywordLines);
   const googleNegativeKeywordThemeSuggestionValues = [...new Set(prefill.googleNegativeKeywordThemeSuggestions.split(/[\r\n,;]+/).map((value) => value.trim()).filter(Boolean))];
@@ -4016,7 +4020,7 @@ function CampaignBuilder({
   ] = useState("");
 
   // Meta child structure: Ad Set and a starter link-ad creative draft.
-  const [metaAdSetName, setMetaAdSetName] = useState(prefill.metaAdSetName || (isOnboardingAiDraft && prefill.campaignName ? `${prefill.campaignName} - Ad Set`.slice(0, 128) : ""));
+  const [metaAdSetName, setMetaAdSetName] = useState(prefill.metaAdSetName || (prefill.campaignName ? `${prefill.campaignName} - Ad Set`.slice(0, 128) : ""));
   const [metaPageOptions, setMetaPageOptions] = useState<MetaPageResource[]>([]);
   const [metaPagesLoading, setMetaPagesLoading] = useState(false);
   const [metaPagesError, setMetaPagesError] = useState("");
@@ -4552,30 +4556,25 @@ function CampaignBuilder({
     const validPositive = templatePositiveKeywordThemes.filter(
       (value) => !getGoogleAdsKeywordTextError(value),
     );
-    const validNegative = templateNegativeKeywordThemes.filter(
-      (value) => !getGoogleAdsKeywordTextError(value, { negative: true }),
-    );
-    const skipped = templatePositiveKeywordThemes.length - validPositive.length
-      + templateNegativeKeywordThemes.length - validNegative.length;
+    const invalidCount = templatePositiveKeywordThemes.length - validPositive.length;
     if (!validPositive.length) {
-      setKeywordAiNotice("No valid positive keyword themes are available to review. Negative keyword and match-type changes are left untouched.");
-      setKeywordAiError(skipped > 0 ? skipped + " invalid template keyword theme(s) were excluded." : "");
+      setKeywordAiNotice("No valid positive keyword themes are available to add. Negative keywords and match type remain unchanged.");
+      setKeywordAiError(invalidCount > 0 ? invalidCount + " invalid AI keyword theme(s) were excluded." : "");
       return;
     }
-    const existingPositive = new Set(
-      googleKeywordLines.split(/\r?\n/).map((value) => value.trim().toLocaleLowerCase()).filter(Boolean),
-    );
-    const missingPositive = validPositive.filter((value) => !existingPositive.has(value.toLocaleLowerCase()));
-    if (!missingPositive.length) {
-      setKeywordAiNotice("All valid positive AI themes are already in the editable Search keyword list.");
-      setKeywordAiError(skipped > 0 ? skipped + " invalid template keyword theme(s) were excluded." : "");
-      return;
+    const merged = mergeGoogleKeywordSuggestions(googleKeywordLines, validPositive);
+    if (merged.added.length) {
+      setGoogleKeywordLines(merged.value);
+      clearFieldError("googleKeywordLines");
+      clearPreview();
+      setKeywordAiNotice(merged.added.length + " saved AI keyword theme(s) added to the editable Search keyword list.");
+    } else {
+      setKeywordAiNotice("All valid saved AI keyword themes are already in the editable Search keyword list.");
     }
-    prepareGoogleKeywordPatch(missingPositive);
-    setKeywordAiNotice(
-      "Positive keyword themes were added to the editable Search keyword list. Negative keyword themes and match type were not changed.",
-    );
-    if (skipped > 0) setKeywordAiError(skipped + " invalid template keyword theme(s) were excluded.");
+    const skipped = invalidCount + merged.limitExceeded.length;
+    setKeywordAiError(skipped > 0
+      ? skipped + " invalid or over-limit AI keyword theme(s) were not added."
+      : "");
   };
 
   const autoAddedTemplateKeywordSuggestionsRef = useRef(new Set<string>());
@@ -4684,23 +4683,11 @@ function CampaignBuilder({
         throw new Error(payload?.message || "Unable to generate AI keyword suggestions.");
       }
       setKeywordAiSuggestions(payload.data.suggestions);
-      const suggestedKeywords = payload.data.suggestions.flatMap((item: unknown) => {
-        if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-        const value = (item as Record<string, unknown>).keyword;
-        return typeof value === "string" ? [value] : [];
-      });
-      if (
-        suggestedKeywords.length > 0 &&
-        selectedPlatforms.includes("googleAds") &&
-        googleCampaignType === "SEARCH"
-      ) {
-        prepareGoogleKeywordPatch(suggestedKeywords);
-      }
       const omitted = Number(payload.data.omittedInvalidOrDuplicateCount || 0);
       if (omitted > 0) {
         setKeywordAiNotice(omitted + " invalid or duplicate AI suggestion(s) were removed before display.");
       } else {
-        setKeywordAiNotice("The AI keyword suggestions have been added to the editable Search keyword list. Remove any terms you do not want.");
+        setKeywordAiNotice("AI suggestions are ready. Click Add keyword beside each idea you want to include.");
       }
     } catch (assistError) {
       setKeywordAiError(
@@ -4714,26 +4701,25 @@ function CampaignBuilder({
   };
 
   const addAiKeywordSuggestion = (keyword: string) => {
-    const value = keyword.trim();
-    const validationError = getGoogleAdsKeywordTextError(value);
-    if (validationError) {
-      setKeywordAiError(validationError);
+    const merged = mergeGoogleKeywordSuggestions(googleKeywordLines, [keyword]);
+    if (merged.added.length) {
+      markBuilderFieldEdited("googleAds", googleCampaignType, "campaign.keywords");
+      setGoogleKeywordLines(merged.value);
+      clearFieldError("googleKeywordLines");
+      clearPreview();
+      setKeywordAiNotice('"' + merged.added[0] + '" was added to the editable Search keyword list.');
+      setKeywordAiError("");
       return;
     }
-    const existing = googleKeywordLines
-      .split(/\r?\n/)
-      .map((item) => item.trim())
-      .filter(Boolean);
-    if (existing.some((item) => item.toLocaleLowerCase() === value.toLocaleLowerCase())) {
-      setKeywordAiNotice("This keyword is already in your Search keyword list.");
+    if (merged.invalid.length) {
+      setKeywordAiError(getGoogleAdsKeywordTextError(keyword.trim()) || "This AI suggestion is not a valid Google Ads keyword.");
       return;
     }
-    if (existing.length >= 1_000) {
-      setKeywordAiError("AdSyntra accepts up to 1,000 keywords in one Google Ads request.");
+    if (merged.limitExceeded.length) {
+      setKeywordAiError("AdSyntra accepts up to 1,000 keywords in one Google Ads request. Remove a keyword before adding another.");
       return;
     }
-    prepareGoogleKeywordPatch([value]);
-    setKeywordAiNotice('"' + value + '" was added to the editable Search keyword list.');
+    setKeywordAiNotice("This keyword is already in your Search keyword list.");
     setKeywordAiError("");
   };
   const [aiCreativePrompt, setAiCreativePrompt] = useState(prefill.creativePrompt);
@@ -15142,69 +15128,6 @@ function CampaignBuilder({
     requestFreshAiObjectiveRecommendation,
   ]);
 
-  const prepareGoogleKeywordPatch = (keywords: string[]) => {
-    const provider = "googleAds" as const;
-    if (!selectedPlatforms.includes(provider) || googleCampaignType !== "SEARCH") {
-      setKeywordAiError("Keyword suggestions can only be reviewed for a selected Google Ads Search campaign.");
-      return;
-    }
-    if (pendingBuilderPatch) {
-      setKeywordAiError("Finish the current suggestion review before preparing another patch.");
-      return;
-    }
-    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
-    const fieldPath: CampaignBuilderPatchFieldPath = "campaign.keywords";
-    const context = buildCapabilityCopyPatchContext(provider, googleCampaignType, accountId, fieldPath);
-    if (!context) {
-      setKeywordAiError("Connect and select the intended Google Ads account before reviewing keyword suggestions.");
-      return;
-    }
-    const current = Array.isArray(context.currentValues[fieldPath])
-      ? context.currentValues[fieldPath] as string[]
-      : [];
-    const merged = [...current];
-    const seen = new Set(current.map((keyword) => keyword.toLocaleLowerCase()));
-    for (const candidate of keywords) {
-      const value = candidate.trim();
-      if (!value || getGoogleAdsKeywordTextError(value)) continue;
-      const key = value.toLocaleLowerCase();
-      if (!seen.has(key) && merged.length < 1_000) {
-        merged.push(value);
-        seen.add(key);
-      }
-    }
-    if (merged.length === current.length) {
-      setKeywordAiNotice("There are no new valid keywords to review.");
-      return;
-    }
-    const proposal: CampaignBuilderPatchProposal = {
-      patchId: window.crypto?.randomUUID?.() ?? `google-keyword-patch:${Date.now().toString(36)}`,
-      taskId: "campaign-template.keyword-assistance",
-      provider,
-      campaignType: googleCampaignType,
-      accountId,
-      expectedRevision: context.revision,
-      changes: [{ fieldPath, beforeValue: current, afterValue: merged }],
-    };
-    const preview = previewCampaignBuilderPatch(proposal, context);
-    const copyKey = `google-keyword-suggestions:${accountId}:${proposal.patchId}`;
-    void commitCapabilityCopyPatch({ proposal, preview, fieldPath, copyKey, label: "Google Search keywords" });
-    setAiCreativeError("");
-    setKeywordAiError("");
-    setKeywordAiNotice("AI keyword suggestions are added to the editable Search keyword list. Review or remove any terms you do not want.");
-    void recordBuilderEvent({
-      eventType: "PATCH_PROPOSED",
-      source: "AI",
-      taskId: proposal.taskId,
-      suggestionId: copyKey,
-      fieldPath,
-      provider: proposal.provider,
-      providerAccountId: proposal.accountId,
-      campaignType: proposal.campaignType,
-      changes: proposal.changes,
-      correlationId: proposal.patchId,
-    });
-  };
 
   const prepareCapabilityCopyPatch = (
     copy: NonNullable<GenerateCreativeResponse["generatedCapabilityCopies"]>[number],

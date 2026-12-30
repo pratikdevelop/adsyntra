@@ -158,6 +158,12 @@ export function detectBusinessVertical(
   if (/\b(apparel|clothing|clothes|fashion|garments?|boutique|streetwear|footwear|shoes?|sneakers?|denim|activewear)\b/.test(value)) {
     return "APPAREL_FASHION";
   }
+  if (/\b(healthcare|health care|clinic|dental|dentist|doctor|physician|medical clinic|physiotherapy|diagnostics?|hospital|therap(?:y|ist))\b/.test(value)) {
+    return "HEALTHCARE";
+  }
+  if (/\b(salon|spa|beauty clinic|beauty studio|beauty|skincare|haircare|barbershop|gym|fitness|yoga studio|pilates|personal trainer|wellness studio)\b/.test(value)) {
+    return "BEAUTY_FITNESS";
+  }
   if (/\b(saas|software platform|business software|crm|erp|workflow software|subscription software)\b/.test(value)) {
     return "SAAS";
   }
@@ -798,6 +804,11 @@ function normalizeIndustryInput(value: string | undefined): CampaignTemplateIndu
     ECOMMERCE: "ECOMMERCE", E_COMMERCE: "ECOMMERCE", ECOMMERCE_GENERAL: "ECOMMERCE", RETAIL: "ECOMMERCE",
     APPAREL: "ECOMMERCE", APPAREL_FASHION: "ECOMMERCE", FASHION: "ECOMMERCE",
     LOCAL_SERVICES: "LOCAL_SERVICES", SERVICE: "LOCAL_SERVICES", SERVICES: "LOCAL_SERVICES", HOME_SERVICES: "LOCAL_SERVICES",
+    FOOD_AND_BEVERAGE: "HOSPITALITY",
+    BEAUTY: "BEAUTY",
+    FITNESS: "SPORTS",
+    BEAUTY_FITNESS: "BEAUTY",
+    HEALTHCARE: "HEALTHCARE",
     EDUCATION: "EDUCATION", REAL_ESTATE: "REAL_ESTATE", PROPERTY: "REAL_ESTATE",
     SAAS: "SAAS", SOFTWARE: "SAAS", HOSPITALITY: "HOSPITALITY", GENERAL: "GENERAL", GENERAL_FALLBACK: "GENERAL",
   };
@@ -818,6 +829,13 @@ function normalizeVerticalInput(value: string | undefined): CampaignTemplateVert
     ECOMMERCE_GENERAL: "ECOMMERCE_GENERAL",
     LOCAL_SERVICES: "LOCAL_SERVICES",
     HOME_SERVICES: "LOCAL_SERVICES",
+    HEALTHCARE: "HEALTHCARE",
+    CLINIC: "HEALTHCARE",
+    BEAUTY: "BEAUTY_FITNESS",
+    BEAUTY_FITNESS: "BEAUTY_FITNESS",
+    SPORTS: "BEAUTY_FITNESS",
+    FITNESS: "BEAUTY_FITNESS",
+    FOOD_AND_BEVERAGE: "HOSPITALITY",
     EDUCATION: "EDUCATION",
     REAL_ESTATE: "REAL_ESTATE",
     SAAS: "SAAS",
@@ -1012,7 +1030,7 @@ export function searchCampaignTemplates(
   const industry = explicitIndustry ?? detectBusinessIndustry(matchingContext, query.businessName);
   const explicitVertical = normalizeVerticalInput(query.industry);
   const broadIndustries: readonly CampaignTemplateIndustry[] = [
-    "ECOMMERCE", "LOCAL_SERVICES", "EDUCATION", "REAL_ESTATE", "SAAS", "HOSPITALITY", "GENERAL",
+    "ECOMMERCE", "LOCAL_SERVICES", "HEALTHCARE", "BEAUTY", "SPORTS", "EDUCATION", "REAL_ESTATE", "SAAS", "HOSPITALITY", "FOOD_AND_BEVERAGE", "GENERAL",
   ];
   const explicitUnsupportedIndustry = Boolean(
     explicitIndustry && !broadIndustries.includes(explicitIndustry) && !explicitVertical,
@@ -1021,11 +1039,13 @@ export function searchCampaignTemplates(
     explicitUnsupportedIndustry ? "GENERAL_FALLBACK" : detectedVertical ?? (
       industry === "ECOMMERCE" ? "ECOMMERCE_GENERAL"
         : industry === "LOCAL_SERVICES" ? "LOCAL_SERVICES"
-          : industry === "EDUCATION" ? "EDUCATION"
-            : industry === "REAL_ESTATE" ? "REAL_ESTATE"
-              : industry === "SAAS" ? "SAAS"
-                : industry === "HOSPITALITY" ? "HOSPITALITY"
-                  : null
+          : industry === "HEALTHCARE" ? "HEALTHCARE"
+            : industry === "BEAUTY" || industry === "SPORTS" ? "BEAUTY_FITNESS"
+              : industry === "EDUCATION" ? "EDUCATION"
+                : industry === "REAL_ESTATE" ? "REAL_ESTATE"
+                  : industry === "SAAS" ? "SAAS"
+                    : industry === "HOSPITALITY" || industry === "FOOD_AND_BEVERAGE" ? "HOSPITALITY"
+                      : null
     )
   );
   const businessModel = normalizeBusinessModel(query.businessModel);

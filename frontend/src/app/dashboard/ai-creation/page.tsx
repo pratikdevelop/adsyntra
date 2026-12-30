@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
-import { createTextAsset, uploadAsset } from "@/lib/asset-library-api";
+import { createExtensionAsset, createTextAsset, uploadAsset } from "@/lib/asset-library-api";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -118,6 +118,12 @@ type MetaCreativePack = {
   validationWarnings?: string[];
 };
 
+type GeneratedGoogleExtension = {
+  id: string;
+  extensionType: "CALLOUT";
+  text: string;
+};
+
 type CreativeVariation = {
   id: string;
   generationId?: string;
@@ -137,6 +143,7 @@ type CreativeVariation = {
   media?: GeneratedMedia | null;
   googlePack?: GoogleCreativePack;
   metaPack?: MetaCreativePack;
+  googleExtensions?: GeneratedGoogleExtension[];
   brandIdentity?: CreativeBrandIdentity;
   provider: "groq" | "openai";
   imageProvider?: string;
@@ -354,6 +361,7 @@ function Page() {
   const [productHint, setProductHint] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
   const [creativeStyle, setCreativeStyle] = useState("Premium lifestyle");
+  const [creativeKind, setCreativeKind] = useState<"IMAGE" | "VIDEO">("IMAGE");
   const [creativeAspectRatio, setCreativeAspectRatio] =
     useState<CreativeAspectRatio>("1:1");
   const [googleCreativeAspectRatio, setGoogleCreativeAspectRatio] =
@@ -393,6 +401,7 @@ function Page() {
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
   const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
   const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
+  const [savedVariationExtensionIds, setSavedVariationExtensionIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
 
@@ -500,7 +509,47 @@ function Page() {
         );
       }
 
-      if ((!mediaUrl || selectedVariation.media?.isPlaceholder) && !textContent) {
+      const googleExtensions = selectedVariation.googleExtensions ?? [];
+      for (const [index, extension] of googleExtensions.entries()) {
+        if (savedVariationExtensionIds.includes(extension.id)) continue;
+
+        await createExtensionAsset(token, {
+          name: `${selectedVariation.name} - Google Callout ${index + 1}`,
+          providerExtension: {
+            extensionType: "CALLOUT",
+            text: extension.text,
+            linkText: null,
+            description1: null,
+            description2: null,
+            header: null,
+            values: [],
+            phoneNumber: null,
+            promotionTarget: null,
+            promotionCode: null,
+            discountType: null,
+            discountValue: null,
+            occasion: null,
+            currencyCode: null,
+            priceAmount: null,
+            priceQualifier: null,
+            businessName: null,
+            headline: null,
+            description: null,
+            privacyPolicyUrl: null,
+            finalUrl: null,
+            fieldNames: [],
+          },
+          origin: "AI_STUDIO",
+          prompt: selectedVariation.prompt,
+          platformTargets: ["googleAds"],
+          idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:${extension.id}:extension`,
+        });
+        setSavedVariationExtensionIds((current) =>
+          current.includes(extension.id) ? current : [...current, extension.id],
+        );
+      }
+
+      if ((!mediaUrl || selectedVariation.media?.isPlaceholder) && !textContent && !googleExtensions.length) {
         throw new Error("This variation has no media or copy to save.");
       }
 
@@ -509,7 +558,11 @@ function Page() {
           ? current
           : [...current, selectedVariation.id],
       );
-      setAssetSaveMessage("Creative saved to your Asset Library.");
+      setAssetSaveMessage(
+        googleExtensions.length
+          ? `Creative and ${googleExtensions.length} Google Callout extension(s) saved to your Asset Library.`
+          : "Creative saved to your Asset Library.",
+      );
     } catch (error) {
       setAssetSaveMessage(
         error instanceof Error ? error.message : "Unable to save this creative.",
@@ -735,7 +788,7 @@ function Page() {
         aspectRatio: CreativeAspectRatio,
       ) => assetRequests.push({ capabilityId, requirementId, requestedCount, mediaType: "IMAGE", aspectRatio });
 
-      if (selectedPlatforms.includes("googleAds")) {
+      if (creativeKind === "IMAGE" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "SEARCH") {
           addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH");
         } else if (googleCampaignType === "DISPLAY") {
@@ -778,7 +831,7 @@ function Page() {
       }
 
       // Standalone Meta generation uses the currently tested single-image path.
-      if (selectedPlatforms.includes("metaAds")) {
+      if (creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds")) {
         const capabilityId = "meta-single-image";
         addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE");
         if (!textOnly) {
@@ -799,7 +852,7 @@ function Page() {
 
       const requestBody = {
         prompt,
-        creativeKind: "IMAGE" as const,
+        creativeKind,
         creativeStyle,
         aspectRatio: creativeAspectRatio,
         googleAspectRatio: googleNeedsVisual ? googleCreativeAspectRatio : creativeAspectRatio,
@@ -931,18 +984,17 @@ function Page() {
           <p className="text-sm font-semibold text-violet-700">Creative workspace</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">AI Creative Studio</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-            Generate advertising copy and image concepts, review the results, and prepare
-            platform-specific creative packs. Campaign and Asset Library integration will
-            be connected after this standalone workspace is complete.
+            Generate advertising copy, image concepts and short video concepts, review the results,
+            and prepare platform-specific creative packs.
           </p>
         </header>
 
         <AiProcessingDisclosure compact />
 
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
-          <strong>Standalone mode:</strong> Generated media is currently a temporary preview.
-          This page does not save assets to the Asset Library or attach them to campaign drafts.
-          Those workflows will be integrated in the next phase.
+          <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.
+          Saving adds reusable items to the Asset Library; it does not attach them to a campaign or publish ads.
+          Video generation uses the configured Gemini API key.
         </div>
 
         {/* Provider connections */}
@@ -1090,7 +1142,7 @@ function Page() {
               </div>
 
               <div>
-                <label className={LABEL_CLASS}>Image aspect ratio</label>
+                <label className={LABEL_CLASS}>{creativeKind === "VIDEO" ? "Video aspect ratio" : "Image aspect ratio"}</label>
                 <select
                   value={creativeAspectRatio}
                   onChange={(event) =>
@@ -1099,22 +1151,37 @@ function Page() {
                   disabled={textOnly}
                   className={INPUT_CLASS}
                 >
-                  <option value="1:1">Square · 1:1</option>
-                  <option value="4:5">Portrait feed · 4:5</option>
-                  <option value="9:16">Stories / Reels · 9:16</option>
-                  <option value="16:9">Landscape · 16:9</option>
-                  <option value="1.91:1">Landscape · 1.91:1</option>
+                  {(creativeKind === "VIDEO"
+                    ? (["16:9", "9:16"] as CreativeAspectRatio[])
+                    : (["1:1", "4:5", "9:16", "16:9", "1.91:1"] as CreativeAspectRatio[])
+                  ).map((ratio) => (
+                    <option key={ratio} value={ratio}>
+                      {ratio === "1:1" ? "Square" : ratio === "4:5" ? "Portrait feed" : ratio === "9:16" ? "Stories / Reels" : "Landscape"} · {ratio}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
                 <label className={LABEL_CLASS}>Generation mode</label>
                 <select
-                  value={textOnly ? "TEXT" : "IMAGE"}
-                  onChange={(event) => setTextOnly(event.target.value === "TEXT")}
+                  value={textOnly ? "TEXT" : creativeKind}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "TEXT") {
+                      setTextOnly(true);
+                      return;
+                    }
+                    setTextOnly(false);
+                    setCreativeKind(value as "IMAGE" | "VIDEO");
+                    if (value === "VIDEO" && creativeAspectRatio !== "16:9" && creativeAspectRatio !== "9:16") {
+                      setCreativeAspectRatio("16:9");
+                    }
+                  }}
                   className={INPUT_CLASS}
                 >
                   <option value="IMAGE">Copy + image</option>
+                  <option value="VIDEO">Copy + AI video</option>
                   <option value="TEXT">Copy only</option>
                 </select>
               </div>
@@ -1283,6 +1350,7 @@ function Page() {
                 {creativeVariations.map((variation) => {
                   const selected = selectedCreativeId === variation.id;
                   const mediaUrl = variation.media?.url || variation.url;
+                  const isVideo = variation.kind === "VIDEO";
                   const isPlaceholder = variation.media?.isPlaceholder === true;
 
                   return (
@@ -1297,12 +1365,18 @@ function Page() {
                       }`}
                     >
                       <div className={`${getAspectClass(variation.aspectRatio)} relative overflow-hidden bg-slate-100`}>
-                        {mediaUrl ? (
+                        {mediaUrl && !isVideo ? (
                           <img
                             src={mediaUrl}
                             alt={variation.name}
                             className="h-full w-full object-cover"
                           />
+                        ) : isVideo ? (
+                          <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 bg-slate-900 p-5 text-center text-white">
+                            <span className="text-3xl">▶</span>
+                            <span className="text-xs font-semibold">AI video · {variation.media?.durationSeconds ?? 6}s</span>
+                            <span className="text-[10px] text-slate-300">Select to play the video</span>
+                          </div>
                         ) : (
                           <div className="flex h-full min-h-40 items-center justify-center p-5 text-center text-xs text-slate-500">
                             Text-only creative · No image generated
@@ -1335,7 +1409,7 @@ function Page() {
             {generationMeta && (
               <div className="mt-5 grid gap-2 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600 sm:grid-cols-2">
                 <p><strong>Text model:</strong> {generationMeta.model || "Not reported"}</p>
-                <p><strong>Image provider:</strong> {generationMeta.imageProvider || "Not reported"}</p>
+                <p><strong>Media provider:</strong> {generationMeta.imageProvider || "Not reported"}</p>
                 <p><strong>Generated:</strong> {generationMeta.generatedCount ?? creativeVariations.length} / {generationMeta.requestedCount ?? creativeVariations.length}</p>
                 <p><strong>Failed:</strong> {generationMeta.failedCount ?? 0}</p>
                 {generationMeta.generationId && (
@@ -1487,15 +1561,25 @@ function Page() {
               <div>
                 {selectedVariation.media?.url || selectedVariation.url ? (
                   <div className={`${getAspectClass(selectedVariation.aspectRatio)} overflow-hidden rounded-xl bg-slate-100`}>
-                    <img
-                      src={selectedVariation.media?.url || selectedVariation.url}
-                      alt={selectedVariation.name}
-                      className="h-full w-full object-contain"
-                    />
+                    {selectedVariation.kind === "VIDEO" ? (
+                      <video
+                        src={selectedVariation.media?.url || selectedVariation.url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={selectedVariation.media?.url || selectedVariation.url}
+                        alt={selectedVariation.name}
+                        className="h-full w-full object-contain"
+                      />
+                    )}
                   </div>
                 ) : (
                   <div className="flex min-h-60 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No image generated. This variation contains copy only.
+                    No media generated. This variation contains copy only.
                   </div>
                 )}
                 <p className="mt-2 text-[11px] text-slate-500">
@@ -1533,6 +1617,12 @@ function Page() {
                 </div>
               </div>
             </div>
+
+            {assetSaveMessage && (
+              <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800">
+                {assetSaveMessage}
+              </p>
+            )}
 
             {/* Google Ads pack */}
             {selectedPlatforms.includes("googleAds") && selectedVariation.googlePack && (
@@ -1580,6 +1670,24 @@ function Page() {
                           <p className="text-xs text-slate-800">{description}</p>
                           <p className="mt-1 text-[10px] text-slate-500">{description.length}/90 characters</p>
                         </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {!!selectedVariation.googleExtensions?.length && (
+                  <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3">
+                    <p className="text-xs font-bold text-slate-800">
+                      Google Ads Callout extensions ({selectedVariation.googleExtensions.length})
+                    </p>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      These are separate Asset Library extension records. They are included when you use the Save to Assets action above.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {selectedVariation.googleExtensions.map((extension) => (
+                        <span key={extension.id} className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800">
+                          {extension.text} · {extension.text.length}/25
+                        </span>
                       ))}
                     </div>
                   </div>

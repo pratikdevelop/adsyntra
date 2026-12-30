@@ -774,6 +774,10 @@ export async function executeAiTask<T = unknown>(
           : input.request.user,
         userId,
         requestId,
+        responseFormat: input.request.responseFormat
+          ?? (definition.strictResponseFormat && definition.strictResponseModels?.includes(model)
+            ? definition.strictResponseFormat
+            : { type: "json_object" }),
         feature: definition.id,
         taskId: definition.id,
         promptId: definition.promptId,

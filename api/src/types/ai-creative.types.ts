@@ -427,6 +427,9 @@ export interface GenerateCreativeBody {
 
   textOnly?: boolean;
 
+  /** Standalone AI Creative Studio may request factual Google Callout suggestions. */
+  includeGoogleExtensions?: boolean;
+
   /** Campaign formats for which AI creatives are requested. */
 
   creativeTargets?: CreativeGenerationTarget[];
@@ -684,6 +687,9 @@ export interface GeneratedCapabilityCopy {
   adFormat: string;
 
   texts: GeneratedCapabilityCopyText[];
+
+  /** Optional Google extension suggestions generated only when explicitly requested. */
+  googleExtensions?: GeneratedGoogleExtension[];
 }
 
 /* -------------------------------------------------------------------------- */

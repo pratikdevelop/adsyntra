@@ -40,6 +40,8 @@ export type ProviderDraftFieldValue = string | number | boolean | string[] | nul
 export interface ProviderDraftOption {
   value: string;
   label: string;
+  /** Provider-returned media metadata needed to build a complete native creative. */
+  metadata?: { thumbnailUrl?: string };
 }
 
 export interface ProviderDraftLookupOptions {
@@ -113,7 +115,7 @@ export interface ProviderCampaignDraft {
   fields: ProviderDraftField[];
   readiness: ProviderDraftReadiness;
   reasons: string[];
-  liveCreateScope: "REGISTRY_IMPLEMENTED" | "GUARDED_META_SINGLE_IMAGE" | "NOT_ENABLED";
+  liveCreateScope: "REGISTRY_IMPLEMENTED" | "GUARDED_META_SINGLE_IMAGE" | "GUARDED_META_FORMAT" | "NOT_ENABLED";
   accountConnectionRequired: boolean;
   providerMutationAllowed: false;
 }
@@ -919,11 +921,16 @@ function googleFields(
 
 function isMetaGuardedLiveCandidate(blueprint: AiCampaignBlueprint, resolution: AiCampaignCapabilityResolution["providers"]["metaAds"]): boolean {
   const recommendation = blueprint.providerRecommendations.metaAds;
+  const creativeFormat = recommendation.creativeApproach.trim().toUpperCase();
+  // This onboarding provider-draft path currently has complete media handoff
+  // for Single Image and Single Video. Carousel and Catalog stay blocked here
+  // until their own ordered-card/feed handoff milestones are complete.
+  if (!["SINGLE_IMAGE", "SINGLE_VIDEO"].includes(creativeFormat)) return false;
   return isMetaGuardedLiveCreateCandidate({
     objective: recommendation.objective,
     optimizationGoal: resolution.selectedOptimizationIntent,
     destinationType: recommendation.destination,
-    creativeFormat: recommendation.creativeApproach,
+    creativeFormat,
     buyingType: "AUCTION",
   });
 }
@@ -933,6 +940,7 @@ function metaFields(
   resolution: AiCampaignCapabilityResolution["providers"]["metaAds"],
 ): ProviderDraftField[] {
   const recommendation = blueprint.providerRecommendations.metaAds;
+  const creativeFormat = recommendation.creativeApproach.trim().toUpperCase();
   const guardedCandidate = isMetaGuardedLiveCandidate(blueprint, resolution);
   const destination = recommendation.destination === "WEBSITE" ? "WEBSITE" :
     recommendation.destination === "INSTANT_FORM" ? "INSTANT_FORM" : null;
@@ -1147,10 +1155,14 @@ function metaFields(
       required: destination === "INSTANT_FORM",
       note: "Must be selected from forms owned by the selected Page.",
     }),
-    field("ads[0].creative.format", "Creative format", "CREATIVE", guardedCandidate ? "SYSTEM_DERIVED" : "UNSUPPORTED", guardedCandidate ? "SINGLE_IMAGE" : recommendation.creativeApproach, {
+    field("ads[0].creative.format", "Creative format", "CREATIVE", guardedCandidate ? "SYSTEM_DERIVED" : "UNSUPPORTED", creativeFormat || recommendation.creativeApproach, {
       required: true,
       editable: false,
-      note: "Only the Single Image creative format is enabled in the current guarded live-creation path.",
+      note: guardedCandidate
+        ? creativeFormat === "SINGLE_VIDEO"
+          ? "Single Video is available only for a compatible Website or Page-owned Instant Form combination. The selected video must be processed by Meta and have an HTTPS thumbnail before creative validation; live creation remains behind META_VIDEO_LIVE_CREATION_ENABLED."
+          : "Single Image is available only for combinations in the guarded Meta objective/optimization/destination matrix."
+        : "This Meta creative format or objective/optimization/destination combination is not enabled in the current onboarding handoff. Carousel and Catalog require their separate integration milestones.",
     }),
     field("ads[0].creative.primaryText", "Primary text", "CREATIVE", "AI_PROPOSABLE", blueprint.messaging.primaryTexts[0] ?? null, {
       required: true,
@@ -1168,10 +1180,19 @@ function metaFields(
       constraints: { acceptedValues: ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_QUOTE", "DOWNLOAD", "INSTALL_MOBILE_APP", "APPLY_NOW", "SUBSCRIBE", "MESSAGE_PAGE", "INSTAGRAM_MESSAGE", "WHATSAPP_MESSAGE"] },
       note: "Choose a CTA compatible with the selected destination and objective.",
     }),
-    field("ads[0].creative.image", "Meta account image asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: true,
-      note: "Select an image already uploaded to the selected Meta Ad Account. The selected provider image hash is passed directly to the native AdCreative DTO.",
-    }),
+    ...(creativeFormat === "SINGLE_VIDEO"
+      ? [
+          field("ads[0].creative.video", "Meta account video asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
+            required: true,
+            note: "Select a processed video owned by the selected Meta Ad Account, or upload a private Asset Library VIDEO after explicit confirmation. The provider video ID and its HTTPS thumbnail are passed together to the native AdCreative DTO.",
+          }),
+        ]
+      : [
+          field("ads[0].creative.image", "Meta account image asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
+            required: true,
+            note: "Select an image already uploaded to the selected Meta Ad Account. The selected provider image hash is passed directly to the native AdCreative DTO.",
+          }),
+        ]),
     field("adSets[0].advantageAudience.enabled", "Advantage+ audience", "AD_SET", "ADVERTISER_REQUIRED", null, {
       note: "Choose explicitly whether Meta may use Advantage+ audience controls. This is not inferred by AI.",
     }),
@@ -1792,7 +1813,10 @@ function buildProviderDraft(
         ["SEARCH", "DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN", "APP"].includes(campaignType ?? "")
         ? "REGISTRY_IMPLEMENTED" : "NOT_ENABLED"
       : isMetaGuardedLiveCandidate(blueprint, capability)
-        ? "GUARDED_META_SINGLE_IMAGE" : "NOT_ENABLED",
+        ? blueprint.providerRecommendations.metaAds.creativeApproach.trim().toUpperCase() === "SINGLE_IMAGE"
+          ? "GUARDED_META_SINGLE_IMAGE"
+          : "GUARDED_META_FORMAT"
+        : "NOT_ENABLED",
     accountConnectionRequired: status === "NEEDS_ACCOUNT",
     providerMutationAllowed: false,
   };

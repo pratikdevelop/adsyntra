@@ -360,6 +360,72 @@ test("maps verified Meta included and excluded geographic resources to provider-
   });
 });
 
+test("maps a selected Meta Single Video and its provider-returned HTTPS thumbnail together", () => {
+  const meta = {
+    ...draft(),
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    fields: [
+      { path: "campaign.providerAccountId", value: "act_456", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "campaign.objective", value: "OUTCOME_TRAFFIC", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "adSets[0].destinationType", value: "WEBSITE", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "ads[0].creative.format", value: "SINGLE_VIDEO", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      {
+        path: "ads[0].creative.video",
+        value: "1234567890",
+        required: true,
+        blocking: false,
+        state: "RESOLVED",
+        requiresConfirmation: false,
+        options: [{
+          value: "1234567890",
+          label: "Product demonstration · 1080×1920",
+          metadata: { thumbnailUrl: "https://scontent.example.test/video-thumbnail.jpg" },
+        }],
+      },
+    ] as ProviderCampaignDraft["fields"],
+  } as ProviderCampaignDraft;
+  const request = buildProviderDraftValidationRequest({
+    blueprint,
+    providerDrafts: drafts(meta),
+    providers: ["metaAds"],
+  });
+  assert.deepEqual(request.providers.metaAds?.configuration.creative, {
+    format: "SINGLE_VIDEO",
+    videoId: "1234567890",
+    videoThumbnailUrl: "https://scontent.example.test/video-thumbnail.jpg",
+  });
+});
+
+test("rejects a Meta video option without a provider-returned HTTPS thumbnail", () => {
+  const meta = {
+    ...draft(),
+    provider: "metaAds",
+    campaignType: "CAMPAIGN",
+    fields: [
+      { path: "campaign.providerAccountId", value: "act_456", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "campaign.objective", value: "OUTCOME_TRAFFIC", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "adSets[0].destinationType", value: "WEBSITE", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      { path: "ads[0].creative.format", value: "SINGLE_VIDEO", required: true, blocking: false, state: "RESOLVED", requiresConfirmation: false },
+      {
+        path: "ads[0].creative.video",
+        value: "1234567890",
+        required: true,
+        blocking: false,
+        state: "RESOLVED",
+        requiresConfirmation: false,
+        options: [{ value: "1234567890", label: "Video without thumbnail" }],
+      },
+    ] as ProviderCampaignDraft["fields"],
+  } as ProviderCampaignDraft;
+  assert.throws(
+    () => buildProviderDraftValidationRequest({ blueprint, providerDrafts: drafts(meta), providers: ["metaAds"] }),
+    (error: unknown) => error instanceof ProviderDraftHandoffError &&
+      error.statusCode === 409 &&
+      error.fieldPaths.includes("ads[0].creative.video"),
+  );
+});
+
 test("rejects prototype-polluting provider field paths", () => {
   const unsafe = draft({
     fields: [

@@ -424,10 +424,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isValidHttpUrl(value: string): boolean {
   try {
     const parsed = new URL(value.trim());
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      !parsed.username &&
+      !parsed.password
+    );
   } catch {
     return false;
   }
+}
+
+function normalizeSafeHttpUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim() || !isValidHttpUrl(value)) {
+    return undefined;
+  }
+  return value.trim();
 }
 
 async function getAudioDurationSeconds(url: string): Promise<number | undefined> {
@@ -1010,7 +1021,7 @@ function Page() {
             mediaProvider: selectedVariation.media?.provider ?? selectedVariation.imageProvider,
             businessName: businessName.trim() || undefined,
             productHint: productHint.trim() || undefined,
-            websiteUrl: websiteUrl.trim() || undefined,
+            websiteUrl: normalizeSafeHttpUrl(websiteUrl),
             industry: industry.trim() || undefined,
             businessModel: businessModel.trim() || undefined,
             targetAudience: targetAudience.trim() || undefined,
@@ -1225,7 +1236,7 @@ function Page() {
         mediaProvider: asset.media.provider,
         businessName: readContextText(brandContext.businessName),
         productHint: readContextText(brandContext.productHint),
-        websiteUrl: readContextText(brandContext.websiteUrl),
+        websiteUrl: normalizeSafeHttpUrl(brandContext.websiteUrl),
         industry: readContextText(brandContext.industry),
         businessModel: readContextText(brandContext.businessModel),
         targetAudience: readContextText(brandContext.targetCustomer),
@@ -2430,7 +2441,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
         brandContext: {
           businessName: businessName.trim() || undefined,
           productHint: productHint.trim() || undefined,
-          websiteUrl: websiteUrl.trim() || undefined,
+          websiteUrl: normalizeSafeHttpUrl(websiteUrl),
           businessDescription: businessDescription.trim() || undefined,
           industry: industry.trim() || undefined,
           businessModel: businessModel.trim() || undefined,
@@ -4191,7 +4202,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
                       Google Ads Callout extensions ({selectedVariation.googleExtensions.length})
                     </p>
                     <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                      These are separate Asset Library extension records. They are included when you use the Save to Assets action above.
+                      These are separate Asset Library extension records. They are included when you use the Approve & save to Assets action above.
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {selectedVariation.googleExtensions.map((extension) => (

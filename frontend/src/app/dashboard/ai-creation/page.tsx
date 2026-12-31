@@ -997,6 +997,34 @@ function Page() {
       let mediaSaved = !needsMediaSave;
       if (needsMediaSave && mediaUrl) {
         try {
+          const variationCreativeProvenance = {
+            generationId: variationGenerationId,
+            campaignType: googleCampaignType,
+            campaignObjective: campaignObjective || undefined,
+            demandGenFormat: googleDemandGenFormat,
+            creativeKind: selectedVariation.kind,
+            aspectRatio: selectedVariation.media?.aspectRatio ?? selectedVariation.aspectRatio,
+            mediaProvider: selectedVariation.media?.provider ?? selectedVariation.imageProvider,
+            businessName: businessName.trim() || undefined,
+            productHint: productHint.trim() || undefined,
+            websiteUrl: websiteUrl.trim() || undefined,
+            industry: industry.trim() || undefined,
+            businessModel: businessModel.trim() || undefined,
+            targetAudience: targetAudience.trim() || undefined,
+            differentiator: differentiator.trim() || undefined,
+            workflow: customerWorkflow.trim() || undefined,
+            offer: offerDetails.trim() || undefined,
+            keyMessage: keyMessage.trim() || undefined,
+            serviceAreas,
+            referenceImageUrls: selectedReferenceImageUrls.filter((url) => {
+              try {
+                const parsed = new URL(url);
+                return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+              } catch {
+                return false;
+              }
+            }).slice(0, 12),
+          };
           const file = await generatedMediaToFile(
             mediaUrl,
             selectedVariation.name,
@@ -1009,6 +1037,7 @@ function Page() {
             origin: "AI_STUDIO",
             prompt: selectedVariation.prompt,
             platformTargets: selectedVariation.mediaOnly ? [] : selectedPlatforms,
+            creativeProvenance: variationCreativeProvenance,
             durationSeconds: selectedVariation.kind === "VIDEO"
               ? selectedVariation.media?.durationSeconds
               : undefined,
@@ -1153,6 +1182,54 @@ function Page() {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again to save assets.");
 
+      const generationRequest = lastCampaignGenerationRequestRef.current ?? {};
+      const brandContext = isRecord(generationRequest.brandContext)
+        ? generationRequest.brandContext
+        : {};
+      const readContextText = (value: unknown): string | undefined =>
+        typeof value === "string" && value.trim() ? value.trim() : undefined;
+      const readContextList = (value: unknown): string[] | undefined =>
+        Array.isArray(value)
+          ? value.filter((item): item is string =>
+              typeof item === "string" && item.trim().length > 0,
+            ).map((item) => item.trim()).slice(0, 20)
+          : undefined;
+      const referenceImageUrls = (readContextList(brandContext.referenceImageUrls) ?? [])
+        .filter((url) => {
+          try {
+            const parsed = new URL(url);
+            return parsed.protocol === "https:" && !parsed.username && !parsed.password;
+          } catch {
+            return false;
+          }
+        })
+        .slice(0, 12);
+      const creativeProvenance = {
+        generationId: asset.generationId,
+        capabilityId: asset.capabilityId,
+        requirementId: asset.requirementId,
+        targetId: asset.targetId,
+        role: asset.role,
+        assetIndex: asset.assetIndex,
+        campaignType: readContextText(generationRequest.campaignType),
+        campaignObjective: readContextText(generationRequest.campaignObjective),
+        demandGenFormat: readContextText(generationRequest.demandGenFormat),
+        creativeKind: asset.mediaType ?? asset.media.type,
+        aspectRatio: asset.media.aspectRatio,
+        mediaProvider: asset.media.provider,
+        businessName: readContextText(brandContext.businessName),
+        productHint: readContextText(brandContext.productHint),
+        websiteUrl: readContextText(brandContext.websiteUrl),
+        industry: readContextText(brandContext.industry),
+        businessModel: readContextText(brandContext.businessModel),
+        targetAudience: readContextText(brandContext.targetCustomer),
+        differentiator: readContextText(brandContext.differentiator),
+        workflow: readContextText(brandContext.workflow),
+        offer: readContextText(brandContext.offer),
+        keyMessage: readContextText(brandContext.keyMessage),
+        serviceAreas: readContextList(brandContext.serviceAreas),
+        referenceImageUrls,
+      };
       const file = await generatedMediaToFile(
         asset.media.url,
         asset.name,
@@ -1169,6 +1246,7 @@ function Page() {
         origin: "AI_STUDIO",
         prompt: asset.prompt,
         platformTargets: selectedPlatforms,
+        creativeProvenance,
         durationSeconds: asset.mediaType === "VIDEO" && "durationSeconds" in asset.media &&
           typeof asset.media.durationSeconds === "number"
           ? asset.media.durationSeconds

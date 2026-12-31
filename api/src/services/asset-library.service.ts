@@ -1531,8 +1531,16 @@ export async function createUploadedAsset(
         input.kind === "LOGO" && origin === "AI_STUDIO"
           ? "DRAFT"
           : "APPROVED",
-      reviewedAt: null,
-      reviewedByUserId: null,
+      // Saving reviewed AI Studio media is an explicit approval action.
+      // AI logo concepts retain their separate DRAFT review requirement.
+      reviewedAt:
+        origin === "AI_STUDIO" && input.kind !== "LOGO"
+          ? new Date()
+          : null,
+      reviewedByUserId:
+        origin === "AI_STUDIO" && input.kind !== "LOGO"
+          ? ownerUserId
+          : null,
       prompt,
       platformTargets,
 

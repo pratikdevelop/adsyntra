@@ -2985,7 +2985,7 @@ function Page() {
                         disabled={savingAsset || saved}
                         className="rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {saved ? "Saved to Asset Library" : savingAsset ? "Saving…" : "Save audio to Asset Library"}
+                        {saved ? "Approved & saved" : savingAsset ? "Saving…" : "Approve & save audio to Asset Library"}
                       </button>
                     </div>
                   </article>
@@ -3131,7 +3131,7 @@ function Page() {
                             ? "Saving..."
                             : asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO"
                               ? "Render video before saving"
-                              : "Save to Assets"}
+                              : "Approve & save to Assets"}
                       </button>
                     </div>
                   </article>
@@ -3243,7 +3243,7 @@ function Page() {
                     ? "Saved to Assets"
                     : savingAsset
                       ? "Saving..."
-                      : "Save to Assets"}
+                      : "Approve & save to Assets"}
                 </button>
               </div>
             </div>

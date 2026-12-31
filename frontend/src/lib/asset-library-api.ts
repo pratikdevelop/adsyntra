@@ -227,6 +227,7 @@ export interface AssetCreativeProvenance {
   keyMessage?: string | null;
   serviceAreas?: string[];
   referenceImageUrls?: string[];
+  referenceAssetIds?: string[];
 }
 
 /* -------------------------------------------------------------------------- */

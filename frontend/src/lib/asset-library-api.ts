@@ -209,6 +209,7 @@ export interface AssetCreativeProvenance {
   role?: string | null;
   assetIndex?: number | null;
   campaignType?: string | null;
+  adFormat?: string | null;
   campaignObjective?: string | null;
   demandGenFormat?: string | null;
   creativeKind?: "IMAGE" | "VIDEO" | null;

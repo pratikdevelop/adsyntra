@@ -31,6 +31,7 @@ import {
   createUploadedAsset,
   deleteAsset,
   getAsset,
+  getAssetVersions,
   getAssetContent,
   getAssetStats,
   listAssets,
@@ -1409,6 +1410,28 @@ router.get(
       return res.status(200).json({
         success: true,
         stats,
+      });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  },
+);
+
+/* -------------------------------------------------------------------------- */
+/* GET /api/assets/:assetId/versions                                          */
+/* -------------------------------------------------------------------------- */
+
+router.get(
+  "/:assetId/versions",
+  async (req: Request, res: Response) => {
+    const userId = requireAuthenticatedUser(req, res);
+    if (!userId) return;
+
+    try {
+      const versions = await getAssetVersions(userId, req.params.assetId);
+      return res.status(200).json({
+        success: true,
+        versions,
       });
     } catch (error) {
       return sendServiceError(res, error);

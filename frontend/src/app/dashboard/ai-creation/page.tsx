@@ -865,6 +865,7 @@ function Page() {
             ...(musicPrompt ? { prompt: musicPrompt } : {}),
             ...(businessContext ? { businessContext } : {}),
             ...(durationPreset ? { durationPreset } : {}),
+            ...(businessContext ? { businessContext } : {}),
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
             media: {
@@ -1510,10 +1511,15 @@ function Page() {
         file,
         origin: "AI_STUDIO",
         prompt: track.kind === "VOICEOVER"
-          ? `AI-generated voiceover. Language: ${track.language || "auto"}. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}\\nBusiness context: ${track.businessContext || ""}`
+          ? `AI-generated voiceover. Language: ${track.language || "auto"}. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}
+Business context: ${track.businessContext || ""}`
           : track.kind === "AI_MUSIC"
-            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}\\nBusiness context: ${track.businessContext || ""}\\nDuration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`
-            : `Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.\\nBusiness context: ${track.businessContext || ""}\\nDuration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`,
+            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}
+Business context: ${track.businessContext || ""}
+Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`
+            : `Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.
+Business context: ${track.businessContext || ""}
+Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`,
         platformTargets: [],
         durationSeconds: track.media.durationSeconds,
         idempotencyKey: `ai-studio-audio:${track.id}`,
@@ -3503,13 +3509,13 @@ function Page() {
                         <p className="truncate text-sm font-semibold text-slate-900">{track.name}</p>
                         <p className="mt-1 text-[10px] text-slate-500">
                           {track.kind === "VOICEOVER"
-                            ? `Voiceover · ${track.voice || "preset voice"}`
+                            ? `Voiceover · ${track.voice || "preset voice"} · ${track.language || "language not set"}`
                             : track.kind === "AI_MUSIC"
                               ? "AI-generated instrumental music"
                               : track.kind === "INSTRUMENTAL"
                                 ? "Local procedural instrumental"
                                 : "Saved audio asset"}
-                          {track.media.durationSeconds ? ` · ${track.media.durationSeconds}s` : " · duration not recorded"}
+                          {track.media.durationSeconds ? ` · ${track.media.durationSeconds}s` : " · duration not verified"}
                           { ` · ${track.media.mimeType} · ${(track.media.fileSizeBytes / 1024).toFixed(0)} KB`}
                         </p>
                         {track.script && (
@@ -3524,10 +3530,24 @@ function Page() {
                     </div>
                     <audio src={track.media.url} controls preload="metadata" className="w-full" />
                     <div className="flex flex-wrap gap-2">
+                      {["VOICEOVER", "AI_MUSIC", "INSTRUMENTAL"].includes(track.kind) && (
+                        <button
+                          type="button"
+                          onClick={() => void regenerateAudioTrack(track)}
+                          disabled={isGeneratingAudio}
+                          className="rounded-lg border border-slate-300 px-3 py-2 text-[11px] font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isGeneratingAudio ? "Generating…" : "Regenerate"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
                           const duration = track.media.durationSeconds;
+                          if (!duration) {
+                            setAssetSaveMessage("Audio duration could not be verified. Regenerate or replace this track before using it in a video.");
+                            return;
+                          }
                           if (track.kind === "VOICEOVER" && !duration) {
                             setAssetSaveMessage("Voiceover duration could not be verified. Preview or regenerate the track before using it in a video.");
                             return;
@@ -3543,7 +3563,7 @@ function Page() {
                           setSelectedAudioTrackId(track.id);
                           setIncludeVideoAudio(true);
                         }}
-                        disabled={track.kind === "VOICEOVER" && (!track.media.durationSeconds || track.media.durationSeconds > 19.75)}
+                        disabled={!track.media.durationSeconds || (track.kind === "VOICEOVER" && track.media.durationSeconds > 19.75)}
                         className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {selected ? "Selected" : "Use in video"}
@@ -3590,7 +3610,26 @@ function Page() {
               placeholder="Write the exact words the narrator should speak. Review claims, offers and pronunciation before generating."
               className={`${INPUT_CLASS} mt-1 min-h-24 resize-y`}
             />
-            <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={LABEL_CLASS}>Voiceover language (review label)</label>
+                <select
+                  value={voiceoverLanguage}
+                  onChange={(event) => setVoiceoverLanguage(event.target.value)}
+                  disabled={isGeneratingAudio}
+                  className={INPUT_CLASS}
+                >
+                  <option value="auto">Use the language written in the script</option>
+                  <option value="en">English</option>
+                  <option value="hi">Hindi</option>
+                  <option value="es">Spanish</option>
+                  <option value="fr">French</option>
+                  <option value="de">German</option>
+                  <option value="pt">Portuguese</option>
+                  <option value="ar">Arabic</option>
+                  <option value="ja">Japanese</option>
+                </select>
+              </div>
               <div>
                 <label className={LABEL_CLASS}>Voice preset</label>
                 <select
@@ -3617,7 +3656,7 @@ function Page() {
               </button>
             </div>
             <p className="mt-2 text-[10px] leading-4 text-slate-500">
-              {voiceoverScript.length.toLocaleString()} / 4,000 characters. The TTS model reads the text as written; it does not independently verify claims or create a voice clone.
+              {voiceoverScript.length.toLocaleString()} / 4,000 characters. The language choice is saved as review metadata; the current speech request sends the script and voice preset, not a separate language-control parameter. Write the script in the intended language. The TTS model does not verify claims or clone a voice.
             </p>
           </div>
         </section>

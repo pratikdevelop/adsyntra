@@ -110,6 +110,38 @@ test("rejects invalid version numbers for asset revisions", () => {
   assert.ok(asset.validateSync());
 });
 
+test("defaults legacy assets to an ungrouped first version", () => {
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Legacy uploaded image",
+    kind: "IMAGE",
+    origin: "MANUAL",
+    mimeType: "image/png",
+    sizeBytes: 1_024,
+  });
+
+  assert.equal(asset.validateSync(), undefined);
+  assert.equal(asset.versionGroupId, null);
+  assert.equal(asset.versionNumber, 1);
+  assert.equal(asset.replacesAssetId, null);
+});
+
+test("rejects an overlong asset version group identifier", () => {
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Invalid version group",
+    kind: "IMAGE",
+    origin: "MANUAL",
+    mimeType: "image/png",
+    sizeBytes: 1_024,
+    versionGroupId: "v".repeat(65),
+    versionNumber: 1,
+  });
+
+  assert.ok(asset.validateSync());
+});
+
+
 
 test("stores structured AI creative provenance with reference image origins", () => {
   const provenance = {

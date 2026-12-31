@@ -309,7 +309,7 @@ function normalizeAssetCreativeProvenance(
   const input = value as unknown as Record<string, unknown>;
   const allowedKeys = new Set([
     "generationId", "capabilityId", "requirementId", "targetId",
-    "role", "assetIndex", "campaignType", "campaignObjective",
+    "role", "assetIndex", "campaignType", "adFormat", "campaignObjective",
     "demandGenFormat", "creativeKind", "aspectRatio", "mediaProvider",
     "businessName", "productHint", "websiteUrl", "industry",
     "businessModel", "targetAudience", "differentiator", "workflow",
@@ -328,6 +328,7 @@ function normalizeAssetCreativeProvenance(
     targetId: 160,
     role: 80,
     campaignType: 100,
+    adFormat: 120,
     campaignObjective: 100,
     demandGenFormat: 100,
     aspectRatio: 32,
@@ -357,6 +358,22 @@ function normalizeAssetCreativeProvenance(
     }
     if (normalized) {
       (output as Record<string, unknown>)[key] = normalized;
+    }
+  }
+
+  if (output.websiteUrl) {
+    let parsedWebsiteUrl: URL;
+    try {
+      parsedWebsiteUrl = new URL(output.websiteUrl);
+    } catch {
+      throw new AssetLibraryServiceError("creativeProvenance.websiteUrl must be an HTTP or HTTPS URL.");
+    }
+    if (
+      (parsedWebsiteUrl.protocol !== "http:" && parsedWebsiteUrl.protocol !== "https:") ||
+      parsedWebsiteUrl.username ||
+      parsedWebsiteUrl.password
+    ) {
+      throw new AssetLibraryServiceError("creativeProvenance.websiteUrl must be an HTTP or HTTPS URL without credentials.");
     }
   }
 

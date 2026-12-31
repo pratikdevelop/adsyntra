@@ -255,6 +255,7 @@ type GeneratedCreativeAsset = {
   media: GeneratedMedia;
   mediaType?: "IMAGE" | "VIDEO";
   motionSceneMedia?: GeneratedMedia[];
+  motionSceneIndexes?: number[];
   mediaGenerationError?: string;
   prompt: string;
   generatedAt: string;
@@ -266,6 +267,20 @@ const STORYBOARD_FRAME_LABELS = [
   "Product or service detail",
   "Closing hero",
 ] as const;
+
+function getStoryboardFrameMedia(
+  asset: Pick<GeneratedCreativeAsset, "motionSceneMedia" | "motionSceneIndexes">,
+  frameIndex: number,
+): GeneratedMedia | undefined {
+  const frames = asset.motionSceneMedia ?? [];
+  const indexes = asset.motionSceneIndexes;
+  if (Array.isArray(indexes)) {
+    const position = indexes.indexOf(frameIndex);
+    return position >= 0 ? frames[position] : undefined;
+  }
+  // Backward compatibility for responses generated before explicit frame indexes.
+  return frames[frameIndex];
+}
 
 type GeneratedCapabilityText = {
   capabilityId: string;
@@ -1043,21 +1058,35 @@ function Page() {
         candidate.requirementId === asset.requirementId &&
         (asset.targetId ? candidate.targetId === asset.targetId : !candidate.targetId),
       );
-      const replacementFrame = replacementAsset?.motionSceneMedia?.[frameIndex];
+      const replacementFrame = replacementAsset
+        ? getStoryboardFrameMedia(replacementAsset, frameIndex)
+        : undefined;
       if (!replacementFrame?.url || replacementFrame.isPlaceholder) {
         throw new Error(`The AI provider did not return a usable replacement for the ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame.`);
       }
 
       setGeneratedAssets((current) => current.map((item) => {
         if (item.id !== asset.id) return item;
-        const frames = [...(item.motionSceneMedia ?? [])];
-        frames[frameIndex] = replacementFrame;
-        const validFrameCount = frames.filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder).length;
-        const firstFrame = frames.find((frame) => Boolean(frame?.url) && !frame.isPlaceholder);
+        const indexedFrames = new Map<number, GeneratedMedia>();
+        const previousFrames = item.motionSceneMedia ?? [];
+        const previousIndexes = item.motionSceneIndexes ??
+          previousFrames.map((_, index) => index);
+        previousIndexes.forEach((index, position) => {
+          const frame = previousFrames[position];
+          if (frame?.url && !frame.isPlaceholder) indexedFrames.set(index, frame);
+        });
+        indexedFrames.set(frameIndex, replacementFrame);
+        const orderedFrames = [...indexedFrames.entries()]
+          .sort(([left], [right]) => left - right);
+        const validFrameCount = orderedFrames.filter(([index, frame]) =>
+          index >= 0 && index < STORYBOARD_FRAME_LABELS.length && Boolean(frame.url) && !frame.isPlaceholder,
+        ).length;
+        const firstFrame = indexedFrames.get(0) ?? orderedFrames[0]?.[1];
         return {
           ...item,
           ...(firstFrame ? { media: firstFrame } : {}),
-          motionSceneMedia: frames,
+          motionSceneMedia: orderedFrames.map(([, frame]) => frame),
+          motionSceneIndexes: orderedFrames.map(([index]) => index),
           mediaGenerationError: validFrameCount < STORYBOARD_FRAME_LABELS.length
             ? "One or more storyboard frames still need to be regenerated before rendering."
             : undefined,
@@ -1073,9 +1102,11 @@ function Page() {
 
   const renderReviewedStoryboard = async (asset: GeneratedCreativeAsset) => {
     if (asset.mediaType !== "VIDEO" || renderingStoryboardAssetIds.includes(asset.id)) return;
-    const frames = (asset.motionSceneMedia ?? [])
-      .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
-      .slice(0, STORYBOARD_FRAME_LABELS.length);
+    const frames = STORYBOARD_FRAME_LABELS.map((_, index) =>
+      getStoryboardFrameMedia(asset, index),
+    ).filter((frame): frame is GeneratedMedia =>
+      Boolean(frame?.url) && !frame.isPlaceholder,
+    );
     if (frames.length !== STORYBOARD_FRAME_LABELS.length) {
       setAssetSaveMessage("Review and regenerate all three storyboard frames before rendering the video.");
       return;
@@ -1682,12 +1713,15 @@ function Page() {
       // the three frames and explicitly starts rendering after approval.
       const readyAssets: GeneratedCreativeAsset[] = validAssets.map((asset) => {
         if (asset.mediaType !== "VIDEO") return asset;
-        const frames = (asset.motionSceneMedia ?? [])
-          .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
-          .slice(0, STORYBOARD_FRAME_LABELS.length);
+        const frames = STORYBOARD_FRAME_LABELS.map((_, index) =>
+          getStoryboardFrameMedia(asset, index),
+        ).filter((frame): frame is GeneratedMedia =>
+          Boolean(frame?.url) && !frame.isPlaceholder,
+        );
+        const firstFrame = getStoryboardFrameMedia(asset, 0) ?? frames[0];
         return {
           ...asset,
-          ...(frames[0] ? { media: frames[0] } : {}),
+          ...(firstFrame ? { media: firstFrame } : {}),
           ...(frames.length < STORYBOARD_FRAME_LABELS.length
             ? {
                 mediaGenerationError: asset.mediaGenerationError ||
@@ -2694,14 +2728,21 @@ function Page() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {generatedAssets.map((asset) => {
                 const isLogoConcept = asset.role === "SQUARE_LOGO" || asset.role === "LANDSCAPE_LOGO";
+                const previewMedia = asset.mediaType === "VIDEO"
+                  ? getStoryboardFrameMedia(asset, 0)
+                  : asset.media;
+                const storyboardReady = STORYBOARD_FRAME_LABELS.every((_, index) => {
+                  const frame = getStoryboardFrameMedia(asset, index);
+                  return Boolean(frame?.url) && !frame?.isPlaceholder;
+                });
                 return (
                   <article key={asset.id} className="overflow-hidden rounded-xl border border-slate-200">
                     <div className="flex aspect-[4/3] items-center justify-center bg-slate-50 p-3">
-                      {asset.media.url ? (
-                        asset.media.type === "VIDEO" ? (
-                          <video src={asset.media.url} controls playsInline className="max-h-full max-w-full" />
+                      {previewMedia?.url ? (
+                        previewMedia.type === "VIDEO" ? (
+                          <video src={previewMedia.url} controls playsInline className="max-h-full max-w-full" />
                         ) : (
-                          <img src={asset.media.url} alt={asset.name} className="max-h-full max-w-full object-contain" />
+                          <img src={previewMedia.url} alt={asset.name} className="max-h-full max-w-full object-contain" />
                         )
                       ) : (
                         <span className="text-xs text-slate-500">Preview unavailable</span>
@@ -2732,7 +2773,7 @@ function Page() {
                           </div>
                           <div className="grid grid-cols-3 gap-2">
                             {STORYBOARD_FRAME_LABELS.map((label, index) => {
-                              const frame = asset.motionSceneMedia?.[index];
+                              const frame = getStoryboardFrameMedia(asset, index);
                               const frameReady = Boolean(frame?.url) && !frame?.isPlaceholder;
                               const lockId = `${asset.id}:${index}`;
                               const isRegenerating = regeneratingStoryboardFrameIds.includes(lockId);
@@ -2768,7 +2809,7 @@ function Page() {
                             disabled={
                               renderingStoryboardAssetIds.includes(asset.id) ||
                               regeneratingStoryboardFrameIds.some((id) => id.startsWith(`${asset.id}:`)) ||
-                              (asset.motionSceneMedia ?? []).filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder).length !== STORYBOARD_FRAME_LABELS.length
+                              !storyboardReady
                             }
                             className="w-full rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                           >

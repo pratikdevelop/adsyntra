@@ -28,6 +28,7 @@ import axios, {
 export type AssetKind =
   | "IMAGE"
   | "VIDEO"
+  | "AUDIO"
   | "LOGO"
   | "TEXT"
   | "CTA"
@@ -43,6 +44,7 @@ export type AssetOrigin =
   | "META_ADS";
 
 export type AssetProvider = "googleAds" | "metaAds";
+export type AssetReviewStatus = "DRAFT" | "APPROVED" | "REJECTED";
 
 export type GoogleAdsAssetFilter =
   | "ALL"
@@ -219,6 +221,9 @@ export interface LibraryAsset {
   textContent: string | null;
 
   origin: AssetOrigin;
+  reviewStatus: AssetReviewStatus;
+  reviewedAt: string | null;
+  reviewedByUserId: string | null;
   prompt: string | null;
 
   platformTargets: AssetProvider[];
@@ -533,13 +538,13 @@ export async function fetchMetaAdsAssets(
 /* -------------------------------------------------------------------------- */
 
 /**
- * Upload an image, logo or video file into AdSyntra-owned storage.
+ * Upload an image, logo, video or audio file into AdSyntra-owned storage.
  */
 export async function uploadAsset(
   token: string,
   input: {
     name: string;
-    kind: "IMAGE" | "VIDEO" | "LOGO";
+    kind: "IMAGE" | "VIDEO" | "LOGO" | "AUDIO";
     file: File;
     origin?: AssetOrigin;
     prompt?: string;

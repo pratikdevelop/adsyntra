@@ -575,6 +575,27 @@ router.post(
             res.setHeader("Content-Disposition", "inline; filename*=UTF-8''adsyntra-voiceover.mp3");
             res.send(audio.buffer);
         } catch (error) {
+            const providerError = error as {
+                statusCode?: unknown;
+                code?: unknown;
+                message?: unknown;
+            };
+            if (
+                typeof providerError?.statusCode === "number" &&
+                providerError.statusCode >= 400 &&
+                providerError.statusCode < 600
+            ) {
+                res.status(providerError.statusCode).json({
+                    success: false,
+                    code: typeof providerError.code === "string"
+                        ? providerError.code
+                        : "AI_SPEECH_PROVIDER_ERROR",
+                    message: typeof providerError.message === "string"
+                        ? providerError.message
+                        : "Speech generation failed. Please retry.",
+                });
+                return;
+            }
             next(error);
         }
     },

@@ -15,6 +15,8 @@ export type MotionVideoResult = {
 
 type MotionVideoOptions = {
   imageUrl: string;
+  /** Ordered storyboard frames; imageUrl remains the backward-compatible fallback. */
+  imageUrls?: string[];
   aspectRatio: MotionVideoAspectRatio;
   headline: string;
   callToAction: string;
@@ -183,7 +185,7 @@ function scheduleAmbientSoundtrack(
 }
 function drawMotionFrame(
   context: CanvasRenderingContext2D,
-  image: HTMLImageElement,
+  images: HTMLImageElement[],
   width: number,
   height: number,
   progress: number,
@@ -191,42 +193,67 @@ function drawMotionFrame(
   callToAction: string,
   showTextOverlay: boolean,
 ): void {
-  const baseScale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
-  const timeline = Math.min(2.999, progress * 3);
-  const shotIndex = Math.floor(timeline);
-  const shotProgress = timeline - shotIndex;
-  const eased = shotProgress * shotProgress * (3 - 2 * shotProgress);
+  const sceneCount = Math.max(1, images.length);
+  const timeline = Math.min(sceneCount - 0.000001, progress * sceneCount);
+  const sceneIndex = Math.max(0, Math.floor(timeline));
+  const sceneProgress = timeline - sceneIndex;
+  const eased = sceneProgress * sceneProgress * (3 - 2 * sceneProgress);
   const shots = [
-    { from: 1.10, to: 1.34, xFrom: -0.055, xTo: 0.035, yFrom: 0.020, yTo: -0.025 },
-    { from: 1.32, to: 1.52, xFrom: 0.045, xTo: -0.040, yFrom: -0.020, yTo: 0.025 },
-    { from: 1.12, to: 1.38, xFrom: -0.025, xTo: 0.045, yFrom: 0.030, yTo: -0.015 },
+    { from: 1.08, to: 1.28, xFrom: -0.045, xTo: 0.025, yFrom: 0.015, yTo: -0.020 },
+    { from: 1.12, to: 1.32, xFrom: 0.035, xTo: -0.030, yFrom: -0.015, yTo: 0.020 },
+    { from: 1.06, to: 1.22, xFrom: -0.020, xTo: 0.030, yFrom: 0.020, yTo: -0.012 },
   ];
-  const shot = shots[shotIndex];
-  const breathing = Math.sin(shotProgress * Math.PI) * 0.018;
-  const zoom = shot.from + (shot.to - shot.from) * eased + breathing;
-  const horizontalDrift = (shot.xFrom + (shot.xTo - shot.xFrom) * eased) * width;
-  const verticalDrift = (shot.yFrom + (shot.yTo - shot.yFrom) * eased) * height;
-  const drawWidth = image.naturalWidth * baseScale * zoom;
-  const drawHeight = image.naturalHeight * baseScale * zoom;
-  const drawX = (width - drawWidth) / 2 + horizontalDrift;
-  const drawY = (height - drawHeight) / 2 + verticalDrift;
+
+  const drawScene = (
+    index: number,
+    localProgress: number,
+    opacity: number,
+  ) => {
+    const image = images[index];
+    if (!image) return;
+    const shot = shots[index % shots.length];
+    const localEase = localProgress * localProgress * (3 - 2 * localProgress);
+    const breathing = Math.sin(localProgress * Math.PI) * 0.012;
+    const zoom = shot.from + (shot.to - shot.from) * localEase + breathing;
+    const horizontalDrift = (shot.xFrom + (shot.xTo - shot.xFrom) * localEase) * width;
+    const verticalDrift = (shot.yFrom + (shot.yTo - shot.yFrom) * localEase) * height;
+    const baseScale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+    const drawWidth = image.naturalWidth * baseScale * zoom;
+    const drawHeight = image.naturalHeight * baseScale * zoom;
+    const drawX = (width - drawWidth) / 2 + horizontalDrift;
+    const drawY = (height - drawHeight) / 2 + verticalDrift;
+    context.save();
+    context.globalAlpha = opacity;
+    context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+    context.restore();
+  };
+
   context.clearRect(0, 0, width, height);
-  context.drawImage(image, drawX, drawY, drawWidth, drawHeight);
+  drawScene(sceneIndex, sceneProgress, 1);
+
+  // Crossfade into the next distinct storyboard frame instead of repeatedly
+  // zooming the same still for the entire video.
+  const nextSceneIndex = sceneIndex + 1;
+  const transitionProgress = Math.max(0, Math.min(1, (sceneProgress - 0.82) / 0.18));
+  if (nextSceneIndex < sceneCount && transitionProgress > 0) {
+    drawScene(nextSceneIndex, transitionProgress * 0.22, transitionProgress);
+  }
+
   context.save();
   context.globalCompositeOperation = "screen";
   const sweepX = -width * 0.65 + progress * width * 2.3;
   const sweep = context.createLinearGradient(sweepX - width * 0.20, 0, sweepX + width * 0.20, height);
   sweep.addColorStop(0, "rgba(255,255,255,0)");
-  sweep.addColorStop(0.48, "rgba(210,230,255,0.13)");
+  sweep.addColorStop(0.48, "rgba(210,230,255,0.10)");
   sweep.addColorStop(1, "rgba(255,255,255,0)");
   context.fillStyle = sweep;
   context.fillRect(0, 0, width, height);
-  for (let particle = 0; particle < 24; particle += 1) {
+  for (let particle = 0; particle < 20; particle += 1) {
     const seedX = (particle * 167.7 + 41) % width;
     const seedY = (particle * 91.3 + 23) % height;
     const x = (seedX + progress * width * (particle % 2 ? 0.12 : -0.08) + width) % width;
     const y = (seedY - progress * height * (0.08 + (particle % 5) * 0.018) + height) % height;
-    const shimmer = 0.035 + (0.5 + 0.5 * Math.sin(progress * 8 + particle)) * 0.075;
+    const shimmer = 0.03 + (0.5 + 0.5 * Math.sin(progress * 8 + particle)) * 0.06;
     context.globalAlpha = shimmer;
     context.fillStyle = "#ffffff";
     context.beginPath();
@@ -234,8 +261,6 @@ function drawMotionFrame(
     context.fill();
   }
   context.restore();
-
-  if (!showTextOverlay) return;
 
   if (!showTextOverlay) return;
 
@@ -261,8 +286,7 @@ function drawMotionFrame(
   const titleEase = 1 - Math.pow(1 - titleEntrance, 3);
   const titleTop = height * 0.69 + (1 - titleEase) * height * 0.09;
   const lineHeight = titleFontSize * 1.18;
-  const entrance = titleEase;
-  context.globalAlpha = entrance;
+  context.globalAlpha = titleEase;
   lines.forEach((line, index) => {
     context.fillText(line, left, titleTop + index * lineHeight, width * 0.84);
   });
@@ -296,7 +320,7 @@ function drawMotionFrame(
 }
 
 /**
- * Render a real browser-recorded video from a source image. MP4 is selected
+ * Render a browser-recorded video from ordered storyboard images. MP4 is selected
  * only when the current browser advertises support; WebM is the compatible
  * fallback and is already accepted by AdSyntra's Asset Library.
  */
@@ -310,7 +334,11 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
   if (typeof canvas.captureStream !== "function") throw new Error("This browser cannot record canvas video. Try the latest Chrome, Edge, or Safari.");
   const context = canvas.getContext("2d", { alpha: false });
   if (!context) throw new Error("Unable to initialize the motion-video canvas.");
-  const image = await loadImage(options.imageUrl);
+  const requestedImageUrls = (options.imageUrls?.length ? options.imageUrls : [options.imageUrl])
+    .filter((url) => typeof url === "string" && url.trim())
+    .slice(0, 3);
+  if (requestedImageUrls.length === 0) throw new Error("At least one storyboard image is required to render the video.");
+  const images = await Promise.all(requestedImageUrls.map(loadImage));
   const durationSeconds = options.durationSeconds ?? 10;
   const canvasStream = canvas.captureStream(30);
   const includeAudio = options.includeBackgroundMusic !== false;
@@ -363,7 +391,7 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
       const draw = (now: number) => {
         const progress = Math.min(1, (now - startedAt) / durationMs);
         try {
-          drawMotionFrame(context, image, width, height, progress, options.headline, options.callToAction, options.showTextOverlay !== false);
+          drawMotionFrame(context, images, width, height, progress, options.headline, options.callToAction, options.showTextOverlay !== false);
         } catch {
           if (recorder && recorder.state !== "inactive") recorder.stop();
           reject(new Error("The motion video could not be rendered."));

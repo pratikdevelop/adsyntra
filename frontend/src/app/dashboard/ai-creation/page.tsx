@@ -828,7 +828,22 @@ function Page() {
           pageSize: 24,
           kind: "AUDIO",
         });
-        const savedAudioAssets = response.assets.filter((asset) =>
+        const remainingPages = Array.from(
+          { length: Math.max(0, response.pagination.totalPages - 1) },
+          (_, index) => index + 2,
+        );
+        const laterPageResults = await Promise.all(remainingPages.map((page) =>
+          listAssets(token, {
+            page,
+            pageSize: 24,
+            kind: "AUDIO",
+          }),
+        ));
+        const allAudioAssets = [
+          ...response.assets,
+          ...laterPageResults.flatMap((pageResult) => pageResult.assets),
+        ];
+        const savedAudioAssets = allAudioAssets.filter((asset) =>
           asset.kind === "AUDIO" && Boolean(asset.contentUrl) && Boolean(asset.mimeType),
         );
 
@@ -865,7 +880,6 @@ function Page() {
             ...(musicPrompt ? { prompt: musicPrompt } : {}),
             ...(businessContext ? { businessContext } : {}),
             ...(durationPreset ? { durationPreset } : {}),
-            ...(businessContext ? { businessContext } : {}),
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
             media: {
@@ -1395,6 +1409,7 @@ function Page() {
           name: `AdSyntra instrumental ${durationPreset}s · regenerated`,
           kind: "INSTRUMENTAL",
           durationPreset,
+          businessContext: track.businessContext,
           media,
           generatedAt: new Date().toISOString(),
         };
@@ -1406,7 +1421,12 @@ function Page() {
         const endpoint = isVoiceover
           ? `${API_BASE_URL}/api/ai-creative/audio/speech`
           : `${API_BASE_URL}/api/ai-creative/audio/music`;
-        const requestBody = isVoiceover
+        const requestBody: {
+          text?: string;
+          voice?: string;
+          prompt?: string;
+          durationSeconds?: number;
+        } = isVoiceover
           ? { text: track.script || "", voice: track.voice || "alloy" }
           : {
               prompt: [
@@ -1416,10 +1436,10 @@ function Page() {
               durationSeconds: track.durationPreset ?? audioDurationSeconds,
             };
 
-        if (isVoiceover && !String(requestBody.text).trim()) {
+        if (isVoiceover && !String(requestBody.text ?? "").trim()) {
           throw new Error("This saved voiceover has no script metadata. Replace it with a new script instead.");
         }
-        if (!isVoiceover && !String(requestBody.prompt).trim()) {
+        if (!isVoiceover && !String(requestBody.prompt ?? "").trim()) {
           throw new Error("This saved AI music track has no prompt metadata. Create a new prompt instead.");
         }
 
@@ -3520,6 +3540,11 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
                         </p>
                         {track.script && (
                           <p className="line-clamp-2 text-[10px] leading-4 text-slate-500">{track.script}</p>
+                        )}
+                        {track.businessContext && (
+                          <p className="line-clamp-2 text-[10px] leading-4 text-slate-500">
+                            Context: {track.businessContext}
+                          </p>
                         )}
                       </div>
                       {selected && (

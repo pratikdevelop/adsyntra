@@ -314,7 +314,7 @@ export function normalizeAssetCreativeProvenance(
     "demandGenFormat", "creativeKind", "aspectRatio", "mediaProvider",
     "businessName", "productHint", "websiteUrl", "industry",
     "businessModel", "targetAudience", "differentiator", "workflow",
-    "offer", "keyMessage", "serviceAreas", "referenceImageUrls",
+    "offer", "keyMessage", "serviceAreas", "referenceImageUrls", "referenceAssetIds",
   ]);
   for (const key of Object.keys(input)) {
     if (!allowedKeys.has(key)) {
@@ -392,13 +392,17 @@ export function normalizeAssetCreativeProvenance(
     output.creativeKind = input.creativeKind;
   }
 
-  for (const arrayField of ["serviceAreas", "referenceImageUrls"] as const) {
+  for (const arrayField of ["serviceAreas", "referenceImageUrls", "referenceAssetIds"] as const) {
     const raw = input[arrayField];
     if (raw === undefined || raw === null) continue;
     if (!Array.isArray(raw)) {
       throw new AssetLibraryServiceError(`creativeProvenance.${arrayField} must be an array.`);
     }
-    const maxCount = arrayField === "referenceImageUrls" ? 12 : 20;
+    const maxCount = arrayField === "referenceImageUrls"
+      ? 12
+      : arrayField === "referenceAssetIds"
+        ? 3
+        : 20;
     if (raw.length > maxCount) {
       throw new AssetLibraryServiceError(`creativeProvenance.${arrayField} may contain at most ${maxCount} entries.`);
     }
@@ -407,6 +411,9 @@ export function normalizeAssetCreativeProvenance(
         throw new AssetLibraryServiceError(`creativeProvenance.${arrayField}[${index}] is invalid.`);
       }
       const normalized = item.trim();
+      if (arrayField === "referenceAssetIds" && !/^[a-f0-9]{24}$/i.test(normalized)) {
+        throw new AssetLibraryServiceError(`creativeProvenance.referenceAssetIds[${index}] must be a valid Asset Library ID.`);
+      }
       if (arrayField === "referenceImageUrls") {
         let parsed: URL;
         try {
@@ -421,7 +428,8 @@ export function normalizeAssetCreativeProvenance(
       return normalized;
     });
     if (arrayField === "serviceAreas") output.serviceAreas = values;
-    else output.referenceImageUrls = values;
+    else if (arrayField === "referenceImageUrls") output.referenceImageUrls = values;
+    else output.referenceAssetIds = values;
   }
 
   return output;

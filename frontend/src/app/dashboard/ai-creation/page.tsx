@@ -1000,6 +1000,9 @@ function Page() {
           const variationCreativeProvenance = {
             generationId: variationGenerationId,
             campaignType: googleCampaignType,
+            adFormat: selectedPlatforms.includes("metaAds")
+              ? metaCreativeFormat
+              : googleDemandGenFormat,
             campaignObjective: campaignObjective || undefined,
             demandGenFormat: googleDemandGenFormat,
             creativeKind: selectedVariation.kind,
@@ -1212,6 +1215,9 @@ function Page() {
         role: asset.role,
         assetIndex: asset.assetIndex,
         campaignType: readContextText(generationRequest.campaignType),
+        adFormat: selectedPlatforms.includes("metaAds")
+          ? metaCreativeFormat
+          : readContextText(generationRequest.demandGenFormat) ?? readContextText(generationRequest.campaignType),
         campaignObjective: readContextText(generationRequest.campaignObjective),
         demandGenFormat: readContextText(generationRequest.demandGenFormat),
         creativeKind: asset.mediaType ?? asset.media.type,

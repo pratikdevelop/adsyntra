@@ -74,3 +74,38 @@ test("rejects non-positive and excessive stored media durations", () => {
 
   assert.ok(tooLong.validateSync());
 });
+
+
+test("stores version metadata for a non-destructive asset replacement", () => {
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Hero image v2",
+    kind: "IMAGE",
+    origin: "MANUAL",
+    mimeType: "image/png",
+    sizeBytes: 1_024,
+    versionGroupId: "asset-root-123",
+    versionNumber: 2,
+    replacesAssetId: "asset-version-1",
+  });
+
+  assert.equal(asset.validateSync(), undefined);
+  assert.equal(asset.versionGroupId, "asset-root-123");
+  assert.equal(asset.versionNumber, 2);
+  assert.equal(asset.replacesAssetId, "asset-version-1");
+});
+
+test("rejects invalid version numbers for asset revisions", () => {
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Invalid version",
+    kind: "IMAGE",
+    origin: "MANUAL",
+    mimeType: "image/png",
+    sizeBytes: 1_024,
+    versionGroupId: "asset-root-123",
+    versionNumber: 0,
+  });
+
+  assert.ok(asset.validateSync());
+});

@@ -547,6 +547,7 @@ async function renderVariationMotionVideo(
   audioContext?: AudioContext,
   includeBackgroundMusic = true,
   audioTrackUrl?: string,
+  loopAudioTrack = true,
 ): Promise<CreativeVariation> {
   const source = variation.motionSourceMedia;
   const sceneMedia = (variation.motionSceneMedia ?? [])
@@ -571,6 +572,7 @@ async function renderVariationMotionVideo(
     showTextOverlay: !variation.mediaOnly,
     includeBackgroundMusic,
     audioTrackUrl,
+    loopAudioTrack,
     audioContext,
   });
   const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
@@ -1408,6 +1410,14 @@ function Page() {
       setAssetSaveMessage("Review and regenerate all three storyboard frames before rendering the video.");
       return;
     }
+    if (
+      selectedAudioTrack?.kind === "VOICEOVER" &&
+      selectedAudioTrack.media.durationSeconds &&
+      selectedAudioTrack.media.durationSeconds > videoDurationSeconds + 0.5
+    ) {
+      setAssetSaveMessage("This voiceover is longer than the selected video duration. Increase the video duration or shorten the script before rendering.");
+      return;
+    }
 
     setRenderingStoryboardAssetIds((current) => [...current, asset.id]);
     setAssetSaveMessage("");
@@ -1422,6 +1432,7 @@ function Page() {
         showTextOverlay: false,
         includeBackgroundMusic: selectedAudioTrack ? false : includeVideoAudio,
         audioTrackUrl: selectedAudioTrack?.media.url,
+        loopAudioTrack: selectedAudioTrack?.kind !== "VOICEOVER",
         audioContext: motionAudioContextRef.current ?? undefined,
       });
       setGeneratedAssets((current) => current.map((item) =>
@@ -2061,6 +2072,7 @@ function Page() {
               motionAudioContextRef.current ?? undefined,
               includeVideoAudio && !selectedAudioTrack,
               selectedAudioTrack?.media.url,
+              selectedAudioTrack?.kind !== "VOICEOVER",
             );
           } catch (error) {
             return {
@@ -3029,9 +3041,9 @@ function Page() {
 
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
           <div>
-            <h2 className="font-bold text-slate-900">Standalone instrumental audio</h2>
+            <h2 className="font-bold text-slate-900">Audio Studio · Music and voiceover</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Create an original instrumental track independently from image and storyboard generation. Preview it, save it as an AUDIO asset, or select it for a video render.
+              Create instrumental music or spoken voiceover independently from image and storyboard generation. Preview, approve and save either output as an AUDIO asset, or select it for a reviewed video render.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -3098,10 +3110,20 @@ function Page() {
                       <button
                         type="button"
                         onClick={() => {
+                          const duration = track.media.durationSeconds;
+                          if (track.kind === "VOICEOVER" && duration && duration > 20.5) {
+                            setAssetSaveMessage("This voiceover is longer than the maximum 20-second Studio video. Shorten the script before using it.");
+                            return;
+                          }
+                          if (track.kind === "VOICEOVER" && duration && duration > videoDurationSeconds + 0.5) {
+                            const nextDuration = ([10, 15, 20] as const).find((value) => value >= duration + 0.5);
+                            if (nextDuration) setVideoDurationSeconds(nextDuration);
+                          }
                           setSelectedAudioTrackId(track.id);
                           setIncludeVideoAudio(true);
                         }}
-                        className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700"
+                        disabled={track.kind === "VOICEOVER" && Boolean(track.media.durationSeconds && track.media.durationSeconds > 20.5)}
+                        className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {selected ? "Selected" : "Use in video"}
                       </button>

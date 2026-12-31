@@ -258,7 +258,14 @@ type GeneratedCreativeAsset = {
   mediaGenerationError?: string;
   prompt: string;
   generatedAt: string;
+  targetId?: string;
 };
+
+const STORYBOARD_FRAME_LABELS = [
+  "Opening hook",
+  "Product or service detail",
+  "Closing hero",
+] as const;
 
 type GeneratedCapabilityText = {
   capabilityId: string;
@@ -668,6 +675,9 @@ function Page() {
   const [generatedAssets, setGeneratedAssets] = useState<GeneratedCreativeAsset[]>([]);
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] =
     useState<GeneratedCapabilityCopy[]>([]);
+  const lastCampaignGenerationRequestRef = useRef<Record<string, unknown> | null>(null);
+  const [regeneratingStoryboardFrameIds, setRegeneratingStoryboardFrameIds] = useState<string[]>([]);
+  const [renderingStoryboardAssetIds, setRenderingStoryboardAssetIds] = useState<string[]>([]);
   const [brandIdentity, setBrandIdentity] =
     useState<CreativeBrandIdentity | null>(null);
   const [assetErrors, setAssetErrors] = useState<NonNullable<GenerateCreativeResponse["assetErrors"]>>([]);
@@ -951,6 +961,150 @@ function Page() {
     } finally {
       assetSaveLockRef.current = false;
       setSavingAsset(false);
+    }
+  };
+
+  const regenerateStoryboardFrame = async (
+    asset: GeneratedCreativeAsset,
+    frameIndex: number,
+  ) => {
+    const originalRequest = lastCampaignGenerationRequestRef.current;
+    if (
+      !originalRequest ||
+      asset.mediaType !== "VIDEO" ||
+      frameIndex < 0 ||
+      frameIndex >= STORYBOARD_FRAME_LABELS.length
+    ) {
+      setAssetSaveMessage("This storyboard is no longer available for regeneration. Generate a new video draft and try again.");
+      return;
+    }
+
+    const lockId = `${asset.id}:${frameIndex}`;
+    if (regeneratingStoryboardFrameIds.includes(lockId)) return;
+
+    const originalTargets = Array.isArray(originalRequest.creativeTargets)
+      ? originalRequest.creativeTargets as Array<Record<string, unknown>>
+      : [];
+    const originalAssetRequests = Array.isArray(originalRequest.assetRequests)
+      ? originalRequest.assetRequests as Array<Record<string, unknown>>
+      : [];
+    const creativeTargets = originalTargets.filter((target) =>
+      target.capabilityId === asset.capabilityId &&
+      (asset.targetId ? target.targetId === asset.targetId : !target.targetId),
+    );
+    const assetRequests = originalAssetRequests
+      .filter((item) =>
+        item.capabilityId === asset.capabilityId &&
+        item.requirementId === asset.requirementId &&
+        (asset.targetId ? item.targetId === asset.targetId : !item.targetId),
+      )
+      .map((item) => ({ ...item, requestedCount: 1 }));
+
+    if (!creativeTargets.length || !assetRequests.length) {
+      setAssetSaveMessage("The original campaign asset requirement could not be restored. Generate a new video draft to continue.");
+      return;
+    }
+
+    setRegeneratingStoryboardFrameIds((current) => [...current, lockId]);
+    setAssetSaveMessage("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to regenerate this storyboard frame.");
+
+      const requestBody = {
+        ...originalRequest,
+        creativeKind: "VIDEO",
+        numberOfVariations: 1,
+        textOnly: false,
+        mediaOnly: false,
+        includeGoogleExtensions: false,
+        creativeTargets,
+        assetRequests,
+      };
+      const response = await fetch(`${API_BASE_URL}/api/ai-creative/generate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(requestBody),
+        cache: "no-store",
+      });
+      const responseData: unknown = await response.json().catch(() => null);
+      if (!response.ok || !isRecord(responseData) || responseData.success !== true || !Array.isArray(responseData.generatedAssets)) {
+        const message = isRecord(responseData) && typeof responseData.message === "string"
+          ? responseData.message
+          : `Storyboard regeneration failed (HTTP ${response.status}).`;
+        throw new Error(message);
+      }
+
+      const replacementAsset = (responseData.generatedAssets as GeneratedCreativeAsset[]).find((candidate) =>
+        candidate.capabilityId === asset.capabilityId &&
+        candidate.requirementId === asset.requirementId &&
+        (asset.targetId ? candidate.targetId === asset.targetId : !candidate.targetId),
+      );
+      const replacementFrame = replacementAsset?.motionSceneMedia?.[frameIndex];
+      if (!replacementFrame?.url || replacementFrame.isPlaceholder) {
+        throw new Error(`The AI provider did not return a usable replacement for the ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame.`);
+      }
+
+      setGeneratedAssets((current) => current.map((item) => {
+        if (item.id !== asset.id) return item;
+        const frames = [...(item.motionSceneMedia ?? [])];
+        frames[frameIndex] = replacementFrame;
+        const validFrameCount = frames.filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder).length;
+        const firstFrame = frames.find((frame) => Boolean(frame?.url) && !frame.isPlaceholder);
+        return {
+          ...item,
+          ...(firstFrame ? { media: firstFrame } : {}),
+          motionSceneMedia: frames,
+          mediaGenerationError: validFrameCount < STORYBOARD_FRAME_LABELS.length
+            ? "One or more storyboard frames still need to be regenerated before rendering."
+            : undefined,
+        };
+      }));
+      setAssetSaveMessage(`The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated. Other storyboard frames were preserved.`);
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to regenerate this storyboard frame.");
+    } finally {
+      setRegeneratingStoryboardFrameIds((current) => current.filter((id) => id !== lockId));
+    }
+  };
+
+  const renderReviewedStoryboard = async (asset: GeneratedCreativeAsset) => {
+    if (asset.mediaType !== "VIDEO" || renderingStoryboardAssetIds.includes(asset.id)) return;
+    const frames = (asset.motionSceneMedia ?? [])
+      .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
+      .slice(0, STORYBOARD_FRAME_LABELS.length);
+    if (frames.length !== STORYBOARD_FRAME_LABELS.length) {
+      setAssetSaveMessage("Review and regenerate all three storyboard frames before rendering the video.");
+      return;
+    }
+
+    setRenderingStoryboardAssetIds((current) => [...current, asset.id]);
+    setAssetSaveMessage("");
+    try {
+      const media = await renderMotionVideo({
+        imageUrl: frames[0].url,
+        imageUrls: frames.map((frame) => frame.url),
+        aspectRatio: toMotionVideoAspectRatio(frames[0].aspectRatio),
+        headline: "",
+        callToAction: "",
+        durationSeconds: videoDurationSeconds,
+        showTextOverlay: false,
+        includeBackgroundMusic: includeVideoAudio,
+        audioContext: motionAudioContextRef.current ?? undefined,
+      });
+      setGeneratedAssets((current) => current.map((item) =>
+        item.id === asset.id
+          ? { ...item, media, mediaGenerationError: undefined }
+          : item,
+      ));
+      setAssetSaveMessage(`The reviewed storyboard rendered as ${media.mimeType}. Preview it before saving to your Asset Library.`);
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "The reviewed storyboard could not be rendered.");
+    } finally {
+      setRenderingStoryboardAssetIds((current) => current.filter((id) => id !== asset.id));
     }
   };
 
@@ -1473,6 +1627,7 @@ function Page() {
         creativeTargets,
         assetRequests,
       };
+      lastCampaignGenerationRequestRef.current = requestBody as unknown as Record<string, unknown>;
 
       const response = await fetch(`${API_BASE_URL}/api/ai-creative/generate`, {
         method: "POST",
@@ -1523,46 +1678,24 @@ function Page() {
           )
         : [];
 
-      // Browser recording is resource-intensive. Render video assets one at a
-      // time rather than starting several canvas/MediaRecorder pipelines at once.
-      const readyAssets: GeneratedCreativeAsset[] = [];
-      for (const asset of validAssets) {
-        if (asset.mediaType !== "VIDEO") {
-          readyAssets.push(asset);
-          continue;
-        }
+      // Keep campaign video storyboards as editable drafts. The user reviews
+      // the three frames and explicitly starts rendering after approval.
+      const readyAssets: GeneratedCreativeAsset[] = validAssets.map((asset) => {
+        if (asset.mediaType !== "VIDEO") return asset;
         const frames = (asset.motionSceneMedia ?? [])
           .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
-          .slice(0, 3);
-        if (frames.length === 0) {
-          readyAssets.push({
-            ...asset,
-            mediaGenerationError: asset.mediaGenerationError || "No production storyboard frames were returned for this video asset.",
-          });
-          continue;
-        }
-        try {
-          const media = await renderMotionVideo({
-            imageUrl: frames[0].url,
-            imageUrls: frames.map((frame) => frame.url),
-            aspectRatio: toMotionVideoAspectRatio(asset.media.aspectRatio),
-            headline: "",
-            callToAction: "",
-            durationSeconds: videoDurationSeconds,
-            showTextOverlay: false,
-            includeBackgroundMusic: includeVideoAudio,
-            audioContext: motionAudioContextRef.current ?? undefined,
-          });
-          readyAssets.push({ ...asset, media });
-        } catch (error) {
-          readyAssets.push({
-            ...asset,
-            mediaGenerationError: error instanceof Error
-              ? error.message.slice(0, 450)
-              : "The local video renderer could not assemble this storyboard.",
-          });
-        }
-      }
+          .slice(0, STORYBOARD_FRAME_LABELS.length);
+        return {
+          ...asset,
+          ...(frames[0] ? { media: frames[0] } : {}),
+          ...(frames.length < STORYBOARD_FRAME_LABELS.length
+            ? {
+                mediaGenerationError: asset.mediaGenerationError ||
+                  `Generated ${frames.length} of 3 storyboard frames. Regenerate the missing frame(s) before rendering.`,
+              }
+            : {}),
+        };
+      });
       const validCapabilityCopies = Array.isArray(data.generatedCapabilityCopies)
         ? data.generatedCapabilityCopies.filter(
             (item) =>

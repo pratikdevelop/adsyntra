@@ -123,6 +123,7 @@ function isAllowedValue<T extends readonly string[]>(
 
 interface BackendAssetRequirement {
     role: CreativeAssetRole;
+    mediaType?: "IMAGE" | "VIDEO";
     allowedAspectRatios: readonly CreativeAspectRatio[];
     minCount: number;
     maxCount: number;
@@ -256,6 +257,79 @@ const BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES: Record<
             "meta-single-primary-image": {
                 role: "PRIMARY_IMAGE",
                 allowedAspectRatios: ["1:1", "4:5", "1.91:1", "9:16"],
+                minCount: 1,
+                maxCount: 1,
+            },
+        },
+    },
+
+    "meta-single-video": {
+        platform: "metaAds",
+        campaignType: "OBJECTIVE_BASED",
+        adFormat: "SINGLE_VIDEO",
+        requirements: {
+            "meta-single-video-asset": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["1:1", "4:5", "9:16", "16:9"],
+                minCount: 1,
+                maxCount: 1,
+            },
+        },
+    },
+
+    "google-performance-max-video-assets": {
+        platform: "googleAds",
+        campaignType: "PERFORMANCE_MAX",
+        adFormat: "VIDEO_ASSETS",
+        requirements: {
+            "google-pmax-horizontal-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["16:9"],
+                minCount: 1,
+                maxCount: 1,
+            },
+            "google-pmax-square-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["1:1"],
+                minCount: 1,
+                maxCount: 1,
+            },
+            "google-pmax-vertical-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["9:16"],
+                minCount: 1,
+                maxCount: 1,
+            },
+        },
+    },
+
+    "google-demand-gen-video-responsive": {
+        platform: "googleAds",
+        campaignType: "DEMAND_GEN",
+        adFormat: "VIDEO_RESPONSIVE",
+        requirements: {
+            "google-demand-gen-horizontal-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["16:9"],
+                minCount: 1,
+                maxCount: 1,
+            },
+            "google-demand-gen-square-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["1:1"],
+                minCount: 1,
+                maxCount: 1,
+            },
+            "google-demand-gen-vertical-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["4:5"],
                 minCount: 1,
                 maxCount: 1,
             },
@@ -491,7 +565,7 @@ function validateCampaignAssetRequests(
 
     if (rawRequests.length > 0 && body.textOnly) {
         throw new Error(
-            "Image asset requests cannot be used with text-only generation.",
+            "Media asset requests cannot be used with text-only generation.",
         );
     }
 
@@ -540,9 +614,10 @@ function validateCampaignAssetRequests(
             );
         }
 
-        if (candidate.mediaType !== "IMAGE") {
+        const expectedMediaType = requirement.mediaType ?? "IMAGE";
+        if (candidate.mediaType !== expectedMediaType) {
             throw new Error(
-                "Only IMAGE asset generation is currently supported. Video generation is not available yet.",
+                `${requirementId} requires ${expectedMediaType} media generation.`,
             );
         }
 
@@ -575,7 +650,7 @@ function validateCampaignAssetRequests(
             requestedCount > requirement.maxCount
         ) {
             throw new Error(
-                `${requirementId} requires between ${Math.max(1, requirement.minCount)} and ${requirement.maxCount} generated image(s).`,
+                `${requirementId} requires between ${Math.max(1, requirement.minCount)} and ${requirement.maxCount} generated ${expectedMediaType.toLowerCase()} asset(s).`,
             );
         }
 
@@ -588,27 +663,27 @@ function validateCampaignAssetRequests(
         }
 
         requestKeys.add(requestKey);
-        totalRequestedAssets += requestedCount;
+        totalRequestedAssets += requestedCount * (expectedMediaType === "VIDEO" ? 3 : 1);
 
         assetRequests.push({
             capabilityId,
             ...(targetId ? { targetId } : {}),
             requirementId,
             requestedCount,
-            mediaType: "IMAGE",
+            mediaType: expectedMediaType,
             aspectRatio: candidate.aspectRatio,
         });
     }
 
     if (totalRequestedAssets > MAX_GENERATED_ASSETS_PER_REQUEST) {
         throw new Error(
-            `A single generation request can generate at most ${MAX_GENERATED_ASSETS_PER_REQUEST} images. Split larger asset requests into batches.`,
+            `A single generation request can generate at most ${MAX_GENERATED_ASSETS_PER_REQUEST} media-generation frames. Split larger asset requests into batches.`,
         );
     }
 
     /*
-     * Once a target requests images, all mandatory image groups for that
-     * target must be included. Optional groups, such as PMax portrait images,
+     * Once a target requests media, all mandatory media groups for that
+     * target must be included. Optional requirements can be omitted.
      * can be omitted.
      */
     if (assetRequests.length > 0) {
@@ -1333,12 +1408,62 @@ async function generateCampaignAssets(input: {
                         `[${input.generationId}] Generating ${request.requirementId}, asset ${assetIndex}/${request.requestedCount}.`,
                     );
 
-                    const media = await generateImageQueued(
-                        composedPrompt,
-                        request.aspectRatio,
-                        seed,
-                        input.brandContext?.referenceImageUrls,
-                    );
+                    let media: GeneratedMedia;
+                    let motionSceneMedia: GeneratedMedia[] = [];
+                    let mediaGenerationError: string | undefined;
+
+                    if (request.mediaType === "VIDEO") {
+                        const storyboard = [
+                            {
+                                title: "Opening hook",
+                                direction: "Opening frame: make the exact advertised product or service unmistakable immediately. Show it clearly in the most relevant real-world context described by the advertiser.",
+                            },
+                            {
+                                title: "Product or service detail",
+                                direction: "Middle frame: create a visibly different close-up or in-use view of the same exact product or service. Use only verified materials, features, service steps and details from the brief.",
+                            },
+                            {
+                                title: "Final brand frame",
+                                direction: "Closing frame: show a distinct final hero composition of the same offering, composed for a clean ending. Keep space for platform copy outside the video; do not invent text or badges.",
+                            },
+                        ];
+                        const frameResults = await Promise.allSettled(
+                            storyboard.map((scene, sceneIndex) => generateImageQueued(
+                                [
+                                    composedPrompt,
+                                    `VIDEO STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.title}.`,
+                                    scene.direction,
+                                    "Maintain the same product identity, packaging, materials, color palette and brand cues across all storyboard frames.",
+                                    "Do not render words, captions, logos, prices, promotions, testimonials, ratings, certifications, UI or unsupported claims into the image.",
+                                ].join("\n\n"),
+                                request.aspectRatio,
+                                (seed + sceneIndex * 1_000_033) % 2_147_483_647,
+                                input.brandContext?.referenceImageUrls,
+                            )),
+                        );
+                        const frameErrors: string[] = [];
+                        for (const frameResult of frameResults) {
+                            if (frameResult.status === "fulfilled") {
+                                if (!frameResult.value.isPlaceholder) motionSceneMedia.push(frameResult.value);
+                            } else {
+                                frameErrors.push(getErrorMessage(frameResult.reason));
+                            }
+                        }
+                        if (motionSceneMedia.length === 0) {
+                            throw new Error(frameErrors[0] || "No production storyboard frames were generated.");
+                        }
+                        media = motionSceneMedia[0];
+                        if (frameErrors.length > 0 || motionSceneMedia.length < storyboard.length) {
+                            mediaGenerationError = `Generated ${motionSceneMedia.length} of 3 storyboard frames. The available frames can still be rendered into a draft video.`;
+                        }
+                    } else {
+                        media = await generateImageQueued(
+                            composedPrompt,
+                            request.aspectRatio,
+                            seed,
+                            input.brandContext?.referenceImageUrls,
+                        );
+                    }
 
                     return {
                         id: `${input.generationId}-${randomUUID()}`,
@@ -1351,6 +1476,9 @@ async function generateCampaignAssets(input: {
                             ? `${target.templateAd.adName} — ${roleDescription} ${assetIndex}`
                             : `${target.campaignType} ${roleDescription} ${assetIndex}`,
                         media,
+                        mediaType: request.mediaType,
+                        ...(motionSceneMedia.length ? { motionSceneMedia } : {}),
+                        ...(mediaGenerationError ? { mediaGenerationError } : {}),
                         prompt: composedPrompt,
                         ...(target.targetId ? { targetId: target.targetId } : {}),
                         ...(target.templateAd ? { templateAd: target.templateAd } : {}),
@@ -1382,8 +1510,8 @@ async function generateCampaignAssets(input: {
             capabilityId: task.request.capabilityId,
             requirementId: task.request.requirementId,
             assetIndex: task.assetIndex,
-            message: "Image generation failed for this campaign asset. Please retry.",
-            provider: IMAGE_PROVIDER,
+            message: "Media generation failed for this campaign asset. Please retry.",
+            provider: task.request.mediaType === "VIDEO" ? MOTION_VIDEO_PROVIDER : IMAGE_PROVIDER,
             code: "CAMPAIGN_ASSET_GENERATION_FAILED",
         });
 
@@ -2503,8 +2631,17 @@ export async function generateCreativeVariations(
     if (mediaOnly && (campaignTargetMode || assetRequests.length > 0)) {
         throw new Error("Media-only generation is available only in the standalone AI Creative Studio workflow.");
     }
-    if (creativeKind === "VIDEO" && (campaignTargetMode || assetRequests.length > 0)) {
-        throw new Error("Video generation is available only in the standalone AI Creative Studio workflow, not campaign-specific asset generation.");
+    if (
+        creativeKind === "VIDEO" &&
+        assetRequests.some((assetRequest) => assetRequest.mediaType !== "VIDEO")
+    ) {
+        throw new Error("Video mode can request only registered VIDEO campaign asset requirements.");
+    }
+    if (
+        creativeKind === "IMAGE" &&
+        assetRequests.some((assetRequest) => assetRequest.mediaType === "VIDEO")
+    ) {
+        throw new Error("Switch to Video mode to generate registered video campaign assets.");
     }
     const generateVariationMedia =
         !campaignTargetMode &&

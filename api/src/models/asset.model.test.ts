@@ -109,3 +109,36 @@ test("rejects invalid version numbers for asset revisions", () => {
 
   assert.ok(asset.validateSync());
 });
+
+
+test("stores structured AI creative provenance with reference image origins", () => {
+  const provenance = {
+    generationId: "generation_123",
+    capabilityId: "meta-carousel",
+    requirementId: "meta-carousel-card-images",
+    role: "CAROUSEL_CARD",
+    assetIndex: 2,
+    campaignType: "SALES",
+    adFormat: "CAROUSEL",
+    campaignObjective: "SALES",
+    creativeKind: "IMAGE" as const,
+    aspectRatio: "1:1",
+    mediaProvider: "pollinations",
+    businessName: "Example Studio",
+    productHint: "Home decor",
+    websiteUrl: "https://example.com",
+    referenceImageUrls: ["https://example.com/product-one.jpg"],
+  };
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Carousel card image",
+    kind: "IMAGE",
+    origin: "AI_STUDIO",
+    mimeType: "image/png",
+    sizeBytes: 2_048,
+    creativeProvenance: provenance,
+  });
+
+  assert.equal(asset.validateSync(), undefined);
+  assert.deepEqual(asset.creativeProvenance, provenance);
+});

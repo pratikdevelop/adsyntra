@@ -322,6 +322,11 @@ export interface Asset {
     sizeBytes: number | null;
     durationSeconds?: number | null;
 
+    /** Groups immutable binary revisions of one uploaded Asset Library item. */
+    versionGroupId?: string | null;
+    versionNumber?: number;
+    replacesAssetId?: string | null;
+
     width: number | null;
     height: number | null;
     aspectRatio: string | null;
@@ -955,6 +960,26 @@ const assetSchema = new Schema<Asset>(
             max: 3600,
         },
 
+        versionGroupId: {
+            type: String,
+            default: null,
+            trim: true,
+            maxlength: 64,
+        },
+
+        versionNumber: {
+            type: Number,
+            default: 1,
+            min: 1,
+        },
+
+        replacesAssetId: {
+            type: String,
+            default: null,
+            trim: true,
+            maxlength: 64,
+        },
+
         width: {
             type: Number,
             default: null,
@@ -1069,6 +1094,23 @@ assetSchema.index(
             idempotencyKey: {
                 $type: "string",
             },
+        },
+    },
+);
+
+// A version group cannot have duplicate version numbers for one owner.
+assetSchema.index(
+    {
+        ownerUserId: 1,
+        versionGroupId: 1,
+        versionNumber: 1,
+    },
+    {
+        unique: true,
+        name: "assets_owner_version_unique",
+        partialFilterExpression: {
+            versionGroupId: { $type: "string" },
+            versionNumber: { $type: "number" },
         },
     },
 );

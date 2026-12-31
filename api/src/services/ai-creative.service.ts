@@ -2444,7 +2444,7 @@ export async function generateCreativeVariations(
                         }),
                         "Create one polished, photorealistic advertising key image for a short motion-video composition.",
                         "Show only the product or scene established by the brief. Do not add text, logos, prices, discounts, testimonials, certifications, or unsupported claims.",
-                    ].join("\\n\\n");
+                    ].join("\n\n");
                     try {
                         motionSourceMedia = await generateImageQueued(
                             motionPrompt,

@@ -36,7 +36,7 @@ function wrapText(
   maxWidth: number,
   maxLines: number,
 ): string[] {
-  const words = text.trim().split(/\\s+/).filter(Boolean);
+  const words = text.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = "";
 
@@ -52,7 +52,7 @@ function wrapText(
   }
 
   if (lines.length < maxLines && line) lines.push(line);
-  const renderedWords = lines.join(" ").split(/\\s+/).length;
+  const renderedWords = lines.join(" ").split(/\s+/).length;
   if (renderedWords < words.length && lines.length) {
     let last = lines[lines.length - 1];
     while (last.length && context.measureText(`${last}…`).width > maxWidth) {

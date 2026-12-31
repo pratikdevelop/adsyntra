@@ -742,6 +742,37 @@ export async function listAssetVersions(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Asset version history                                                      */
+/* -------------------------------------------------------------------------- */
+
+export async function getAssetVersions(
+  token: string,
+  assetId: string,
+): Promise<{
+  success: boolean;
+  versions: LibraryAsset[];
+}> {
+  const client = createClient(token);
+
+  try {
+    const { data } = await client.get<{
+      success: boolean;
+      versions: LibraryAsset[];
+    }>(
+      `/api/assets/${encodeURIComponent(assetId)}/versions`,
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Update asset                                                               */
 /* -------------------------------------------------------------------------- */
 

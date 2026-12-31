@@ -522,7 +522,7 @@ function buildWebsiteCreativeBrief(input: {
       : "Do not use unrelated generic stock imagery; depict the actual offering described by the website evidence.",
     "Keep the design polished, legible at the selected ad placement, and focused on one clear message. Do not invent product features, prices, discounts, guarantees, ratings, certifications or results. Avoid fabricated logos, UI, badges and unsupported claims.",
   ].filter(Boolean);
-  return sections.join("\\n\\n").slice(0, 2000);
+  return sections.join("\n\n").slice(0, 2000);
 }
 
 function Page() {

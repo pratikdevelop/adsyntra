@@ -320,7 +320,7 @@ export interface Asset {
     originalFileName: string | null;
     mimeType: string | null;
     sizeBytes: number | null;
-    durationSeconds: number | null;
+    durationSeconds?: number | null;
 
     width: number | null;
     height: number | null;

@@ -70,14 +70,15 @@ function wrapText(
 }
 
 function chooseMimeType(includeAudio: boolean): string | undefined {
-  // Prefer WebM/Opus when sound is requested; it is a well-supported A/V profile in Chrome.
+  // Prefer MP4/H.264 + AAC because Meta and Google accept MP4 for video ads.
+  // WebM remains a browser-preview fallback when MP4 recording is unavailable.
   const candidates = includeAudio
     ? [
+        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+        "video/mp4",
         "video/webm;codecs=vp9,opus",
         "video/webm;codecs=vp8,opus",
         "video/webm",
-        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-        "video/mp4",
       ]
     : [
         "video/mp4;codecs=avc1.42E01E",

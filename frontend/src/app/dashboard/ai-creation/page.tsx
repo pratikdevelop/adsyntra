@@ -305,6 +305,9 @@ type StudioAudioMedia = {
 type GeneratedAudioTrack = {
   id: string;
   name: string;
+  kind: "INSTRUMENTAL" | "VOICEOVER" | "LIBRARY";
+  voice?: string;
+  script?: string;
   media: StudioAudioMedia;
   generatedAt: string;
   savedAssetId?: string;
@@ -419,6 +422,33 @@ function isValidHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+async function getAudioDurationSeconds(url: string): Promise<number | undefined> {
+  if (typeof Audio === "undefined") return undefined;
+
+  return new Promise((resolve) => {
+    const audio = new Audio();
+    audio.preload = "metadata";
+    let completed = false;
+    const finish = (duration?: number) => {
+      if (completed) return;
+      completed = true;
+      window.clearTimeout(timeoutId);
+      audio.removeAttribute("src");
+      audio.load();
+      resolve(duration);
+    };
+    const timeoutId = window.setTimeout(() => finish(), 10_000);
+    audio.addEventListener("loadedmetadata", () => {
+      const duration = Number.isFinite(audio.duration) && audio.duration > 0
+        ? Math.round(audio.duration * 10) / 10
+        : undefined;
+      finish(duration);
+    }, { once: true });
+    audio.addEventListener("error", () => finish(), { once: true });
+    audio.src = url;
+  });
 }
 
 function getAspectClass(ratio: CreativeAspectRatio): string {
@@ -705,6 +735,8 @@ function Page() {
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
   const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
   const [audioDurationSeconds, setAudioDurationSeconds] = useState<10 | 15 | 20>(10);
+  const [voiceoverScript, setVoiceoverScript] = useState("");
+  const [selectedTtsVoice, setSelectedTtsVoice] = useState("alloy");
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const [audioGenerationError, setAudioGenerationError] = useState("");
   const [generatedAudioTracks, setGeneratedAudioTracks] = useState<GeneratedAudioTrack[]>([]);
@@ -788,6 +820,11 @@ function Page() {
           return {
             id: `library:${asset.id}`,
             name: asset.name,
+            kind: asset.prompt?.toLowerCase().includes("voiceover")
+              ? "VOICEOVER"
+              : asset.prompt?.toLowerCase().includes("instrumental")
+                ? "INSTRUMENTAL"
+                : "LIBRARY",
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
             media: {
@@ -1107,6 +1144,7 @@ function Page() {
       const track: GeneratedAudioTrack = {
         id: crypto.randomUUID(),
         name: `AdSyntra instrumental ${audioDurationSeconds}s`,
+        kind: "INSTRUMENTAL",
         media,
         generatedAt: new Date().toISOString(),
       };
@@ -1116,6 +1154,85 @@ function Page() {
       setAssetSaveMessage("Instrumental track generated. Preview it and choose Save audio to Asset Library when ready.");
     } catch (error) {
       setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the instrumental track.");
+    } finally {
+      setIsGeneratingAudio(false);
+    }
+  };
+
+  const generateVoiceoverTrack = async () => {
+    const script = voiceoverScript.trim();
+    if (!script) {
+      setAudioGenerationError("Enter or reuse an ad script before generating a voiceover.");
+      return;
+    }
+    if (script.length > 4_000) {
+      setAudioGenerationError("Voiceover scripts must be 4,000 characters or fewer.");
+      return;
+    }
+    if (isGeneratingAudio) return;
+
+    setIsGeneratingAudio(true);
+    setAudioGenerationError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to generate a voiceover.");
+
+      const response = await fetch(`${API_BASE_URL}/api/ai-creative/audio/speech`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ text: script, voice: selectedTtsVoice }),
+        cache: "no-store",
+      });
+
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        const message = isRecord(payload) && typeof payload.message === "string"
+          ? payload.message
+          : `Voiceover generation failed (HTTP ${response.status}).`;
+        throw new Error(message);
+      }
+
+      const contentType = (response.headers.get("content-type") || "")
+        .split(";")[0]
+        ?.trim()
+        .toLowerCase();
+      if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
+        throw new Error(`The speech provider returned an unsupported format (${contentType || "unknown"}).`);
+      }
+
+      const responseBlob = await response.blob();
+      if (responseBlob.size < 1_024) {
+        throw new Error("The speech provider returned an empty voiceover.");
+      }
+      const audioBlob = new Blob([responseBlob], { type: "audio/mpeg" });
+      const url = URL.createObjectURL(audioBlob);
+      const durationSeconds = await getAudioDurationSeconds(url);
+      const track: GeneratedAudioTrack = {
+        id: crypto.randomUUID(),
+        name: `AI voiceover · ${selectedTtsVoice}`,
+        kind: "VOICEOVER",
+        voice: selectedTtsVoice,
+        script,
+        generatedAt: new Date().toISOString(),
+        media: {
+          type: "AUDIO",
+          url,
+          mimeType: "audio/mpeg",
+          provider: "pollinations-tts",
+          fileSizeBytes: audioBlob.size,
+          ...(durationSeconds ? { durationSeconds } : {}),
+          isPlaceholder: false,
+        },
+      };
+      setGeneratedAudioTracks((current) => [track, ...current]);
+      setSelectedAudioTrackId(track.id);
+      setIncludeVideoAudio(true);
+      setAssetSaveMessage("Voiceover generated. Preview it, then approve and save it or use it in a video.");
+    } catch (error) {
+      setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the voiceover.");
     } finally {
       setIsGeneratingAudio(false);
     }
@@ -1135,7 +1252,9 @@ function Page() {
         kind: "AUDIO",
         file,
         origin: "AI_STUDIO",
-        prompt: "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
+        prompt: track.kind === "VOICEOVER"
+          ? `AI-generated voiceover. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}`
+          : "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
         platformTargets: [],
         durationSeconds: track.media.durationSeconds,
         idempotencyKey: `ai-studio-audio:${track.id}`,
@@ -2958,8 +3077,15 @@ function Page() {
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">{track.name}</p>
                         <p className="mt-1 text-[10px] text-slate-500">
-                          {track.media.durationSeconds}s · {track.media.mimeType} · {(track.media.fileSizeBytes / 1024).toFixed(0)} KB
+                          {track.kind === "VOICEOVER"
+                            ? `Voiceover · ${track.voice || "preset voice"}`
+                            : track.kind === "INSTRUMENTAL" ? "Instrumental soundtrack" : "Saved audio asset"}
+                          {track.media.durationSeconds ? ` · ${track.media.durationSeconds}s` : " · duration not recorded"}
+                          { ` · ${track.media.mimeType} · ${(track.media.fileSizeBytes / 1024).toFixed(0)} KB`}
                         </p>
+                        {track.script && (
+                          <p className="line-clamp-2 text-[10px] leading-4 text-slate-500">{track.script}</p>
+                        )}
                       </div>
                       {selected && (
                         <span className="shrink-0 rounded-full bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700">
@@ -2993,9 +3119,64 @@ function Page() {
               })}
             </div>
           )}
-          <p className="rounded-lg bg-slate-50 p-3 text-[10px] leading-4 text-slate-600">
-            Audio tracks are procedurally synthesised in your browser and are instrumental only. AI voiceover/text-to-speech is not yet available because a speech-generation provider is not configured; AdSyntra will not replace it with fake narration.
-          </p>
+          <div className="rounded-xl border border-slate-200 p-4">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">AI voiceover</h3>
+              <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                Generate speech from a reviewed script using the configured Pollinations speech model. Preset voices only; voice cloning is not used.
+              </p>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700" htmlFor="ai-voiceover-script">Voiceover script</label>
+              {selectedVariation?.primaryText && (
+                <button
+                  type="button"
+                  onClick={() => setVoiceoverScript(selectedVariation.primaryText.slice(0, 4_000))}
+                  className="text-[10px] font-semibold text-violet-700"
+                >
+                  Use selected ad primary text
+                </button>
+              )}
+            </div>
+            <textarea
+              id="ai-voiceover-script"
+              value={voiceoverScript}
+              onChange={(event) => setVoiceoverScript(event.target.value)}
+              maxLength={4_000}
+              rows={4}
+              placeholder="Write the exact words the narrator should speak. Review claims, offers and pronunciation before generating."
+              className={`${INPUT_CLASS} mt-1 min-h-24 resize-y`}
+            />
+            <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <div>
+                <label className={LABEL_CLASS}>Voice preset</label>
+                <select
+                  value={selectedTtsVoice}
+                  onChange={(event) => setSelectedTtsVoice(event.target.value)}
+                  disabled={isGeneratingAudio}
+                  className={INPUT_CLASS}
+                >
+                  <option value="alloy">Alloy · neutral</option>
+                  <option value="echo">Echo</option>
+                  <option value="fable">Fable</option>
+                  <option value="onyx">Onyx</option>
+                  <option value="nova">Nova</option>
+                  <option value="shimmer">Shimmer</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={() => void generateVoiceoverTrack()}
+                disabled={isGeneratingAudio || !voiceoverScript.trim()}
+                className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isGeneratingAudio ? "Generating audio…" : "Generate AI voiceover"}
+              </button>
+            </div>
+            <p className="mt-2 text-[10px] leading-4 text-slate-500">
+              {voiceoverScript.length.toLocaleString()} / 4,000 characters. The TTS model reads the text as written; it does not independently verify claims or create a voice clone.
+            </p>
+          </div>
         </section>
 
         {generatedAssets.length > 0 && (

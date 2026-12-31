@@ -2717,7 +2717,7 @@ export async function generateCreativeVariations(
                             { provider: IMAGE_PROVIDER },
                         );
                     }
-                }else {
+                } else {
                     const composedPrompt = buildCreativeImagePrompt({
                         creativeBrief: prompt,
                         productHint: brandContext?.productHint,

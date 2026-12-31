@@ -2,7 +2,9 @@ import sharp from "sharp";
 import { fitAdText } from "../utils/ad-text.js";
 
 import axios from "axios";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { getAssetContent } from "./asset-library.service.js";
 import { normalizeResearchUrl, resolvePublicIpv4 } from "../ai-campaign-setup/website-research/safe-url.js";
 
 import {
@@ -1206,6 +1208,21 @@ function validateCreativeBrandContext(value: unknown): CreativeBrandContext | un
 
     if (normalized.websiteUrl) validateWebsiteUrl(normalized.websiteUrl);
 
+    if (value.referenceAssetIds !== undefined && value.referenceAssetIds !== null) {
+        if (!Array.isArray(value.referenceAssetIds) || value.referenceAssetIds.length > 3) {
+            throw new Error("brandContext.referenceAssetIds must contain no more than 3 saved image asset IDs.");
+        }
+        const referenceAssetIds: string[] = [];
+        for (const rawId of value.referenceAssetIds) {
+            if (typeof rawId !== "string" || !/^[a-f0-9]{24}$/i.test(rawId.trim())) {
+                throw new Error("Each saved reference asset ID must be a valid Asset Library ID.");
+            }
+            const normalizedId = rawId.trim().toLowerCase();
+            if (!referenceAssetIds.includes(normalizedId)) referenceAssetIds.push(normalizedId);
+        }
+        normalized.referenceAssetIds = referenceAssetIds;
+    }
+
     if (value.referenceImageUrls !== undefined && value.referenceImageUrls !== null) {
         if (!Array.isArray(value.referenceImageUrls) || value.referenceImageUrls.length > 3) {
             throw new Error("brandContext.referenceImageUrls must contain no more than 3 image URLs.");
@@ -1240,8 +1257,12 @@ function validateCreativeBrandContext(value: unknown): CreativeBrandContext | un
         normalized.brandColors = colors;
     }
 
+    if ((normalized.referenceImageUrls?.length ?? 0) + (normalized.referenceAssetIds?.length ?? 0) > 3) {
+        throw new Error("Select up to 3 total website and saved Asset Library reference images.");
+    }
+
     if (normalized.referenceImageUrls?.length && !normalized.websiteUrl) {
-        throw new Error("Add the business website before using its selected reference images.");
+        throw new Error("Add the business website before using its selected website reference images.");
     }
 
     if (value.serviceAreas !== undefined && value.serviceAreas !== null) {
@@ -1257,6 +1278,147 @@ function validateCreativeBrandContext(value: unknown): CreativeBrandContext | un
     }
 
     return normalized;
+}
+
+const MAX_PRIVATE_REFERENCE_IMAGE_BYTES = 20 * 1024 * 1024;
+const POLLINATIONS_MEDIA_UPLOAD_URL = "https://media.pollinations.ai/upload";
+
+async function uploadOwnedReferenceImageToPollinations(
+    userId: string,
+    assetId: string,
+): Promise<string> {
+    const stored = await getAssetContent(userId, assetId);
+    if (stored.asset.kind !== "IMAGE" && stored.asset.kind !== "LOGO") {
+        throw new Error("Only saved image and logo assets can be used as AI visual references.");
+    }
+    if (stored.asset.reviewStatus === "DRAFT" || stored.asset.reviewStatus === "REJECTED") {
+        throw new Error("Review and approve this saved image asset before using it as an AI reference.");
+    }
+    const supportedMimeTypes = new Set([
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+    ]);
+    if (!supportedMimeTypes.has(stored.mimeType.toLowerCase())) {
+        throw new Error("Saved visual references must be JPEG, PNG, WebP or GIF images.");
+    }
+    if (stored.sizeBytes <= 0 || stored.sizeBytes > MAX_PRIVATE_REFERENCE_IMAGE_BYTES) {
+        throw new Error("Saved reference images must be 20 MB or smaller.");
+    }
+
+    const fileBuffer = await readFile(stored.absolutePath);
+    if (!fileBuffer.length || fileBuffer.length > MAX_PRIVATE_REFERENCE_IMAGE_BYTES) {
+        throw new Error("The saved reference image file is empty or exceeds 20 MB.");
+    }
+
+    const extensionByMimeType: Record<string, string> = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+        "image/gif": "gif",
+    };
+    const safeBytes = new Uint8Array(fileBuffer.length);
+    safeBytes.set(fileBuffer);
+    const form = new FormData();
+    form.append(
+        "file",
+        new Blob([safeBytes.buffer], { type: stored.mimeType }),
+        `adsyntra-reference-${assetId}.${extensionByMimeType[stored.mimeType.toLowerCase()]}`,
+    );
+
+    const apiKey = requirePollinationsKey();
+    let response: Response;
+    try {
+        response = await fetch(POLLINATIONS_MEDIA_UPLOAD_URL, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Pollinations-Safe": "privacy",
+            },
+            body: form,
+            signal: AbortSignal.timeout(45_000),
+        });
+    } catch {
+        throw new AiCreativeDependencyError(
+            "A selected private reference image could not be prepared for the image provider. Retry or remove that reference.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_FAILED",
+        );
+    }
+
+    const payload: unknown = await response.json().catch(() => null);
+    const uploadResult = isObjectRecord(payload) ? payload : {};
+    const linkHeader = response.headers.get("link") ?? "";
+    const enclosureUrl = linkHeader.match(/<([^>]+)>;\s*rel=["']?enclosure["']?/i)?.[1];
+    const returnedUrl = typeof uploadResult.url === "string"
+        ? uploadResult.url
+        : enclosureUrl;
+    if (!response.ok) {
+        const code = response.status === 429
+            ? "AI_REFERENCE_IMAGE_RATE_LIMITED"
+            : "AI_REFERENCE_IMAGE_UPLOAD_FAILED";
+        throw new AiCreativeDependencyError(
+            response.status === 429
+                ? "The image provider is temporarily rate-limited while preparing saved references."
+                : "The image provider could not prepare one of the selected saved reference images.",
+            response.status === 429 ? 429 : 502,
+            code,
+        );
+    }
+    if (!returnedUrl) {
+        throw new AiCreativeDependencyError(
+            "The image provider did not return a temporary reference URL.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_INVALID_RESPONSE",
+        );
+    }
+
+    let parsedUrl: URL;
+    try {
+        parsedUrl = new URL(returnedUrl);
+    } catch {
+        throw new AiCreativeDependencyError(
+            "The image provider returned an invalid temporary reference URL.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_INVALID_RESPONSE",
+        );
+    }
+    if (
+        parsedUrl.protocol !== "https:" ||
+        parsedUrl.hostname !== "media.pollinations.ai" ||
+        parsedUrl.username ||
+        parsedUrl.password
+    ) {
+        throw new AiCreativeDependencyError(
+            "The image provider returned an unexpected reference host.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_INVALID_RESPONSE",
+        );
+    }
+
+    return parsedUrl.toString();
+}
+
+async function resolveOwnedReferenceImages(
+    userId: string,
+    brandContext?: CreativeBrandContext,
+): Promise<CreativeBrandContext | undefined> {
+    const assetIds = brandContext?.referenceAssetIds ?? [];
+    if (!assetIds.length) return brandContext;
+
+    const uploadedUrls = await Promise.all(
+        assetIds.map((assetId) => uploadOwnedReferenceImageToPollinations(userId, assetId)),
+    );
+    return {
+        ...brandContext,
+        // These are temporary, unlisted provider URLs used only for this generation.
+        // The original IDs remain in referenceAssetIds for provenance.
+        referenceImageUrls: [
+            ...(brandContext?.referenceImageUrls ?? []),
+            ...uploadedUrls,
+        ],
+    };
 }
 
 async function validateCreativeReferenceImageHosts(brandContext?: CreativeBrandContext): Promise<void> {
@@ -1453,7 +1615,7 @@ function buildCreativeImagePrompt(input: {
         ...(context?.keyMessage ? [`KEY CAMPAIGN MESSAGE: ${context.keyMessage}.`] : []),
         ...(context?.offer ? [`ADVERTISER-SUPPLIED OFFER: ${context.offer}.`] : []),
         ...(context?.brandColors?.length ? [`ACCEPTED BRAND COLOR PALETTE: ${context.brandColors.join(", ")}. Use these colors as restrained brand cues without replacing product-accurate details.`] : []),
-        ...(context?.referenceImageUrls?.length ? ["SELECTED WEBSITE IMAGE REFERENCES: The attached references show the advertiser's real product or brand. Preserve the product's recognizable shape, finish, packaging, materials and distinctive details. Do not replace it with a generic lookalike or invent product variants."] : []),
+        ...(context?.referenceImageUrls?.length ? ["SELECTED VISUAL REFERENCES: The attached website and saved Asset Library images show the advertiser's real product or brand. Preserve the product's recognizable shape, finish, packaging, materials and distinctive details. Do not replace it with a generic lookalike or invent product variants."] : []),
         `CAMPAIGN BRIEF: ${input.creativeBrief}.`,
         `VISUAL STYLE: ${input.style}.`,
         `PLATFORMS: ${platformNames}.`,
@@ -2890,8 +3052,16 @@ export async function generateCreativeVariations(
 ): Promise<CreativeGenerationResult> {
     const startedAt = Date.now();
 
-    // Validate the request before making any provider calls.
-    const request = validateCreativeRequest(body);
+    // Validate the request, then resolve only the private references the user selected.
+    const validatedRequest = validateCreativeRequest(body);
+    const resolvedBrandContext = await resolveOwnedReferenceImages(
+        userId,
+        validatedRequest.brandContext,
+    );
+    const request = {
+        ...validatedRequest,
+        brandContext: resolvedBrandContext,
+    };
     await validateCreativeReferenceImageHosts(request.brandContext);
 
     const {

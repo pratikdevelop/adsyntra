@@ -2589,6 +2589,24 @@ export default function AssetLibraryPage() {
                             </Stack>
                           </div>
                         ) : null}
+                        {selectedAsset.creativeProvenance.referenceAssetIds?.length ? (
+                          <div className="mt-3 border-t border-slate-200 pt-3">
+                            <Typography variant="caption" sx={{ color: "#5f6368", fontWeight: 700 }}>
+                              Saved Asset Library references
+                            </Typography>
+                            <Stack spacing={0.75} sx={{ mt: 1 }}>
+                              {selectedAsset.creativeProvenance.referenceAssetIds.map((assetId, index) => (
+                                <Typography
+                                  key={assetId}
+                                  variant="caption"
+                                  sx={{ color: "#3c4043", overflowWrap: "anywhere" }}
+                                >
+                                  {index + 1}. Asset ID: {assetId}
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </div>
+                        ) : null}
                       </Paper>
                     </ContentSection>
                   )}

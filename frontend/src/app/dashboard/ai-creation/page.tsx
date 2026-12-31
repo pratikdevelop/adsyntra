@@ -312,6 +312,7 @@ type GeneratedAudioTrack = {
   language?: string;
   script?: string;
   prompt?: string;
+  businessContext?: string;
   durationPreset?: 10 | 15 | 20;
   media: StudioAudioMedia;
   generatedAt: string;
@@ -841,8 +842,9 @@ function Page() {
           const durationSeconds = asset.durationSeconds ?? await getAudioDurationSeconds(url);
           const voice = prompt.match(/Voice preset:\s*([a-z0-9_-]+)/i)?.[1];
           const language = prompt.match(/Language:\s*([a-z0-9_-]+)/i)?.[1];
-          const script = prompt.match(/Script:\s*([\s\S]*?)(?:\nDuration preset:|$)/i)?.[1]?.trim();
-          const musicPrompt = prompt.match(/Music prompt:\s*([\s\S]*?)(?:\nDuration preset:|$)/i)?.[1]?.trim();
+          const script = prompt.match(/Script:\s*([\s\S]*?)(?:\nBusiness context:|\nDuration preset:|$)/i)?.[1]?.trim();
+          const musicPrompt = prompt.match(/Music prompt:\s*([\s\S]*?)(?:\nBusiness context:|\nDuration preset:|$)/i)?.[1]?.trim();
+          const businessContext = prompt.match(/Business context:\s*([\s\S]*?)(?:\nDuration preset:|$)/i)?.[1]?.trim();
           const durationPresetMatch = prompt.match(/Duration preset:\s*(10|15|20)/i);
           const durationPreset = durationPresetMatch
             ? Number(durationPresetMatch[1]) as 10 | 15 | 20
@@ -861,6 +863,7 @@ function Page() {
             ...(language ? { language } : {}),
             ...(script ? { script } : {}),
             ...(musicPrompt ? { prompt: musicPrompt } : {}),
+            ...(businessContext ? { businessContext } : {}),
             ...(durationPreset ? { durationPreset } : {}),
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
@@ -1172,6 +1175,14 @@ function Page() {
     }
   };
 
+  const getAudioCampaignContext = () => [
+    businessName.trim() ? `Business: ${businessName.trim()}` : "",
+    productHint.trim() ? `Product/service: ${productHint.trim()}` : "",
+    industry.trim() ? `Industry: ${industry.trim()}` : "",
+    targetAudience.trim() ? `Audience: ${targetAudience.trim()}` : "",
+    creativeStyle.trim() ? `Creative style: ${creativeStyle.trim()}` : "",
+  ].filter(Boolean).join("; ");
+
   const generateStandaloneAudioTrack = async () => {
     if (isGeneratingAudio) return;
     setIsGeneratingAudio(true);
@@ -1183,6 +1194,7 @@ function Page() {
         name: `AdSyntra instrumental ${audioDurationSeconds}s`,
         kind: "INSTRUMENTAL",
         durationPreset: audioDurationSeconds,
+        businessContext: getAudioCampaignContext(),
         media,
         generatedAt: new Date().toISOString(),
       };
@@ -1197,6 +1209,11 @@ function Page() {
 
   const generateAiMusicTrack = async () => {
     const prompt = aiMusicPrompt.trim();
+    const businessContext = getAudioCampaignContext();
+    const providerPrompt = [
+      prompt,
+      businessContext ? `Campaign context: ${businessContext}` : "",
+    ].filter(Boolean).join(". ");
     if (!prompt) {
       setAudioGenerationError("Describe the music mood, genre, instruments and energy before generating AI music.");
       return;
@@ -1218,7 +1235,7 @@ function Page() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ prompt, durationSeconds: audioDurationSeconds }),
+        body: JSON.stringify({ prompt: providerPrompt, durationSeconds: audioDurationSeconds }),
         cache: "no-store",
       });
       if (!response.ok) {
@@ -1246,6 +1263,7 @@ function Page() {
         name: `AI music ${measuredDuration ? Math.round(measuredDuration) : audioDurationSeconds}s`,
         kind: "AI_MUSIC",
         prompt,
+        businessContext,
         durationPreset: audioDurationSeconds,
         generatedAt: new Date().toISOString(),
         media: {
@@ -1269,6 +1287,7 @@ function Page() {
 
   const generateVoiceoverTrack = async () => {
     const script = voiceoverScript.trim();
+    const businessContext = getAudioCampaignContext();
     if (!script) {
       setAudioGenerationError("Enter or reuse an ad script before generating a voiceover.");
       return;
@@ -1325,6 +1344,7 @@ function Page() {
         voice: selectedTtsVoice,
         language: voiceoverLanguage,
         script,
+        businessContext,
         generatedAt: new Date().toISOString(),
         media: {
           type: "AUDIO",
@@ -1388,7 +1408,10 @@ function Page() {
         const requestBody = isVoiceover
           ? { text: track.script || "", voice: track.voice || "alloy" }
           : {
-              prompt: track.prompt || "",
+              prompt: [
+                track.prompt || "",
+                track.businessContext ? `Campaign context: ${track.businessContext}` : "",
+              ].filter(Boolean).join(". "),
               durationSeconds: track.durationPreset ?? audioDurationSeconds,
             };
 
@@ -1443,6 +1466,7 @@ function Page() {
           ...(track.language ? { language: track.language } : {}),
           ...(track.script ? { script: track.script } : {}),
           ...(track.prompt ? { prompt: track.prompt } : {}),
+          ...(track.businessContext ? { businessContext: track.businessContext } : {}),
           ...(!isVoiceover ? { durationPreset: track.durationPreset ?? audioDurationSeconds } : {}),
           generatedAt: new Date().toISOString(),
           media: {
@@ -1486,10 +1510,10 @@ function Page() {
         file,
         origin: "AI_STUDIO",
         prompt: track.kind === "VOICEOVER"
-          ? `AI-generated voiceover. Language: ${track.language || "auto"}. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}`
+          ? `AI-generated voiceover. Language: ${track.language || "auto"}. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}\\nBusiness context: ${track.businessContext || ""}`
           : track.kind === "AI_MUSIC"
-            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}. Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`
-            : `Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning. Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`,
+            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}\\nBusiness context: ${track.businessContext || ""}\\nDuration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`
+            : `Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.\\nBusiness context: ${track.businessContext || ""}\\nDuration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`,
         platformTargets: [],
         durationSeconds: track.media.durationSeconds,
         idempotencyKey: `ai-studio-audio:${track.id}`,

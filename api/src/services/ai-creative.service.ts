@@ -1561,7 +1561,9 @@ async function generateCampaignAssets(input: {
                         basePrompt,
                         `ASSET REQUIREMENT: ${request.requirementId}.`,
                         `ASSET ROLE: ${roleDescription}.`,
-                        `This is item ${assetIndex} of ${request.requestedCount} for this exact requirement.`,
+                        ...(request.assetIndexStart !== undefined
+                            ? [`Regenerate the existing asset slot ${assetIndex} for this exact requirement. Preserve sibling asset slots and their approved versions.`]
+                            : [`This is item ${assetIndex} of ${request.requestedCount} for this exact requirement.`]),
                         ...(target.templateAd ? [
                             `Assign this output to ${target.templateAd.groupName} → ${target.templateAd.adName}.`,
                         ] : []),
@@ -3271,7 +3273,7 @@ export async function generateCreativeVariations(
     /* Generate campaign-targeted copy using only matching instruction records   */
     /* -------------------------------------------------------------------------- */
 
-    const capabilityCopyResult = campaignTargetMode
+    const capabilityCopyResult = campaignTargetMode && body.targetedAssetRegeneration !== true
         ? await generateCapabilitySpecificCopies({
             userId,
             generationId,

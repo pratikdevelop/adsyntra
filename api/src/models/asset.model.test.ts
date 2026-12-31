@@ -30,3 +30,17 @@ test("rejects asset prompts above the configured maximum", () => {
   assert.ok(error);
   assert.match(error.message, /prompt/i);
 });
+
+
+test("accepts an AUDIO asset kind for private generated audio files", () => {
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Generated instrumental",
+    kind: "AUDIO",
+    origin: "AI_STUDIO",
+    mimeType: "audio/webm",
+    sizeBytes: 48_000,
+  });
+
+  assert.equal(asset.validateSync(), undefined);
+});

@@ -270,6 +270,8 @@ type GeneratedCreativeAsset = {
   prompt: string;
   generatedAt: string;
   targetId?: string;
+  /** New ID whenever the reviewed media is regenerated or re-rendered. */
+  mediaRevisionId?: string;
 };
 
 const STORYBOARD_FRAME_LABELS = [
@@ -776,6 +778,7 @@ function Page() {
     useState<GeneratedCapabilityCopy[]>([]);
   const lastCampaignGenerationRequestRef = useRef<Record<string, unknown> | null>(null);
   const [regeneratingStoryboardFrameIds, setRegeneratingStoryboardFrameIds] = useState<string[]>([]);
+  const [regeneratingCampaignAssetIds, setRegeneratingCampaignAssetIds] = useState<string[]>([]);
   const [renderingStoryboardAssetIds, setRenderingStoryboardAssetIds] = useState<string[]>([]);
   const [brandIdentity, setBrandIdentity] =
     useState<CreativeBrandIdentity | null>(null);
@@ -1134,7 +1137,7 @@ function Page() {
           typeof asset.media.durationSeconds === "number"
           ? asset.media.durationSeconds
           : undefined,
-        idempotencyKey: `ai-studio:${asset.generationId}:${asset.id}:media`,
+        idempotencyKey: `ai-studio:${asset.generationId}:${asset.id}:${asset.mediaRevisionId ?? "media"}`,
       });
 
       setSavedGeneratedAssetIds((current) =>
@@ -1302,6 +1305,110 @@ function Page() {
     }
   };
 
+  const regenerateCampaignImageAsset = async (asset: GeneratedCreativeAsset) => {
+    const originalRequest = lastCampaignGenerationRequestRef.current;
+    if (!originalRequest || asset.mediaType !== "IMAGE") {
+      setAssetSaveMessage("This campaign image can no longer be regenerated. Generate a new creative set and try again.");
+      return;
+    }
+    if (regeneratingCampaignAssetIds.includes(asset.id)) return;
+
+    const originalTargets = Array.isArray(originalRequest.creativeTargets)
+      ? originalRequest.creativeTargets as Array<Record<string, unknown>>
+      : [];
+    const originalAssetRequests = Array.isArray(originalRequest.assetRequests)
+      ? originalRequest.assetRequests as Array<Record<string, unknown>>
+      : [];
+    const creativeTargets = originalTargets.filter((target) =>
+      target.capabilityId === asset.capabilityId &&
+      (asset.targetId ? target.targetId === asset.targetId : !target.targetId),
+    );
+    const assetRequests = originalAssetRequests
+      .filter((item) =>
+        item.capabilityId === asset.capabilityId &&
+        item.requirementId === asset.requirementId &&
+        (asset.targetId ? item.targetId === asset.targetId : !item.targetId),
+      )
+      .map((item) => ({
+        ...item,
+        requestedCount: 1,
+        assetIndexStart: asset.assetIndex,
+      }));
+
+    if (creativeTargets.length !== 1 || assetRequests.length !== 1) {
+      setAssetSaveMessage("The original campaign image requirement could not be restored. Generate a fresh creative set to continue.");
+      return;
+    }
+
+    setRegeneratingCampaignAssetIds((current) => [...current, asset.id]);
+    setAssetSaveMessage("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to regenerate this image.");
+
+      const requestBody = {
+        ...originalRequest,
+        creativeKind: "IMAGE",
+        numberOfVariations: 1,
+        textOnly: false,
+        mediaOnly: false,
+        includeGoogleExtensions: false,
+        targetedAssetRegeneration: true,
+        creativeTargets,
+        assetRequests,
+      };
+      const response = await fetch(`${API_BASE_URL}/api/ai-creative/generate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(requestBody),
+        cache: "no-store",
+      });
+      const responseData: unknown = await response.json().catch(() => null);
+      if (!response.ok || !isRecord(responseData) || responseData.success !== true || !Array.isArray(responseData.generatedAssets)) {
+        const message = isRecord(responseData) && typeof responseData.message === "string"
+          ? responseData.message
+          : `Image regeneration failed (HTTP ${response.status}).`;
+        throw new Error(message);
+      }
+
+      const replacementAsset = (responseData.generatedAssets as GeneratedCreativeAsset[]).find((candidate) =>
+        candidate.capabilityId === asset.capabilityId &&
+        candidate.requirementId === asset.requirementId &&
+        candidate.assetIndex === asset.assetIndex &&
+        (asset.targetId ? candidate.targetId === asset.targetId : !candidate.targetId),
+      );
+      const replacementMedia = replacementAsset?.media;
+      if (!replacementMedia?.url || replacementMedia.isPlaceholder || replacementMedia.type === "VIDEO") {
+        throw new Error("The AI provider did not return a usable replacement image for this asset slot.");
+      }
+
+      setGeneratedAssets((current) => current.map((item) =>
+        item.id === asset.id
+          ? {
+              ...item,
+              media: replacementMedia,
+              prompt: replacementAsset.prompt,
+              mediaGenerationError: undefined,
+              mediaRevisionId: crypto.randomUUID(),
+            }
+          : item,
+      ));
+      setSavedGeneratedAssetIds((current) => current.filter((id) => id !== asset.id));
+      setAssetSaveMessage(
+        savedGeneratedAssetIds.includes(asset.id)
+          ? `A new version of "${asset.name}" is ready. The previously approved Asset Library version remains unchanged; approve and save this version separately.`
+          : `"${asset.name}" was regenerated. Review it before approving and saving.`,
+      );
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to regenerate this campaign image.");
+    } finally {
+      setRegeneratingCampaignAssetIds((current) => current.filter((id) => id !== asset.id));
+    }
+  };
+
   const regenerateStoryboardFrame = async (
     asset: GeneratedCreativeAsset,
     frameIndex: number,
@@ -1410,12 +1517,18 @@ function Page() {
           ...(firstFrame ? { media: firstFrame } : {}),
           motionSceneMedia: orderedFrames.map(([, frame]) => frame),
           motionSceneIndexes: orderedFrames.map(([index]) => index),
+          mediaRevisionId: crypto.randomUUID(),
           mediaGenerationError: validFrameCount < STORYBOARD_FRAME_LABELS.length
             ? "One or more storyboard frames still need to be regenerated before rendering."
             : undefined,
         };
       }));
-      setAssetSaveMessage(`The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated. Other storyboard frames were preserved.`);
+      setSavedGeneratedAssetIds((current) => current.filter((id) => id !== asset.id));
+      setAssetSaveMessage(
+        savedGeneratedAssetIds.includes(asset.id)
+          ? `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated. Other frames were preserved; the previously saved video remains unchanged until you approve and save this new render.`
+          : `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated. Other storyboard frames were preserved.`,
+      );
     } catch (error) {
       setAssetSaveMessage(error instanceof Error ? error.message : "Unable to regenerate this storyboard frame.");
     } finally {
@@ -1464,10 +1577,11 @@ function Page() {
       });
       setGeneratedAssets((current) => current.map((item) =>
         item.id === asset.id
-          ? { ...item, media, mediaGenerationError: undefined }
+          ? { ...item, media, mediaGenerationError: undefined, mediaRevisionId: crypto.randomUUID() }
           : item,
       ));
-      setAssetSaveMessage(`The reviewed storyboard rendered as ${media.mimeType}. Preview it before saving to your Asset Library.`);
+      setSavedGeneratedAssetIds((current) => current.filter((id) => id !== asset.id));
+      setAssetSaveMessage(`The reviewed storyboard rendered as ${media.mimeType}. Preview it before approving and saving this new version to your Asset Library.`);
     } catch (error) {
       setAssetSaveMessage(error instanceof Error ? error.message : "The reviewed storyboard could not be rendered.");
     } finally {
@@ -3292,6 +3406,21 @@ function Page() {
                       {asset.mediaGenerationError && (
                         <p className="rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">{asset.mediaGenerationError} This item cannot be saved as a video until rendering succeeds.</p>
                       )}
+                      {asset.mediaType === "IMAGE" && (
+                        <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                          <p className="text-[10px] leading-4 text-slate-600">
+                            Regenerate only this image slot. Other campaign images and any previously saved version remain unchanged.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void regenerateCampaignImageAsset(asset)}
+                            disabled={savingAsset || regeneratingCampaignAssetIds.includes(asset.id)}
+                            className="mt-2 w-full rounded-md border border-violet-200 bg-white px-2 py-2 text-[10px] font-semibold text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {regeneratingCampaignAssetIds.includes(asset.id) ? "Regenerating image…" : "Regenerate image"}
+                          </button>
+                        </div>
+                      )}
                       {asset.mediaType === "VIDEO" && (
                         <div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-3">
                           <div>
@@ -3338,6 +3467,7 @@ function Page() {
                             disabled={
                               renderingStoryboardAssetIds.includes(asset.id) ||
                               regeneratingStoryboardFrameIds.some((id) => id.startsWith(`${asset.id}:`)) ||
+                              regeneratingCampaignAssetIds.includes(asset.id) ||
                               !storyboardReady
                             }
                             className="w-full rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"

@@ -2593,6 +2593,9 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
     if (provider === "googleAds" && ["PREVIEW_ONLY", "BLOCKED"].includes(currentProviderDraft.status)) {
       return sendError(res, 409, "Provider media upload is unavailable for a preview-only or blocked Google campaign draft.");
     }
+    if (isMetaVideoUpload && process.env.META_VIDEO_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
+      return sendError(res, 409, "Meta Single Video asset uploads are disabled until META_VIDEO_LIVE_CREATION_ENABLED=true is intentionally enabled for controlled testing.");
+    }
     if (provider === "metaAds") {
       const metaCreativeFormat = String(currentProviderDraft.fields.find((item) => item.path === "ads[0].creative.format")?.value ?? "").toUpperCase();
       const expectedFormat = isMetaVideoUpload ? "SINGLE_VIDEO" : "SINGLE_IMAGE";

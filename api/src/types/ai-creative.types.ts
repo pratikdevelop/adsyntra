@@ -197,6 +197,12 @@ export interface CreativeBrandContext {
 
   /** Operational service areas are descriptive context, never campaign targeting. */
   serviceAreas?: string[];
+
+  /** Public HTTPS image references explicitly selected by the advertiser. */
+  referenceImageUrls?: string[];
+
+  /** Optional brand palette explicitly accepted by the advertiser. */
+  brandColors?: string[];
 }
 
 /**

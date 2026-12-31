@@ -118,7 +118,7 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     modelEnvVar: "AI_TEXT_MODEL",
     inputSchemaId: "campaign-insight-analysis-context.v1",
     outputSchemaId: "campaign-insight-narrative.v1",
-    maxTokens: 2_200,
+    maxTokens: 3_200,
     timeoutMs: 30_000,
     dailyLimitEnvVar: "CAMPAIGN_INSIGHTS_AI_DAILY_LIMIT",
     dailyLimit: 30,

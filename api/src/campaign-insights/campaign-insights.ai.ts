@@ -1431,9 +1431,15 @@ export async function generateCampaignInsightNarrative(
           "Do not speculate about data provenance. Focus on interpreting the supplied campaign performance dataset and its measurable limitations.",
         ].join(" "),
         user: promptContext,
-        maxTokens: 2_200,
+        // gpt-oss models count hidden reasoning against the completion budget, so the budget
+        // leaves room for the JSON document and reasoning is kept low (same as blueprint generation).
+        maxTokens: 3_200,
+        maxTokenField: "max_completion_tokens",
         timeoutMs: 30_000,
         temperature: 0,
+        ...(getAiTextModel().startsWith("openai/gpt-oss-")
+          ? { reasoning: { format: "hidden", effort: "low" } }
+          : {}),
         responseFormat: {
           type: "json_schema",
           json_schema: {

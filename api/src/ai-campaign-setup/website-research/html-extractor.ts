@@ -1,5 +1,5 @@
 import { normalizeResearchUrl } from "./safe-url.js";
-import type { ExtractedStructuredItem } from "./website-research.types.js";
+import type { ExtractedStructuredItem, WebsiteImageCandidate } from "./website-research.types.js";
 
 export interface HtmlPageExtraction {
   title: string | null;
@@ -8,11 +8,15 @@ export interface HtmlPageExtraction {
   textExcerpt: string;
   links: string[];
   structuredItems: ExtractedStructuredItem[];
+  images: WebsiteImageCandidate[];
+  brandColors: string[];
 }
 
 const MAX_HEADINGS = 20;
 const MAX_LINKS = 120;
 const MAX_STRUCTURED_ITEMS = 40;
+const MAX_IMAGE_CANDIDATES = 32;
+const MAX_BRAND_COLORS = 8;
 const MAX_TEXT_CHARS = 16_000;
 
 function decodeHtmlEntities(value: string): string {
@@ -137,6 +141,120 @@ function firstString(value: unknown): string | null {
   return scalarText(value);
 }
 
+function extractStructuredImageUrls(value: unknown): string[] {
+  const urls: string[] = [];
+  const add = (candidate: unknown) => {
+    if (typeof candidate === "string") {
+      const normalized = candidate.trim();
+      if (normalized && !urls.includes(normalized)) urls.push(normalized);
+      return;
+    }
+    if (candidate && typeof candidate === "object" && !Array.isArray(candidate)) {
+      const record = candidate as Record<string, unknown>;
+      const url = record.url ?? record.contentUrl;
+      if (typeof url === "string" && url.trim() && !urls.includes(url.trim())) {
+        urls.push(url.trim());
+      }
+    }
+  };
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      add(item);
+      if (urls.length >= 4) break;
+    }
+  } else {
+    add(value);
+  }
+  return urls.slice(0, 4);
+}
+
+function normalizeImageUrl(rawUrl: string, pageUrl: URL): string | null {
+  try {
+    const candidate = normalizeResearchUrl(new URL(rawUrl, pageUrl));
+    if (candidate.protocol !== "https:") return null;
+    if (/\.(?:svg|ico)(?:$|\?)/i.test(candidate.href)) return null;
+    return candidate.toString();
+  } catch {
+    return null;
+  }
+}
+
+function extractImageCandidates(
+  html: string,
+  pageUrl: URL,
+  structuredItems: ExtractedStructuredItem[],
+): WebsiteImageCandidate[] {
+  const images: WebsiteImageCandidate[] = [];
+  const seen = new Set<string>();
+  const add = (rawUrl: string | undefined, alt: string | null, source: WebsiteImageCandidate["source"]) => {
+    if (!rawUrl || images.length >= MAX_IMAGE_CANDIDATES) return;
+    const url = normalizeImageUrl(rawUrl, pageUrl);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    images.push({ url, alt: alt ? compactText(alt, 180) : null, source });
+  };
+
+  // Prefer explicit product images exposed through schema.org data.
+  for (const item of structuredItems) {
+    for (const imageUrl of item.imageUrls ?? []) {
+      add(imageUrl, item.name, "STRUCTURED_DATA");
+    }
+  }
+
+  const metaTags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  for (const tag of metaTags) {
+    const attributes = getAttributes(tag);
+    const key = (attributes.property ?? attributes.name ?? "").toLowerCase();
+    if (["og:image", "og:image:url", "twitter:image", "twitter:image:src"].includes(key)) {
+      add(attributes.content, null, "OPEN_GRAPH");
+    }
+  }
+
+  const imageTags = html.match(/<img\b[^>]*>/gi) ?? [];
+  for (const tag of imageTags) {
+    const attributes = getAttributes(tag);
+    const primary = attributes.src ?? attributes["data-src"] ?? attributes["data-lazy-src"] ?? attributes["data-original"];
+    add(primary, attributes.alt ?? attributes.title ?? null, "IMAGE");
+    const srcset = attributes.srcset ?? attributes["data-srcset"];
+    if (srcset) {
+      const candidates = srcset.split(",").map((entry) => entry.trim().split(/\s+/)[0]).filter(Boolean);
+      add(candidates[candidates.length - 1], attributes.alt ?? attributes.title ?? null, "IMAGE");
+    }
+    if (images.length >= MAX_IMAGE_CANDIDATES) break;
+  }
+
+  return images;
+}
+
+function extractBrandColors(html: string): string[] {
+  const colors: string[] = [];
+  const add = (candidate: string | undefined) => {
+    const color = candidate?.trim().toUpperCase();
+    if (color && /^#[0-9A-F]{3}(?:[0-9A-F]{3})?$/.test(color) && !colors.includes(color)) {
+      colors.push(color);
+    }
+  };
+
+  const metaTags = html.match(/<meta\b[^>]*>/gi) ?? [];
+  for (const tag of metaTags) {
+    const attributes = getAttributes(tag);
+    const key = (attributes.name ?? attributes.property ?? "").toLowerCase();
+    if (["theme-color", "msapplication-tilecolor"].includes(key)) {
+      add(attributes.content);
+    }
+  }
+
+  const styleBlocks = html.match(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi) ?? [];
+  const palettePattern = /--(?:brand|primary|secondary|accent|theme|color-[\w-]+)[\w-]*\s*:\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\b/gi;
+  for (const block of styleBlocks) {
+    for (const match of block.matchAll(palettePattern)) {
+      add(match[1]);
+      if (colors.length >= MAX_BRAND_COLORS) return colors;
+    }
+  }
+  return colors.slice(0, MAX_BRAND_COLORS);
+}
+
 function normalizeStructuredNode(node: Record<string, unknown>): ExtractedStructuredItem | null {
   const rawType = node["@type"];
   const type = firstString(rawType) ?? "UNKNOWN";
@@ -158,6 +276,7 @@ function normalizeStructuredNode(node: Record<string, unknown>): ExtractedStruct
     currency: scalarText(offers?.priceCurrency ?? node.priceCurrency, 10),
     brand: scalarText(brandNode?.name ?? node.brand, 160),
     category: firstString(categoryNode),
+    imageUrls: extractStructuredImageUrls(node.image),
   };
 }
 
@@ -201,6 +320,13 @@ export function extractHtmlPage(html: string, pageUrl: URL): HtmlPageExtraction 
   const headings = extractHeadings(html);
   const textExcerpt = compactText(html);
   const links = extractLinks(html, pageUrl);
-  const structuredItems = extractStructuredItems(html);
-  return { title, description, headings, textExcerpt, links, structuredItems };
+  const structuredItems = extractStructuredItems(html).map((item) => ({
+    ...item,
+    imageUrls: (item.imageUrls ?? [])
+      .map((imageUrl) => normalizeImageUrl(imageUrl, pageUrl))
+      .filter((imageUrl): imageUrl is string => Boolean(imageUrl)),
+  }));
+  const images = extractImageCandidates(html, pageUrl, structuredItems);
+  const brandColors = extractBrandColors(html);
+  return { title, description, headings, textExcerpt, links, structuredItems, images, brandColors };
 }

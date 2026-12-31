@@ -137,6 +137,8 @@ async function fetchPage(
       headings: extraction.headings,
       textExcerpt: extraction.textExcerpt,
       structuredItems: extraction.structuredItems,
+      images: extraction.images,
+      brandColors: extraction.brandColors,
     };
 
     const sources: AiCampaignSetupEvidenceSource[] = [{

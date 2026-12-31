@@ -247,6 +247,41 @@ test("generate analysis falls back to deterministic results when the model provi
   }
 });
 
+async function captureNarrativeTransportRequest(model: string | undefined) {
+  const previousModel = process.env.AI_TEXT_MODEL;
+  if (model === undefined) delete process.env.AI_TEXT_MODEL;
+  else process.env.AI_TEXT_MODEL = model;
+  let captured: { maxTokens: number; maxTokenField: string; reasoning?: unknown; model: string } | null = null;
+  setAiModelTransportForTests(async (request) => {
+    captured = request;
+    throw new Error("Capture only: no provider call in tests");
+  });
+  try {
+    await generateCampaignInsightNarrative(analysis, { userId: "test-user-token-budget" });
+  } finally {
+    setAiModelTransportForTests(null);
+    if (previousModel === undefined) delete process.env.AI_TEXT_MODEL;
+    else process.env.AI_TEXT_MODEL = previousModel;
+  }
+  return captured;
+}
+
+test("gpt-oss insights requests keep reasoning low and leave room for the JSON document", async () => {
+  const request = await captureNarrativeTransportRequest("openai/gpt-oss-120b");
+  assert.ok(request, "the transport should have received a request");
+  assert.equal(request.model, "openai/gpt-oss-120b");
+  assert.equal(request.maxTokens, 3_200);
+  assert.equal(request.maxTokenField, "max_completion_tokens");
+  assert.deepEqual(request.reasoning, { format: "hidden", effort: "low" });
+});
+
+test("non gpt-oss models never receive reasoning options", async () => {
+  const request = await captureNarrativeTransportRequest("llama-3.3-70b-versatile");
+  assert.ok(request, "the transport should have received a request");
+  assert.equal(request.maxTokens, 3_200);
+  assert.equal(request.reasoning, undefined);
+});
+
 test("deterministic fallback keeps the report usable when AI output is unavailable", () => {
   const fallback = buildDeterministicCampaignInsightFallback(analysis);
   assert.equal(fallback.model, "deterministic-fallback");

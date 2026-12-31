@@ -23,7 +23,8 @@
     "test:ai-gateway": "tsx --test src/ai/ai-gateway.test.ts",
     "test:google-ads-lookups": "tsx --test src/utils/google-ads-api-request-guard.test.ts src/services/provider-api-resilience.test.ts src/services/google-ads-api-request.service.test.ts",
     "test:campaign-model": "tsx --test src/models/campaign.model.test.ts",
-    "test:asset-provenance": "tsx --test src/services/asset-library.provenance.test.ts"
+    "test:asset-provenance": "tsx --test src/services/asset-library.provenance.test.ts",
+    "test:ai-creative-references": "tsx --test src/services/ai-creative.references.test.ts"
   },
   "keywords": [],
   "author": "",

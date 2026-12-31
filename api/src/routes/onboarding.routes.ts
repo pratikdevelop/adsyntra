@@ -2633,6 +2633,7 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
 
     const storedAsset = await getAssetContent(clerkUserId, body.assetId);
     const sourceAsset = storedAsset.asset;
+    const expectsLogo = googleFieldType === "LOGO" || googleFieldType === "LANDSCAPE_LOGO";
     if (isMetaVideoUpload) {
       if (sourceAsset.kind !== "VIDEO" || !storedAsset.mimeType.toLowerCase().startsWith("video/")) {
         return sendError(res, 400, "Choose a VIDEO asset stored in your private Asset Library for a Meta Single Video creative.");
@@ -2647,7 +2648,6 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       if (sourceAsset.kind === "LOGO" && sourceAsset.origin === "AI_STUDIO" && sourceAsset.reviewStatus !== "APPROVED") {
         return sendError(res, 409, "Approve this AI-generated logo in the Asset Library before uploading it to an advertising account.");
       }
-      const expectsLogo = googleFieldType === "LOGO" || googleFieldType === "LANDSCAPE_LOGO";
       if (provider === "googleAds" && expectsLogo !== (sourceAsset.kind === "LOGO")) {
         return sendError(res, 400, expectsLogo ? "Choose a LOGO asset for this provider slot." : "Choose an IMAGE asset for this provider slot.");
       }
@@ -2830,7 +2830,7 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       uploadedResource: option,
       draft: savedRun.aiCampaignDraft,
       warning: syncWarning,
-      notice: "The selected private image was uploaded to the currently selected provider account and attached to this draft. No campaign, ad group, Ad Set, creative or ad was created.",
+      notice: "The selected private media asset was uploaded to the currently selected provider account and attached to this draft. No campaign, ad group, Ad Set, creative or ad was created.",
     });
   } catch (error) {
     const statusCode = error && typeof error === "object" && typeof (error as Record<string, unknown>).statusCode === "number"
@@ -2841,10 +2841,10 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       res,
       statusCode,
       statusCode >= 500
-        ? "Unable to upload this Asset Library image to the selected provider account."
+        ? "Unable to upload this Asset Library media asset to the selected provider account."
         : error instanceof Error
           ? error.message
-          : "Unable to upload this Asset Library image to the selected provider account.",
+          : "Unable to upload this Asset Library media asset to the selected provider account.",
     );
   }
 });

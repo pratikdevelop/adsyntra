@@ -502,6 +502,9 @@ export interface GenerateCreativeBody {
   /** Individual image-generation requirements. */
 
   assetRequests?: CreativeAssetGenerationRequest[];
+
+  /** Internal Studio action: regenerate one indexed requirement asset without requiring sibling groups. */
+  targetedAssetRegeneration?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -607,6 +610,9 @@ export interface CreativeAssetGenerationRequest {
   requirementId: string;
 
   requestedCount: number;
+
+  /** One-based asset slot to regenerate; used only with targetedAssetRegeneration. */
+  assetIndexStart?: number;
 
   /** VIDEO assets are rendered locally from AI-generated storyboard frames. */
 

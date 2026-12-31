@@ -13,6 +13,7 @@ export const ASSET_REVIEW_STATUSES = ["DRAFT", "APPROVED", "REJECTED"] as const;
 export const ASSET_KINDS = [
     "IMAGE",
     "VIDEO",
+    "AUDIO",
     "LOGO",
     "TEXT",
     "CTA",

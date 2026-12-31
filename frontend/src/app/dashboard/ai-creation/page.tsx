@@ -227,6 +227,7 @@ type CreativeVariation = {
   generatedAt: string;
   media?: GeneratedMedia | null;
   motionSourceMedia?: GeneratedMedia | null;
+  motionSceneMedia?: GeneratedMedia[];
   mediaGenerationError?: {
     provider: string;
     code: string;
@@ -451,15 +452,21 @@ async function renderVariationMotionVideo(
   includeBackgroundMusic = true,
 ): Promise<CreativeVariation> {
   const source = variation.motionSourceMedia;
-  if (!source?.url) {
-    throw new Error("The generated motion source image is missing. Regenerate the source image or upload a real product image.");
-  }
-  if (source.isPlaceholder) {
-    throw new Error("A development placeholder cannot be rendered as a real video. Configure the image provider or upload a product image.");
+  const sceneMedia = (variation.motionSceneMedia ?? [])
+    .filter((item) => Boolean(item?.url) && !item.isPlaceholder)
+    .slice(0, 3);
+  const imageUrls = sceneMedia.length
+    ? sceneMedia.map((item) => item.url)
+    : source?.url && !source.isPlaceholder
+      ? [source.url]
+      : [];
+  if (imageUrls.length === 0) {
+    throw new Error("The campaign-matched storyboard images are missing. Regenerate the source scenes or upload a real product image.");
   }
 
   const media = await renderMotionVideo({
-    imageUrl: source.url,
+    imageUrl: imageUrls[0],
+    imageUrls,
     aspectRatio: variation.aspectRatio === "9:16" ? "9:16" : "16:9",
     headline: variation.headline,
     callToAction: variation.callToAction,
@@ -1423,9 +1430,14 @@ function Page() {
 
       let readyVariations = validVariations;
       if (creativeKind === "VIDEO") {
-        setGenerationNotice("Source image ready. Building the motion-video preview in your browser...");
+        setGenerationNotice("Campaign-matched storyboard frames ready. Assembling the multi-scene video preview in your browser...");
         readyVariations = await Promise.all(validVariations.map(async (variation) => {
-          if (!variation.motionSourceMedia?.url || variation.motionSourceMedia.isPlaceholder) {
+          const hasUsableStoryboard = (variation.motionSceneMedia ?? [])
+            .some((scene) => Boolean(scene?.url) && !scene.isPlaceholder);
+          const hasUsableLegacySource = Boolean(
+            variation.motionSourceMedia?.url && !variation.motionSourceMedia.isPlaceholder,
+          );
+          if (!hasUsableStoryboard && !hasUsableLegacySource) {
             return variation;
           }
           try {
@@ -1475,7 +1487,7 @@ function Page() {
         const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length;
         setGenerationNotice(
           readyVideoCount
-            ? `${baseNotice} Built ${readyVideoCount} playable motion video locally; no video API was used.`
+            ? `${baseNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from the campaign-matched storyboard frames; no text-to-video API was used.`
             : `${baseNotice} The copy is ready; motion video could not be rendered. Review the source image and retry.`,
         );
       } else {
@@ -1518,7 +1530,7 @@ function Page() {
       }
       const updated = await renderVariationMotionVideo(variation, videoDurationSeconds, audioContext, includeVideoAudio);
       setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
-      setGenerationNotice(includeVideoAudio ? "Motion video rendered with its instrumental soundtrack. Preview and save it to your Asset Library." : "Motion video rendered without audio. Preview and save it to your Asset Library.");
+      setGenerationNotice(includeVideoAudio ? "Multi-scene campaign video rendered with its instrumental soundtrack. Preview and save it to your Asset Library." : "Multi-scene campaign video rendered without audio. Preview and save it to your Asset Library.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Motion-video rendering failed."; 
       setCreativeVariations((current) => current.map((item) => item.id === variation.id

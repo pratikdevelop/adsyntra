@@ -415,6 +415,10 @@ export async function listAssets(
     origin?: AssetOrigin;
     provider?: AssetProvider;
     providerAccountId?: string;
+    campaignType?: string;
+    adFormat?: string;
+    capabilityId?: string;
+    role?: string;
   } = {},
 ): Promise<AssetListResponse> {
   const client = createClient(token);
@@ -442,6 +446,18 @@ export async function listAssets(
 
   if (options.providerAccountId?.trim()) {
     params.providerAccountId = options.providerAccountId.trim();
+  }
+  if (options.campaignType?.trim()) {
+    params.campaignType = options.campaignType.trim();
+  }
+  if (options.adFormat?.trim()) {
+    params.adFormat = options.adFormat.trim();
+  }
+  if (options.capabilityId?.trim()) {
+    params.capabilityId = options.capabilityId.trim();
+  }
+  if (options.role?.trim()) {
+    params.role = options.role.trim();
   }
 
   try {

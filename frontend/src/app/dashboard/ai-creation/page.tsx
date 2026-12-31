@@ -309,8 +309,10 @@ type GeneratedAudioTrack = {
   name: string;
   kind: "INSTRUMENTAL" | "AI_MUSIC" | "VOICEOVER" | "LIBRARY";
   voice?: string;
+  language?: string;
   script?: string;
   prompt?: string;
+  durationPreset?: 10 | 15 | 20;
   media: StudioAudioMedia;
   generatedAt: string;
   savedAssetId?: string;
@@ -745,10 +747,11 @@ function Page() {
   const [numberOfVariations, setNumberOfVariations] = useState<1 | 2 | 3>(2);
   const [copyOptionCount, setCopyOptionCount] = useState<4 | 5 | 8 | 10 | 15>(5);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
-  const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
+  const [includeVideoAudio, setIncludeVideoAudio] = useState(false);
   const [audioDurationSeconds, setAudioDurationSeconds] = useState<10 | 15 | 20>(10);
   const [aiMusicPrompt, setAiMusicPrompt] = useState("");
   const [voiceoverScript, setVoiceoverScript] = useState("");
+  const [voiceoverLanguage, setVoiceoverLanguage] = useState("auto");
   const [selectedTtsVoice, setSelectedTtsVoice] = useState("alloy");
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const [audioGenerationError, setAudioGenerationError] = useState("");
@@ -837,8 +840,13 @@ function Page() {
           const isAiMusic = lowerPrompt.includes("ai-generated music");
           const durationSeconds = asset.durationSeconds ?? await getAudioDurationSeconds(url);
           const voice = prompt.match(/Voice preset:\s*([a-z0-9_-]+)/i)?.[1];
-          const script = prompt.match(/Script:\s*([\s\S]*)$/i)?.[1]?.trim();
-          const musicPrompt = prompt.match(/Music prompt:\s*([\s\S]*)$/i)?.[1]?.trim();
+          const language = prompt.match(/Language:\s*([a-z0-9_-]+)/i)?.[1];
+          const script = prompt.match(/Script:\s*([\s\S]*?)(?:\nDuration preset:|$)/i)?.[1]?.trim();
+          const musicPrompt = prompt.match(/Music prompt:\s*([\s\S]*?)(?:\nDuration preset:|$)/i)?.[1]?.trim();
+          const durationPresetMatch = prompt.match(/Duration preset:\s*(10|15|20)/i);
+          const durationPreset = durationPresetMatch
+            ? Number(durationPresetMatch[1]) as 10 | 15 | 20
+            : undefined;
           return {
             id: `library:${asset.id}`,
             name: asset.name,
@@ -850,8 +858,10 @@ function Page() {
                   ? "INSTRUMENTAL"
                   : "LIBRARY",
             ...(voice ? { voice } : {}),
+            ...(language ? { language } : {}),
             ...(script ? { script } : {}),
             ...(musicPrompt ? { prompt: musicPrompt } : {}),
+            ...(durationPreset ? { durationPreset } : {}),
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
             media: {
@@ -1172,13 +1182,12 @@ function Page() {
         id: crypto.randomUUID(),
         name: `AdSyntra instrumental ${audioDurationSeconds}s`,
         kind: "INSTRUMENTAL",
+        durationPreset: audioDurationSeconds,
         media,
         generatedAt: new Date().toISOString(),
       };
       setGeneratedAudioTracks((current) => [track, ...current]);
-      setSelectedAudioTrackId(track.id);
-      setIncludeVideoAudio(true);
-      setAssetSaveMessage("Instrumental track generated. Preview it and choose Save audio to Asset Library when ready.");
+      setAssetSaveMessage("Instrumental preview generated. Click Use in video to attach it; approve and save it separately to the Asset Library.");
     } catch (error) {
       setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the instrumental track.");
     } finally {
@@ -1237,6 +1246,7 @@ function Page() {
         name: `AI music ${measuredDuration ? Math.round(measuredDuration) : audioDurationSeconds}s`,
         kind: "AI_MUSIC",
         prompt,
+        durationPreset: audioDurationSeconds,
         generatedAt: new Date().toISOString(),
         media: {
           type: "AUDIO",
@@ -1249,9 +1259,7 @@ function Page() {
         },
       };
       setGeneratedAudioTracks((current) => [track, ...current]);
-      setSelectedAudioTrackId(track.id);
-      setIncludeVideoAudio(true);
-      setAssetSaveMessage("AI instrumental music generated. Preview it, then approve and save it or use it in a reviewed video.");
+      setAssetSaveMessage("AI music preview generated. Click Use in video when you have reviewed and selected this track; saving is a separate approval action.");
     } catch (error) {
       setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate AI music.");
     } finally {
@@ -1315,6 +1323,7 @@ function Page() {
         name: `AI voiceover · ${selectedTtsVoice}`,
         kind: "VOICEOVER",
         voice: selectedTtsVoice,
+        language: voiceoverLanguage,
         script,
         generatedAt: new Date().toISOString(),
         media: {
@@ -1328,19 +1337,11 @@ function Page() {
         },
       };
       setGeneratedAudioTracks((current) => [track, ...current]);
-      if (durationSeconds && durationSeconds <= 19.75) {
-        const targetDuration = ([10, 15, 20] as const).find(
-          (value) => value >= durationSeconds + 0.25,
-        );
-        if (targetDuration) setVideoDurationSeconds((current) =>
-          Math.max(current, targetDuration) as 10 | 15 | 20,
-        );
-        setSelectedAudioTrackId(track.id);
-        setIncludeVideoAudio(true);
-        setAssetSaveMessage("Voiceover generated. Its duration has been matched to a supported video length; preview it before saving.");
-      } else {
-        setAssetSaveMessage("Voiceover generated. Preview and save it; to use it in a Studio video, shorten the script to under 20 seconds.");
-      }
+      setAssetSaveMessage(
+        durationSeconds
+          ? "Voiceover preview generated. Click Use in video to attach it; video length changes only after that explicit selection."
+          : "Voiceover preview generated, but duration could not be measured. Regenerate before saving or using it in a video.",
+      );
     } catch (error) {
       setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the voiceover.");
     } finally {
@@ -1356,6 +1357,9 @@ function Page() {
     try {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again to save audio to your Asset Library.");
+      if (!track.media.durationSeconds || track.media.durationSeconds <= 0) {
+        throw new Error("The audio duration could not be verified. Regenerate the track before saving it.");
+      }
       const file = await generatedMediaToFile(track.media.url, track.name, track.media.mimeType);
       const uploadResponse = await uploadAsset(token, {
         name: track.name,
@@ -1363,10 +1367,10 @@ function Page() {
         file,
         origin: "AI_STUDIO",
         prompt: track.kind === "VOICEOVER"
-          ? `AI-generated voiceover. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}`
+          ? `AI-generated voiceover. Language: ${track.language || "auto"}. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}`
           : track.kind === "AI_MUSIC"
-            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}`
-            : "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
+            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}. Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`
+            : `Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning. Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`,
         platformTargets: [],
         durationSeconds: track.media.durationSeconds,
         idempotencyKey: `ai-studio-audio:${track.id}`,
@@ -3404,7 +3408,7 @@ function Page() {
                       <button
                         type="button"
                         onClick={() => void saveAudioTrackToAssets(track)}
-                        disabled={savingAsset || saved}
+                        disabled={savingAsset || saved || !track.media.durationSeconds}
                         className="rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {saved ? "Approved & saved" : savingAsset ? "Saving…" : "Approve & save audio to Asset Library"}

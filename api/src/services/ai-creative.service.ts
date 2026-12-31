@@ -1416,6 +1416,7 @@ async function generateCampaignAssets(input: {
 
                     let media: GeneratedMedia;
                     let motionSceneMedia: GeneratedMedia[] = [];
+                    let motionSceneIndexes: number[] = [];
                     let mediaGenerationError: string | undefined;
 
                     if (request.mediaType === "VIDEO") {
@@ -1448,19 +1449,24 @@ async function generateCampaignAssets(input: {
                             )),
                         );
                         const frameErrors: string[] = [];
-                        for (const frameResult of frameResults) {
-                            if (frameResult.status === "fulfilled") {
-                                if (!frameResult.value.isPlaceholder) motionSceneMedia.push(frameResult.value);
+                        frameResults.forEach((frameResult, sceneIndex) => {
+                            if (frameResult.status === "fulfilled" && !frameResult.value.isPlaceholder) {
+                                motionSceneIndexes.push(sceneIndex);
+                                motionSceneMedia.push(frameResult.value);
                             } else {
-                                frameErrors.push(getErrorMessage(frameResult.reason));
+                                frameErrors.push(
+                                    frameResult.status === "rejected"
+                                        ? `Frame ${sceneIndex + 1}: ${getErrorMessage(frameResult.reason)}`
+                                        : `Frame ${sceneIndex + 1}: the image provider returned a placeholder instead of a generated image.`,
+                                );
                             }
-                        }
+                        });
                         if (motionSceneMedia.length === 0) {
                             throw new Error(frameErrors[0] || "No production storyboard frames were generated.");
                         }
                         media = motionSceneMedia[0];
                         if (frameErrors.length > 0 || motionSceneMedia.length < storyboard.length) {
-                            mediaGenerationError = `Generated ${motionSceneMedia.length} of 3 storyboard frames. The available frames can still be rendered into a draft video.`;
+                            mediaGenerationError = `Generated ${motionSceneMedia.length} of 3 storyboard frames. ${frameErrors.join(" ")} Regenerate the missing frame(s) before rendering.`;
                         }
                     } else {
                         media = await generateImageQueued(
@@ -1483,7 +1489,7 @@ async function generateCampaignAssets(input: {
                             : `${target.campaignType} ${roleDescription} ${assetIndex}`,
                         media,
                         mediaType: request.mediaType,
-                        ...(motionSceneMedia.length ? { motionSceneMedia } : {}),
+                        ...(motionSceneMedia.length ? { motionSceneMedia, motionSceneIndexes } : {}),
                         ...(mediaGenerationError ? { mediaGenerationError } : {}),
                         prompt: composedPrompt,
                         ...(target.targetId ? { targetId: target.targetId } : {}),

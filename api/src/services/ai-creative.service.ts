@@ -21,6 +21,7 @@ import {
     POLLINATIONS_API_KEY,
     POLLINATIONS_BASE_URL,
     POLLINATIONS_MODEL,
+    POLLINATIONS_TTS_MODEL,
     POLLINATIONS_NOLOGO,
 } from "../types/ai-creative.types.js";
 
@@ -93,18 +94,139 @@ class AiCreativeDependencyError extends Error {
     }
 }
 
-function requirePollinationsKey(): string {
+function requirePollinationsKey(purpose: "image" | "audio" = "image"): string {
     const key = POLLINATIONS_API_KEY?.trim();
 
     if (!key) {
         throw new AiCreativeDependencyError(
-            "Image generation is temporarily unavailable. Please retry shortly.",
+            purpose === "audio"
+                ? "AI speech generation is not configured. Add the existing Pollinations API key to the API environment."
+                : "Image generation is temporarily unavailable. Please retry shortly.",
             503,
-            "AI_IMAGE_PROVIDER_UNAVAILABLE",
+            purpose === "audio" ? "AI_SPEECH_PROVIDER_UNAVAILABLE" : "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
 
     return key;
+}
+
+export type PollinationsSpeechVoice =
+    | "alloy"
+    | "echo"
+    | "fable"
+    | "onyx"
+    | "nova"
+    | "shimmer";
+
+export interface GeneratedSpeechAudio {
+    buffer: Buffer;
+    mimeType: "audio/mpeg";
+}
+
+const POLLINATIONS_TTS_VOICES: readonly PollinationsSpeechVoice[] = [
+    "alloy",
+    "echo",
+    "fable",
+    "onyx",
+    "nova",
+    "shimmer",
+];
+
+const MAX_GENERATED_AUDIO_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Generate an MP3 voiceover through Pollinations' OpenAI-compatible speech API.
+ * The API key is kept server-side and only the resulting audio bytes are sent
+ * to the authenticated Creative Studio caller.
+ */
+export async function generateSpeechAudio(input: {
+    text: string;
+    voice: string;
+}): Promise<GeneratedSpeechAudio> {
+    const text = typeof input.text === "string" ? input.text.trim() : "";
+    if (!text) {
+        throw new AiCreativeDependencyError(
+            "Enter a voiceover script before generating speech.",
+            400,
+            "AI_SPEECH_TEXT_REQUIRED",
+        );
+    }
+    if (text.length > 4_000) {
+        throw new AiCreativeDependencyError(
+            "Voiceover scripts must be 4,000 characters or fewer.",
+            400,
+            "AI_SPEECH_TEXT_TOO_LONG",
+        );
+    }
+    if (!POLLINATIONS_TTS_VOICES.includes(input.voice as PollinationsSpeechVoice)) {
+        throw new AiCreativeDependencyError(
+            "Choose one of the supported preset voices.",
+            400,
+            "AI_SPEECH_VOICE_UNSUPPORTED",
+        );
+    }
+
+    const apiKey = requirePollinationsKey("audio");
+    try {
+        const response = await axios.post<ArrayBuffer>(
+            `${POLLINATIONS_BASE_URL}/v1/audio/speech`,
+            {
+                model: POLLINATIONS_TTS_MODEL,
+                input: text,
+                voice: input.voice,
+                response_format: "mp3",
+            },
+            {
+                responseType: "arraybuffer",
+                timeout: 90_000,
+                maxContentLength: MAX_GENERATED_AUDIO_BYTES,
+                maxBodyLength: MAX_GENERATED_AUDIO_BYTES,
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                    Accept: "audio/mpeg",
+                },
+            },
+        );
+
+        const contentType = String(response.headers?.["content-type"] ?? "")
+            .split(";")[0]
+            ?.trim()
+            .toLowerCase();
+        if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
+            throw new Error(`Pollinations returned ${contentType || "an unknown content type"} instead of MP3 audio.`);
+        }
+
+        const buffer = Buffer.from(response.data);
+        if (buffer.length < 1_024) {
+            throw new Error("Pollinations returned an empty or incomplete speech recording.");
+        }
+        if (buffer.length > MAX_GENERATED_AUDIO_BYTES) {
+            throw new Error("The generated voiceover is larger than 20 MB.");
+        }
+
+        return {
+            buffer,
+            mimeType: "audio/mpeg",
+        };
+    } catch (error) {
+        if (error instanceof AiCreativeDependencyError) throw error;
+        if (axios.isAxiosError(error)) {
+            const statusCode = error.response?.status === 429 ? 429 : 502;
+            throw new AiCreativeDependencyError(
+                statusCode === 429
+                    ? "The speech provider is rate-limited. Please retry in a moment."
+                    : "The speech provider could not generate this voiceover. Check the Pollinations account/model access and retry.",
+                statusCode,
+                statusCode === 429 ? "AI_SPEECH_RATE_LIMITED" : "AI_SPEECH_PROVIDER_ERROR",
+            );
+        }
+        throw new AiCreativeDependencyError(
+            error instanceof Error ? error.message : "Speech generation failed.",
+            502,
+            "AI_SPEECH_PROVIDER_ERROR",
+        );
+    }
 }
 
 function isAllowedValue<T extends readonly string[]>(

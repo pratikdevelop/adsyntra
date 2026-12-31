@@ -1349,6 +1349,125 @@ function Page() {
     }
   };
 
+  const regenerateAudioTrack = async (track: GeneratedAudioTrack) => {
+    if (isGeneratingAudio) return;
+    if (!["VOICEOVER", "AI_MUSIC", "INSTRUMENTAL"].includes(track.kind)) {
+      setAssetSaveMessage("This saved audio asset has no generation prompt to regenerate. Choose a replacement file from the Asset Library instead.");
+      return;
+    }
+
+    setIsGeneratingAudio(true);
+    setAudioGenerationError("");
+    try {
+      let replacement: GeneratedAudioTrack;
+
+      if (track.kind === "INSTRUMENTAL") {
+        const measuredOrPreset = track.durationPreset ?? track.media.durationSeconds ?? 10;
+        const durationPreset: 10 | 15 | 20 = measuredOrPreset >= 17.5
+          ? 20
+          : measuredOrPreset >= 12.5
+            ? 15
+            : 10;
+        const media = await generateAmbientAudio(durationPreset);
+        replacement = {
+          id: crypto.randomUUID(),
+          name: `AdSyntra instrumental ${durationPreset}s · regenerated`,
+          kind: "INSTRUMENTAL",
+          durationPreset,
+          media,
+          generatedAt: new Date().toISOString(),
+        };
+      } else {
+        const token = await getToken();
+        if (!token) throw new Error("Please sign in again to regenerate this audio track.");
+
+        const isVoiceover = track.kind === "VOICEOVER";
+        const endpoint = isVoiceover
+          ? `${API_BASE_URL}/api/ai-creative/audio/speech`
+          : `${API_BASE_URL}/api/ai-creative/audio/music`;
+        const requestBody = isVoiceover
+          ? { text: track.script || "", voice: track.voice || "alloy" }
+          : {
+              prompt: track.prompt || "",
+              durationSeconds: track.durationPreset ?? audioDurationSeconds,
+            };
+
+        if (isVoiceover && !String(requestBody.text).trim()) {
+          throw new Error("This saved voiceover has no script metadata. Replace it with a new script instead.");
+        }
+        if (!isVoiceover && !String(requestBody.prompt).trim()) {
+          throw new Error("This saved AI music track has no prompt metadata. Create a new prompt instead.");
+        }
+
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(requestBody),
+          cache: "no-store",
+        });
+        if (!response.ok) {
+          const payload: unknown = await response.json().catch(() => null);
+          const message = isRecord(payload) && typeof payload.message === "string"
+            ? payload.message
+            : `Audio regeneration failed (HTTP ${response.status}).`;
+          throw new Error(message);
+        }
+
+        const contentType = (response.headers.get("content-type") || "")
+          .split(";")[0]?.trim().toLowerCase();
+        if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
+          throw new Error(`The provider returned an unsupported audio format (${contentType || "unknown"}).`);
+        }
+
+        const responseBlob = await response.blob();
+        if (responseBlob.size < 1_024) {
+          throw new Error("The provider returned an empty audio file.");
+        }
+        const audioBlob = new Blob([responseBlob], { type: "audio/mpeg" });
+        const url = URL.createObjectURL(audioBlob);
+        const durationSeconds = await getAudioDurationSeconds(url);
+        if (!durationSeconds) {
+          throw new Error("The regenerated audio duration could not be verified. The previous track was kept unchanged.");
+        }
+
+        replacement = {
+          id: crypto.randomUUID(),
+          name: isVoiceover
+            ? `AI voiceover · ${track.voice || "alloy"} · regenerated`
+            : `AI music ${Math.round(durationSeconds)}s · regenerated`,
+          kind: track.kind,
+          ...(track.voice ? { voice: track.voice } : {}),
+          ...(track.language ? { language: track.language } : {}),
+          ...(track.script ? { script: track.script } : {}),
+          ...(track.prompt ? { prompt: track.prompt } : {}),
+          ...(!isVoiceover ? { durationPreset: track.durationPreset ?? audioDurationSeconds } : {}),
+          generatedAt: new Date().toISOString(),
+          media: {
+            type: "AUDIO",
+            url,
+            mimeType: "audio/mpeg",
+            provider: isVoiceover ? "pollinations-tts" : "pollinations-music",
+            fileSizeBytes: audioBlob.size,
+            durationSeconds,
+            isPlaceholder: false,
+          },
+        };
+      }
+
+      setGeneratedAudioTracks((current) => [replacement, ...current]);
+      setAssetSaveMessage(
+        `A new ${replacement.kind === "VOICEOVER" ? "voiceover" : replacement.kind === "AI_MUSIC" ? "AI music" : "instrumental"} draft was generated. The previous track and your current video audio choice were not changed; preview it and explicitly choose Use in video.`,
+      );
+    } catch (error) {
+      setAudioGenerationError(error instanceof Error ? error.message : "Unable to regenerate this audio track.");
+    } finally {
+      setIsGeneratingAudio(false);
+    }
+  };
+
   const saveAudioTrackToAssets = async (track: GeneratedAudioTrack) => {
     if (assetSaveLockRef.current || track.savedAssetId || savedAudioTrackIds.includes(track.id)) return;
     assetSaveLockRef.current = true;

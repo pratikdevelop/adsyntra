@@ -17,6 +17,7 @@ import {
   ASSET_KINDS,
   ASSET_ORIGINS,
   ASSET_PROVIDERS,
+  type AssetCreativeProvenance,
   type AssetOrigin,
   type AssetProvider,
   type AssetReviewStatus,
@@ -1159,6 +1160,31 @@ router.post(
         typeof req.body?.prompt === "string"
           ? req.body.prompt
           : undefined;
+      let creativeProvenance: AssetCreativeProvenance | undefined;
+      if (req.body?.creativeProvenance !== undefined) {
+        let parsedProvenance: unknown = req.body.creativeProvenance;
+        if (typeof parsedProvenance === "string") {
+          try {
+            parsedProvenance = JSON.parse(parsedProvenance);
+          } catch {
+            return res.status(400).json({
+              success: false,
+              message: "creativeProvenance must contain valid JSON.",
+            });
+          }
+        }
+        if (
+          typeof parsedProvenance !== "object" ||
+          parsedProvenance === null ||
+          Array.isArray(parsedProvenance)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "creativeProvenance must be an object.",
+          });
+        }
+        creativeProvenance = parsedProvenance as AssetCreativeProvenance;
+      }
       const replacesAssetId = typeof req.body?.replacesAssetId === "string"
         ? req.body.replacesAssetId.trim()
         : undefined;
@@ -1192,6 +1218,7 @@ router.post(
         buffer: file.buffer,
         durationSeconds,
         replacesAssetId,
+        creativeProvenance,
         width: dimensions?.width ?? null,
         height: dimensions?.height ?? null,
         aspectRatio: dimensions?.aspectRatio ?? null,

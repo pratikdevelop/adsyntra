@@ -96,6 +96,7 @@ export interface CreateUploadedAssetInput {
   originalFileName: string;
   mimeType: string;
   buffer: Buffer;
+  durationSeconds?: number | null;
   width?: number | null;
   height?: number | null;
   aspectRatio?: string | null;
@@ -201,6 +202,7 @@ export interface AssetResponse {
   originalFileName: string | null;
   mimeType: string | null;
   sizeBytes: number | null;
+  durationSeconds: number | null;
 
   width: number | null;
   height: number | null;
@@ -906,6 +908,7 @@ function toAssetResponse(
     originalFileName: asset.originalFileName ?? null,
     mimeType: asset.mimeType ?? null,
     sizeBytes: asset.sizeBytes ?? null,
+    durationSeconds: asset.durationSeconds ?? null,
 
     width: asset.width ?? null,
     height: asset.height ?? null,
@@ -1467,6 +1470,14 @@ export async function createUploadedAsset(
     );
   }
 
+  const durationSeconds = input.durationSeconds ?? null;
+  if (
+    durationSeconds !== null &&
+    (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 3600)
+  ) {
+    throw new AssetLibraryServiceError("Asset duration must be greater than 0 and no more than 3,600 seconds.");
+  }
+
   const platformTargets = validatePlatformTargets(
     input.platformTargets,
   );
@@ -1506,6 +1517,7 @@ export async function createUploadedAsset(
       originalFileName: input.originalFileName.trim(),
       mimeType: storedFile.mimeType,
       sizeBytes: input.buffer.length,
+      durationSeconds,
 
       width: input.width ?? null,
       height: input.height ?? null,

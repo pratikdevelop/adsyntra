@@ -869,6 +869,21 @@ router.get("/", async (req: Request, res: Response) => {
       });
     }
 
+    const provenanceFilters = {
+      campaignType: typeof req.query.campaignType === "string" ? req.query.campaignType.trim() : undefined,
+      adFormat: typeof req.query.adFormat === "string" ? req.query.adFormat.trim() : undefined,
+      capabilityId: typeof req.query.capabilityId === "string" ? req.query.capabilityId.trim() : undefined,
+      role: typeof req.query.role === "string" ? req.query.role.trim() : undefined,
+    };
+    const oversizedProvenanceFilter = Object.entries(provenanceFilters)
+      .find(([, value]) => (value?.length ?? 0) > 160);
+    if (oversizedProvenanceFilter) {
+      return res.status(400).json({
+        success: false,
+        message: `${oversizedProvenanceFilter[0]} must not exceed 160 characters.`,
+      });
+    }
+
     const result = await listAssets(userId, {
       page,
       pageSize,
@@ -877,6 +892,7 @@ router.get("/", async (req: Request, res: Response) => {
       origin,
       provider,
       providerAccountId,
+      ...provenanceFilters,
     });
 
     return res.status(200).json({

@@ -684,7 +684,6 @@ function validateCampaignAssetRequests(
     /*
      * Once a target requests media, all mandatory media groups for that
      * target must be included. Optional requirements can be omitted.
-     * can be omitted.
      */
     if (assetRequests.length > 0) {
         for (const target of creativeTargets) {
@@ -808,8 +807,8 @@ function validateCreativeRequest(
         throw new Error("Unsupported creative aspect ratio.");
     }
 
-    if (creativeKind === "VIDEO" && !["16:9", "9:16"].includes(aspectRatio)) {
-        throw new Error("Video creatives support only 16:9 landscape or 9:16 portrait.");
+    if (creativeKind === "VIDEO" && !["16:9", "9:16", "1:1", "4:5"].includes(aspectRatio)) {
+        throw new Error("Video creatives support 16:9 landscape, 9:16 vertical, 1:1 square or 4:5 portrait ratios.");
     }
 
     if (creativeKind === "VIDEO" && textOnly) {

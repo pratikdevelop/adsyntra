@@ -1,4 +1,4 @@
-export type MotionVideoAspectRatio = "16:9" | "9:16";
+export type MotionVideoAspectRatio = "16:9" | "9:16" | "1:1" | "4:5";
 
 export type MotionVideoResult = {
   type: "VIDEO";
@@ -327,8 +327,13 @@ function drawMotionFrame(
 export async function renderMotionVideo(options: MotionVideoOptions): Promise<MotionVideoResult> {
   if (typeof window === "undefined" || typeof MediaRecorder === "undefined") throw new Error("This browser does not support in-browser video rendering. Try the latest Chrome, Edge, or Safari.");
   const canvas = document.createElement("canvas");
-  const width = options.aspectRatio === "9:16" ? 720 : 1280;
-  const height = options.aspectRatio === "9:16" ? 1280 : 720;
+  const dimensions: Record<MotionVideoAspectRatio, { width: number; height: number }> = {
+    "16:9": { width: 1280, height: 720 },
+    "9:16": { width: 720, height: 1280 },
+    "1:1": { width: 1080, height: 1080 },
+    "4:5": { width: 1080, height: 1350 },
+  };
+  const { width, height } = dimensions[options.aspectRatio];
   canvas.width = width;
   canvas.height = height;
   if (typeof canvas.captureStream !== "function") throw new Error("This browser cannot record canvas video. Try the latest Chrome, Edge, or Safari.");

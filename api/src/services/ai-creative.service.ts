@@ -1627,7 +1627,7 @@ Generate original options that are meaningfully different in angle and wording. 
                 request: {
                     system: systemPrompt,
                     user: userPrompt,
-                    maxTokens: target ? 2600 : 2400,
+                    maxTokens: 1_600, // Must not exceed the ai-creative.copy task registry contract.
                     maxTokenField: "max_completion_tokens",
                     timeoutMs: GROQ_REQUEST_TIMEOUT,
                     responseFormat: { type: "json_object" },

@@ -543,6 +543,57 @@ function buildWebsiteCreativeBrief(input: {
   return sections.join("\n\n").slice(0, 2000);
 }
 
+
+function selectDefaultWebsiteReferenceImages(
+  candidates: WebsiteImageCandidate[],
+  productHint: string,
+  suggestedProductOrService: string | null,
+): string[] {
+  const safeCandidates = candidates.filter((candidate) => /^https:\/\//i.test(candidate.url));
+  const structuredCandidates = safeCandidates.filter((candidate) => candidate.source === "STRUCTURED_DATA");
+  const openGraphCandidates = safeCandidates.filter((candidate) => candidate.source === "OPEN_GRAPH");
+  const preferredCandidates = structuredCandidates.length
+    ? structuredCandidates
+    : openGraphCandidates.length
+      ? openGraphCandidates
+      : safeCandidates;
+
+  if (preferredCandidates.length === 0) return [];
+
+  const searchTerms = [...new Set(
+    `${productHint} ${suggestedProductOrService ?? ""}`
+      .toLowerCase()
+      .match(/[a-z0-9]{3,}/g) ?? [],
+  )];
+
+  const score = (candidate: WebsiteImageCandidate): number => {
+    const alt = (candidate.alt ?? "").toLowerCase();
+    const title = (candidate.pageTitle ?? "").toLowerCase();
+    const matches = searchTerms.reduce(
+      (total, term) => total + (alt.includes(term) ? 4 : title.includes(term) ? 1 : 0),
+      0,
+    );
+    return matches + (candidate.source === "STRUCTURED_DATA" ? 2 : 0);
+  };
+
+  const rankedCandidates = [...preferredCandidates].sort((left, right) => score(right) - score(left));
+  const primary = rankedCandidates[0];
+  const primaryIdentity = (primary.alt ?? "").trim().toLowerCase();
+  const sameProductCandidates = primaryIdentity
+    ? rankedCandidates.filter((candidate) =>
+        candidate.url !== primary.url &&
+        (candidate.alt ?? "").trim().toLowerCase() === primaryIdentity,
+      )
+    : [];
+
+  // Keep references for one product together. Mixing several different
+  // products in one image-reference request can make the generated storyboard
+  // combine their shapes, colours or packaging.
+  return [primary, ...sameProductCandidates]
+    .slice(0, 3)
+    .map((candidate) => candidate.url);
+}
+
 function Page() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
@@ -1140,7 +1191,13 @@ function Page() {
       if (!response.ok || !payload?.success) {
         throw new Error(payload?.message || `Website analysis failed (HTTP ${response.status}).`);
       }
+      const defaultReferenceImageUrls = selectDefaultWebsiteReferenceImages(
+        payload.imageCandidates,
+        productHint,
+        payload.suggestedProductOrService,
+      );
       setWebsiteResearch(payload);
+      setSelectedReferenceImageUrls(defaultReferenceImageUrls);
       if (
         !creativePromptManuallyEditedRef.current ||
         !creativePrompt.trim() ||
@@ -1160,7 +1217,7 @@ function Page() {
           creativeKind,
           offerDetails,
           keyMessage,
-          selectedWebsiteImageCount: selectedReferenceImageUrls.length,
+          selectedWebsiteImageCount: defaultReferenceImageUrls.length,
         });
         setCreativePrompt(generatedBrief);
         websiteGeneratedCreativePromptRef.current = generatedBrief;
@@ -1291,6 +1348,7 @@ function Page() {
           addVideoRequest(capabilityId, "google-demand-gen-horizontal-video", "16:9");
           addVideoRequest(capabilityId, "google-demand-gen-square-video", "1:1");
           addVideoRequest(capabilityId, "google-demand-gen-vertical-video", "4:5");
+          addVideoRequest(capabilityId, "google-demand-gen-vertical-shorts-video", "9:16");
         }
       }
 
@@ -1570,16 +1628,31 @@ function Page() {
 
       const baseNotice = data.message ||
         `Generated ${readyVariations.length} variation(s), ${readyAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
+      const videoReferenceNotice = creativeKind === "VIDEO" && selectedReferenceImageUrls.length === 0
+        ? " No real website image was selected, so product appearance is an AI interpretation of the written brief."
+        : "";
+      const renderedVideoMedia = [
+        ...readyVariations.map((variation) => variation.media).filter((media) => media?.type === "VIDEO"),
+        ...readyAssets
+          .filter((asset) => asset.mediaType === "VIDEO" && asset.media.type === "VIDEO")
+          .map((asset) => asset.media),
+      ];
+      const nonMp4VideoCount = renderedVideoMedia.filter(
+        (media) => media.mimeType.toLowerCase() !== "video/mp4",
+      ).length;
+      const videoFormatNotice = nonMp4VideoCount > 0
+        ? ` ${nonMp4VideoCount} video(s) were rendered in a non-MP4 format by this browser; preview is available, but convert them to MP4 before uploading to Meta or Google Ads.`
+        : "";
       if (mediaOnly) {
         setGenerationNotice(creativeKind === "VIDEO"
-          ? "Generated " + readyVariations.length + " video asset(s) without ad copy." + (includeVideoAudio ? " An original instrumental soundtrack is included." : "")
+          ? "Generated " + readyVariations.length + " video asset(s) without ad copy." + (includeVideoAudio ? " An original instrumental soundtrack is included." : "") + videoReferenceNotice + videoFormatNotice
           : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
       } else if (creativeKind === "VIDEO") {
         const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
         setGenerationNotice(
           readyVideoCount
-            ? `${baseNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from campaign-matched storyboard frames; no text-to-video API was used.`
-            : `${baseNotice} The copy is ready, but no video finished rendering. Review the storyboard frames and retry.`,
+            ? `${baseNotice}${videoReferenceNotice}${videoFormatNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from campaign-matched storyboard frames; no text-to-video API was used.`
+            : `${baseNotice}${videoReferenceNotice}${videoFormatNotice} The copy is ready, but no video finished rendering. Review the storyboard frames and retry.`,
         );
       } else {
         setGenerationNotice(baseNotice);
@@ -1935,6 +2008,7 @@ function Page() {
                   <div className="mt-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Use actual website images as references</p>
+                      <p className="mt-1 text-[10px] leading-4 text-slate-500">We preselect the strongest product/brand reference we found. Review it and remove anything unrelated; selected images help keep generated video frames closer to the real offering.</p>
                       <span className="text-[10px] text-slate-500">{selectedReferenceImageUrls.length}/3 selected</span>
                     </div>
                     {websiteResearch.imageCandidates.length > 0 ? (

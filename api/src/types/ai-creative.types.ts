@@ -421,6 +421,8 @@ export interface GeneratedVariation {
 
   /** Still image used by the free browser-based motion-video builder. */
   motionSourceMedia?: GeneratedMedia | null;
+  /** Distinct campaign-grounded still frames used in order by the local storyboard renderer. */
+  motionSceneMedia?: GeneratedMedia[];
 
   /** A non-fatal media-stage failure; generated text/copy remains usable. */
   mediaGenerationError?: {

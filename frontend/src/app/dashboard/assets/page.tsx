@@ -1732,6 +1732,24 @@ export default function AssetLibraryPage() {
     setError(null);
   };
 
+  const selectedAssetCanReplace = Boolean(
+    selectedAsset?.contentUrl &&
+    ["IMAGE", "LOGO", "VIDEO", "AUDIO"].includes(selectedAsset.kind),
+  );
+  const selectedAssetIsLatestVersion = selectedAsset
+    ? !selectedAsset.versionGroupId ||
+      (
+        !isLoadingVersions &&
+        assetVersions.length > 0 &&
+        assetVersions[assetVersions.length - 1].id === selectedAsset.id
+      )
+    : false;
+  const replacementAccept = selectedAsset?.kind === "VIDEO"
+    ? "video/mp4,video/quicktime,video/webm"
+    : selectedAsset?.kind === "AUDIO"
+      ? "audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav"
+      : "image/jpeg,image/png,image/webp,image/gif";
+
   return (
     <Box className="mx-auto w-full max-w-[1600px] space-y-6 p-4 md:p-6">
       {/* Page heading */}
@@ -2229,7 +2247,11 @@ export default function AssetLibraryPage() {
       {/* Asset details dialog */}
       <Dialog
         open={Boolean(selectedAsset)}
-        onClose={() => setSelectedAsset(null)}
+        onClose={() => {
+          if (isReplacingFile) return;
+          setSelectedAsset(null);
+          setReplacementFile(null);
+        }}
         fullWidth
         maxWidth="lg"
         scroll="paper"
@@ -2249,6 +2271,13 @@ export default function AssetLibraryPage() {
                         size="small"
                         label={selectedAsset.reviewStatus === "DRAFT" ? "Needs review" : selectedAsset.reviewStatus === "REJECTED" ? "Rejected" : "Approved"}
                         color={selectedAsset.reviewStatus === "DRAFT" ? "warning" : selectedAsset.reviewStatus === "REJECTED" ? "error" : "success"}
+                      />
+                    )}
+                    {selectedAsset.versionGroupId && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`Version ${selectedAsset.versionNumber}`}
                       />
                     )}
                   </Stack>
@@ -2274,6 +2303,7 @@ export default function AssetLibraryPage() {
                         { label: "File name", value: selectedAsset.originalFileName },
                         { label: "Format", value: selectedAsset.mimeType },
                         { label: "File size", value: formatBytes(selectedAsset.sizeBytes) },
+                        { label: "Version", value: selectedAsset.versionGroupId ? selectedAsset.versionNumber : null },
                         { label: "Duration", value: selectedAsset.durationSeconds ? `${selectedAsset.durationSeconds}s` : null },
                         { label: "Dimensions", value: selectedAsset.width && selectedAsset.height ? `${selectedAsset.width} × ${selectedAsset.height}px` : null },
                         { label: "Aspect ratio", value: selectedAsset.aspectRatio },
@@ -2286,6 +2316,109 @@ export default function AssetLibraryPage() {
                       ))}
                     </Stack>
                   </Paper>
+
+                  {selectedAsset.versionGroupId && (
+                    <Paper variant="outlined" sx={{ borderColor: "#e8eaed", borderRadius: 2.5, p: 2 }}>
+                      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
+                        <Typography variant="subtitle2" sx={{ color: "#202124", fontWeight: 700 }}>
+                          Version history
+                        </Typography>
+                        {isLoadingVersions && <CircularProgress size={16} />}
+                      </Stack>
+                      <Typography variant="caption" sx={{ display: "block", mt: 0.5, mb: 1.25, color: "#5f6368" }}>
+                        Each version keeps its own file. Choosing an older version does not roll back or delete newer files.
+                      </Typography>
+                      <Stack spacing={0.75}>
+                        {assetVersions.map((version) => (
+                          <Button
+                            key={version.id}
+                            size="small"
+                            variant={version.id === selectedAsset.id ? "contained" : "outlined"}
+                            onClick={() => {
+                              setReplacementFile(null);
+                              setSelectedAsset(version);
+                            }}
+                            sx={{
+                              justifyContent: "space-between",
+                              textTransform: "none",
+                              boxShadow: "none",
+                              borderColor: "#dadce0",
+                              bgcolor: version.id === selectedAsset.id ? "#1a73e8" : "transparent",
+                            }}
+                          >
+                            <span>Version {version.versionNumber ?? 1}</span>
+                            <span>{formatDate(version.createdAt)}</span>
+                          </Button>
+                        ))}
+                      </Stack>
+                    </Paper>
+                  )}
+
+                  {selectedAssetCanReplace && (
+                    <Paper variant="outlined" sx={{ borderColor: "#e8eaed", borderRadius: 2.5, p: 2 }}>
+                      <Typography variant="subtitle2" sx={{ color: "#202124", fontWeight: 700 }}>
+                        Replace file
+                      </Typography>
+                      <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "#5f6368" }}>
+                        Upload a new {getKindLabel(selectedAsset.kind).toLowerCase()} file as a separate version. Existing campaign references and the previous file remain unchanged.
+                      </Typography>
+                      {!selectedAssetIsLatestVersion ? (
+                        <Alert severity="info" sx={{ mt: 1.5 }}>
+                          This is an older version. Select the latest version in the history above before replacing the file.
+                        </Alert>
+                      ) : (
+                        <>
+                          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 1.5 }}>
+                            <Button
+                              component="label"
+                              variant="outlined"
+                              size="small"
+                              startIcon={<CloudUploadOutlined />}
+                              disabled={isReplacingFile}
+                              sx={{ textTransform: "none", borderColor: "#dadce0" }}
+                            >
+                              Choose replacement file
+                              <input
+                                ref={replacementFileInputRef}
+                                type="file"
+                                hidden
+                                accept={replacementAccept}
+                                onChange={(event) => setReplacementFile(event.target.files?.[0] ?? null)}
+                              />
+                            </Button>
+                            <Button
+                              variant="contained"
+                              size="small"
+                              disabled={!replacementFile || isReplacingFile}
+                              onClick={() => void handleReplaceSelectedAsset()}
+                              startIcon={isReplacingFile ? <CircularProgress size={14} color="inherit" /> : <CloudUploadOutlined />}
+                              sx={{ textTransform: "none", bgcolor: "#1a73e8", boxShadow: "none" }}
+                            >
+                              {isReplacingFile ? "Uploading version…" : "Upload new version"}
+                            </Button>
+                          </Stack>
+                          {replacementFile && (
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mt: 1 }}>
+                              <Typography variant="caption" sx={{ minWidth: 0, color: "#3c4043", overflowWrap: "anywhere" }}>
+                                {replacementFile.name} · {formatBytes(replacementFile.size)}
+                              </Typography>
+                              <Button
+                                size="small"
+                                onClick={() => {
+                                  setReplacementFile(null);
+                                  if (replacementFileInputRef.current) replacementFileInputRef.current.value = "";
+                                }}
+                                disabled={isReplacingFile}
+                                sx={{ flexShrink: 0, textTransform: "none" }}
+                              >
+                                Clear
+                              </Button>
+                            </Stack>
+                          )}
+                        </>
+                      )}
+                    </Paper>
+                  )}
                 </div>
 
                 <div className="min-w-0 space-y-5">

@@ -15,7 +15,6 @@ import {
 import {
   generateAmbientAudio,
   renderMotionVideo,
-  type MotionAudioResult,
 } from "@/lib/motion-video-builder";
 
 /* -------------------------------------------------------------------------- */
@@ -732,7 +731,6 @@ function Page() {
 
   const [creativeVariations, setCreativeVariations] = useState<CreativeVariation[]>([]);
   const [generatedAssets, setGeneratedAssets] = useState<GeneratedCreativeAsset[]>([]);
-  const [generatedAudioTracks, setGeneratedAudioTracks] = useState<GeneratedAudioTrack[]>([]);
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] =
     useState<GeneratedCapabilityCopy[]>([]);
   const lastCampaignGenerationRequestRef = useRef<Record<string, unknown> | null>(null);
@@ -777,7 +775,7 @@ function Page() {
 
         const response = await listAssets(token, {
           page: 1,
-          pageSize: 100,
+          pageSize: 24,
           kind: "AUDIO",
         });
         const savedAudioAssets = response.assets.filter((asset) =>
@@ -1124,7 +1122,7 @@ function Page() {
   };
 
   const saveAudioTrackToAssets = async (track: GeneratedAudioTrack) => {
-    if (assetSaveLockRef.current || savedAudioTrackIds.includes(track.id)) return;
+    if (assetSaveLockRef.current || track.savedAssetId || savedAudioTrackIds.includes(track.id)) return;
     assetSaveLockRef.current = true;
     setSavingAsset(true);
     setAssetSaveMessage("");
@@ -1132,7 +1130,7 @@ function Page() {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again to save audio to your Asset Library.");
       const file = await generatedMediaToFile(track.media.url, track.name, track.media.mimeType);
-      await uploadAsset(token, {
+      const uploadResponse = await uploadAsset(token, {
         name: track.name,
         kind: "AUDIO",
         file,
@@ -1146,7 +1144,9 @@ function Page() {
         current.includes(track.id) ? current : [...current, track.id],
       );
       setGeneratedAudioTracks((current) => current.map((item) =>
-        item.id === track.id ? { ...item, savedAssetId: track.id } : item,
+        item.id === track.id
+          ? { ...item, savedAssetId: uploadResponse.asset.id }
+          : item,
       ));
       setAssetSaveMessage(`"${track.name}" saved to your Asset Library.`);
     } catch (error) {

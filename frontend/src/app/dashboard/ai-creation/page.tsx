@@ -3091,7 +3091,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Use actual website images as references</p>
                       <p className="mt-1 text-[10px] leading-4 text-slate-500">We preselect the strongest product/brand reference we found. Review it and remove anything unrelated; selected images help keep generated video frames closer to the real offering.</p>
-                      <span className="text-[10px] text-slate-500">{selectedReferenceImageUrls.length}/3 selected</span>
+                      <span className="text-[10px] text-slate-500">{selectedReferenceImageUrls.length + selectedReferenceAssetIds.length}/3 selected</span>
                     </div>
                     {websiteResearch.imageCandidates.length > 0 ? (
                       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -3113,8 +3113,8 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
                                   checked={selected}
                                   onChange={(event) => {
                                     if (event.currentTarget.checked) {
-                                      if (selectedReferenceImageUrls.length >= 3) {
-                                        setWebsiteResearchError("Select up to 3 reference images.");
+                                      if (selectedReferenceImageUrls.length + selectedReferenceAssetIds.length >= 3) {
+                                        setWebsiteResearchError("Select up to 3 total website and saved Library reference images.");
                                         return;
                                       }
                                       setWebsiteResearchError("");
@@ -3163,6 +3163,80 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
                   )}
                 </div>
               )}
+              <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Reuse saved Asset Library images
+                    </p>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Select approved private images or logos from your Library as visual references.
+                    </p>
+                  </div>
+                  <span className="text-[10px] text-slate-500">
+                    {selectedReferenceAssetIds.length} saved reference(s) selected
+                  </span>
+                </div>
+                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-4 text-amber-900">
+                  When you generate, each selected file is copied to Pollinations as an unlisted, privacy-scrubbed reference. Anyone with its temporary URL can access that copy until it expires after 30 days. Your original AdSyntra Asset Library file stays private and unchanged. Only select files you approve sending to the image provider.
+                </p>
+                {libraryReferenceError && (
+                  <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-[10px] text-rose-700">
+                    {libraryReferenceError}
+                  </p>
+                )}
+                {isLoadingLibraryReferences ? (
+                  <p className="mt-2 text-[10px] text-slate-500">Loading saved images and logos…</p>
+                ) : savedReferenceImages.length > 0 ? (
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                    {savedReferenceImages.map(({ asset, previewUrl }) => {
+                      const selected = selectedReferenceAssetIds.includes(asset.id);
+                      return (
+                        <label
+                          key={asset.id}
+                          className={`cursor-pointer overflow-hidden rounded-lg border ${selected ? "border-violet-500 ring-1 ring-violet-300" : "border-slate-200"}`}
+                        >
+                          <img
+                            src={previewUrl}
+                            alt={asset.name}
+                            loading="lazy"
+                            className="h-24 w-full bg-slate-100 object-cover"
+                          />
+                          <span className="flex items-start gap-2 p-2">
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={(event) => {
+                                if (event.currentTarget.checked) {
+                                  if (selectedReferenceImageUrls.length + selectedReferenceAssetIds.length >= 3) {
+                                    setWebsiteResearchError("Select up to 3 total website and saved Library reference images.");
+                                    return;
+                                  }
+                                  setWebsiteResearchError("");
+                                  setSelectedReferenceAssetIds((current) => [...current, asset.id]);
+                                } else {
+                                  setSelectedReferenceAssetIds((current) => current.filter((id) => id !== asset.id));
+                                }
+                              }}
+                              className="mt-0.5"
+                            />
+                            <span className="min-w-0">
+                              <span className="block truncate text-[10px] font-medium text-slate-700">{asset.name}</span>
+                              <span className="mt-0.5 block text-[9px] text-slate-500">
+                                {asset.kind} · {asset.mimeType}
+                              </span>
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-[10px] text-slate-500">
+                    No approved private image or logo assets are available in your Asset Library yet.
+                  </p>
+                )}
+              </div>
               {savedBusinessContextNotice && (
                 <p className="rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-4 text-slate-600">
                   {savedBusinessContextNotice}

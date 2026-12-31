@@ -22,6 +22,7 @@ import {
     POLLINATIONS_BASE_URL,
     POLLINATIONS_MODEL,
     POLLINATIONS_TTS_MODEL,
+    POLLINATIONS_MUSIC_MODEL,
     POLLINATIONS_NOLOGO,
 } from "../types/ai-creative.types.js";
 
@@ -100,10 +101,10 @@ function requirePollinationsKey(purpose: "image" | "audio" = "image"): string {
     if (!key) {
         throw new AiCreativeDependencyError(
             purpose === "audio"
-                ? "AI speech generation is not configured. Add the existing Pollinations API key to the API environment."
+                ? "AI audio generation is not configured. Add the existing Pollinations API key to the API environment."
                 : "Image generation is temporarily unavailable. Please retry shortly.",
             503,
-            purpose === "audio" ? "AI_SPEECH_PROVIDER_UNAVAILABLE" : "AI_IMAGE_PROVIDER_UNAVAILABLE",
+            purpose === "audio" ? "AI_AUDIO_PROVIDER_UNAVAILABLE" : "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
 
@@ -225,6 +226,111 @@ export async function generateSpeechAudio(input: {
             error instanceof Error ? error.message : "Speech generation failed.",
             502,
             "AI_SPEECH_PROVIDER_ERROR",
+        );
+    }
+}
+
+/**
+ * Generate instrumental advertising music through Pollinations' OpenAI-compatible
+ * audio API. The model and credential stay server-side.
+ */
+export async function generateMusicAudio(input: {
+    prompt: string;
+    durationSeconds: 10 | 15 | 20;
+}): Promise<GeneratedSpeechAudio> {
+    const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+    if (!prompt) {
+        throw new AiCreativeDependencyError(
+            "Describe the instrumental music before generating it.",
+            400,
+            "AI_MUSIC_PROMPT_REQUIRED",
+        );
+    }
+    if (prompt.length > 2_000) {
+        throw new AiCreativeDependencyError(
+            "AI music prompts must be 2,000 characters or fewer.",
+            400,
+            "AI_MUSIC_PROMPT_TOO_LONG",
+        );
+    }
+    if (![10, 15, 20].includes(input.durationSeconds)) {
+        throw new AiCreativeDependencyError(
+            "Choose a 10, 15 or 20 second music duration for Creative Studio.",
+            400,
+            "AI_MUSIC_DURATION_UNSUPPORTED",
+        );
+    }
+
+    const apiKey = requirePollinationsKey("audio");
+    try {
+        const response = await axios.post<ArrayBuffer>(
+            `${POLLINATIONS_BASE_URL}/v1/audio/speech`,
+            {
+                model: POLLINATIONS_MUSIC_MODEL,
+                input: prompt,
+                duration: input.durationSeconds,
+                instrumental: true,
+                response_format: "mp3",
+            },
+            {
+                responseType: "arraybuffer",
+                timeout: 180_000,
+                maxContentLength: MAX_GENERATED_AUDIO_BYTES,
+                maxBodyLength: MAX_GENERATED_AUDIO_BYTES,
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                    Accept: "audio/mpeg",
+                },
+            },
+        );
+
+        const contentType = String(response.headers?.["content-type"] ?? "")
+            .split(";")[0]
+            ?.trim()
+            .toLowerCase();
+        if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
+            throw new Error(`Pollinations returned ${contentType || "an unknown content type"} instead of MP3 audio.`);
+        }
+
+        const buffer = Buffer.from(response.data);
+        if (buffer.length < 1_024) {
+            throw new Error("Pollinations returned an empty or incomplete music track.");
+        }
+        if (buffer.length > MAX_GENERATED_AUDIO_BYTES) {
+            throw new Error("The generated music track is larger than 20 MB.");
+        }
+
+        return { buffer, mimeType: "audio/mpeg" };
+    } catch (error) {
+        if (error instanceof AiCreativeDependencyError) throw error;
+        if (axios.isAxiosError(error)) {
+            const providerStatus = error.response?.status;
+            const statusCode = providerStatus === 402 || providerStatus === 403 || providerStatus === 429
+                ? providerStatus
+                : 502;
+            throw new AiCreativeDependencyError(
+                providerStatus === 403
+                    ? "The Pollinations account does not currently have access to the selected music model."
+                    : providerStatus === 402
+                        ? "The Pollinations account needs available balance or model budget for music generation."
+                        : providerStatus === 429
+                            ? "The music provider is rate-limited. Please retry in a moment."
+                            : "The music provider could not generate this track. Check the Pollinations account/model access and retry.",
+                statusCode,
+                providerStatus === 403
+                    ? "AI_MUSIC_MODEL_ACCESS_DENIED"
+                    : providerStatus === 402
+                        ? "AI_MUSIC_BUDGET_REQUIRED"
+                        : providerStatus === 429
+                            ? "AI_MUSIC_RATE_LIMITED"
+                            : "AI_MUSIC_PROVIDER_ERROR",
+            );
+        }
+        throw new AiCreativeDependencyError(
+            error instanceof Error ? error.message : "Music generation failed.",
+            502,
+            "AI_MUSIC_PROVIDER_ERROR",
         );
     }
 }

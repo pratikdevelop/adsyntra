@@ -834,6 +834,9 @@ function Page() {
             origin: "AI_STUDIO",
             prompt: selectedVariation.prompt,
             platformTargets: selectedVariation.mediaOnly ? [] : selectedPlatforms,
+            durationSeconds: selectedVariation.kind === "VIDEO"
+              ? selectedVariation.media?.durationSeconds
+              : undefined,
             idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:media`,
           });
           mediaSaved = true;

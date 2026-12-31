@@ -5,6 +5,7 @@ import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import { createExtensionAsset, createTextAsset, uploadAsset } from "@/lib/asset-library-api";
+import { renderMotionVideo } from "@/lib/motion-video-builder";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -141,6 +142,7 @@ type CreativeVariation = {
   previewLabel: string;
   generatedAt: string;
   media?: GeneratedMedia | null;
+  motionSourceMedia?: GeneratedMedia | null;
   mediaGenerationError?: {
     provider: string;
     code: string;
@@ -353,6 +355,37 @@ async function generatedMediaToFile(
   });
 }
 
+
+async function renderVariationMotionVideo(variation: CreativeVariation): Promise<CreativeVariation> {
+  const source = variation.motionSourceMedia;
+  if (!source?.url) {
+    throw new Error("The generated motion source image is missing. Regenerate the source image or upload a real product image.");
+  }
+  if (source.isPlaceholder) {
+    throw new Error("A development placeholder cannot be rendered as a real video. Configure the image provider or upload a product image.");
+  }
+
+  const media = await renderMotionVideo({
+    imageUrl: source.url,
+    aspectRatio: variation.aspectRatio === "9:16" ? "9:16" : "16:9",
+    headline: variation.headline,
+    callToAction: variation.callToAction,
+    durationSeconds: 6,
+  });
+  const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
+    (warning) => !warning.toLowerCase().includes("no generated video is attached"),
+  );
+
+  return {
+    ...variation,
+    media,
+    mediaGenerationError: undefined,
+    metaPack: variation.metaPack
+      ? { ...variation.metaPack, validationWarnings }
+      : variation.metaPack,
+  };
+}
+
 function Page() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
@@ -406,6 +439,7 @@ function Page() {
   const [assetErrors, setAssetErrors] = useState<NonNullable<GenerateCreativeResponse["assetErrors"]>>([]);
   const [selectedCreativeId, setSelectedCreativeId] = useState<string | null>(null);
   const [savingAsset, setSavingAsset] = useState(false);
+  const [renderingMotionIds, setRenderingMotionIds] = useState<string[]>([]);
   const assetSaveLockRef = useRef(false);
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
   const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
@@ -1004,8 +1038,30 @@ function Page() {
         throw new Error("AI generation completed without creative copy, variations, or campaign assets.");
       }
 
-      setCreativeVariations(validVariations);
-      setSelectedCreativeId(validVariations[0]?.id ?? null);
+      let readyVariations = validVariations;
+      if (creativeKind === "VIDEO") {
+        setGenerationNotice("Source image ready. Building the motion-video preview in your browser...");
+        readyVariations = await Promise.all(validVariations.map(async (variation) => {
+          if (!variation.motionSourceMedia?.url || variation.motionSourceMedia.isPlaceholder) {
+            return variation;
+          }
+          try {
+            return await renderVariationMotionVideo(variation);
+          } catch (error) {
+            return {
+              ...variation,
+              mediaGenerationError: {
+                provider: "motion-video-builder",
+                code: "MOTION_VIDEO_RENDER_FAILED",
+                message: error instanceof Error ? error.message.slice(0, 450) : "Motion-video rendering failed.",
+              },
+            };
+          }
+        }));
+      }
+
+      setCreativeVariations(readyVariations);
+      setSelectedCreativeId(readyVariations[0]?.id ?? null);
       setGeneratedAssets(validAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
       setBrandIdentity(data.brandIdentity ?? null);
@@ -1016,15 +1072,23 @@ function Page() {
         imageProvider: data.imageProvider,
         generatedAt: data.generatedAt,
         requestedCount: data.requestedCount ?? numberOfVariations,
-        generatedCount: data.generatedCount ?? validVariations.length,
+        generatedCount: data.generatedCount ?? readyVariations.length,
         failedCount: data.failedCount ?? 0,
-        failedMediaCount: data.failedMediaCount ?? 0,
+        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length,
       });
 
-      setGenerationNotice(
-        data.message ||
-          `Generated ${validVariations.length} variation(s), ${validAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`,
-      );
+      const baseNotice = data.message ||
+        `Generated ${readyVariations.length} variation(s), ${validAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
+      if (creativeKind === "VIDEO") {
+        const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length;
+        setGenerationNotice(
+          readyVideoCount
+            ? `${baseNotice} Built ${readyVideoCount} playable motion video locally; no video API was used.`
+            : `${baseNotice} The copy is ready; motion video could not be rendered. Review the source image and retry.`,
+        );
+      } else {
+        setGenerationNotice(baseNotice);
+      }
 
       if (data.errors?.length) {
         setGenerationError(
@@ -1046,6 +1110,24 @@ function Page() {
     }
   };
 
+
+  const retryMotionVideo = async (variation: CreativeVariation) => {
+    if (renderingMotionIds.includes(variation.id)) return;
+    setRenderingMotionIds((current) => [...current, variation.id]);
+    try {
+      const updated = await renderVariationMotionVideo(variation);
+      setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
+      setGenerationNotice("Motion video rendered successfully. Preview it and save it to your Asset Library.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Motion-video rendering failed.";
+      setCreativeVariations((current) => current.map((item) => item.id === variation.id
+        ? { ...item, mediaGenerationError: { provider: "motion-video-builder", code: "MOTION_VIDEO_RENDER_FAILED", message: message.slice(0, 450) } }
+        : item));
+    } finally {
+      setRenderingMotionIds((current) => current.filter((id) => id !== variation.id));
+    }
+  };
+
   /* ------------------------------------------------------------------------ */
   /* UI                                                                       */
   /* ------------------------------------------------------------------------ */
@@ -1057,7 +1139,7 @@ function Page() {
           <p className="text-sm font-semibold text-violet-700">Creative workspace</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">AI Creative Studio</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-            Generate advertising copy, image concepts and short video concepts, review the results,
+            Generate advertising copy, image concepts and short motion-video concepts, review the results,
             and prepare platform-specific creative packs.
           </p>
         </header>
@@ -1215,7 +1297,7 @@ function Page() {
                 </select>
                 {creativeKind === "VIDEO" && (
                   <p className="mt-1 text-[10px] leading-4 text-amber-700">
-                    One AI video is requested per generation. Availability and quota depend on the configured provider; NVIDIA Cosmos is development-only.
+                    Generates a product image, then records a short zoom/pan video with animated copy in your browser. No video-generation API is used.
                   </p>
                 )}
               </div>
@@ -1264,7 +1346,7 @@ function Page() {
                   className={INPUT_CLASS}
                 >
                   <option value="IMAGE">Copy + image</option>
-                  <option value="VIDEO">Copy + AI video</option>
+                  <option value="VIDEO">Copy + Motion video (free)</option>
                   <option value="TEXT">Copy only</option>
                 </select>
               </div>
@@ -1454,11 +1536,14 @@ function Page() {
                             alt={variation.name}
                             className="h-full w-full object-cover"
                           />
-                        ) : isVideo ? (
-                          <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 bg-slate-900 p-5 text-center text-white">
-                            <span className="text-3xl">▶</span>
-                            <span className="text-xs font-semibold">{variation.mediaGenerationError ? "AI video unavailable" : `AI video · ${variation.media?.durationSeconds ?? 6}s`}</span>
-                            <span className="text-[10px] text-slate-300">{variation.mediaGenerationError ? "Your generated copy is still available" : "Select to play the video"}</span>
+                        ) : isVideo && variation.media?.url ? (
+                          <video src={variation.media.url} muted loop autoPlay playsInline preload="metadata" className="h-full w-full object-cover" />
+                        ) : isVideo && variation.motionSourceMedia?.url ? (
+                          <div className="relative h-full w-full">
+                            <img src={variation.motionSourceMedia.url} alt={`${variation.name} motion source`} className="h-full w-full object-cover" />
+                            <span className="absolute bottom-2 left-2 rounded-full bg-slate-950/80 px-2 py-1 text-[10px] font-semibold text-white">
+                              {variation.mediaGenerationError ? "Motion render needs attention" : "Building motion video"}
+                            </span>
                           </div>
                         ) : (
                           <div className="flex h-full min-h-40 items-center justify-center p-5 text-center text-xs text-slate-500">
@@ -1478,7 +1563,7 @@ function Page() {
                         </p>
                         {variation.mediaGenerationError && (
                           <p className="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">
-                            Video unavailable. Copy remains ready to save.
+                            Motion video needs attention. Copy remains ready to save.
                           </p>
                         )}
                         <p className="mt-2 line-clamp-2 text-[11px] leading-4 text-slate-600">
@@ -1693,11 +1778,32 @@ function Page() {
                       />
                     )}
                   </div>
+                ) : selectedVariation.kind === "VIDEO" && selectedVariation.motionSourceMedia?.url ? (
+                  <div>
+                    <div className={`${getAspectClass(selectedVariation.aspectRatio)} overflow-hidden rounded-xl bg-slate-100`}>
+                      <img src={selectedVariation.motionSourceMedia.url} alt={`${selectedVariation.name} source image`} className="h-full w-full object-cover" />
+                    </div>
+                    <p className="mt-2 text-xs font-medium text-slate-600">Source image for the motion-video builder</p>
+                    {selectedVariation.mediaGenerationError && (
+                      <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                        {selectedVariation.mediaGenerationError.provider}: {selectedVariation.mediaGenerationError.message}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void retryMotionVideo(selectedVariation)}
+                      disabled={renderingMotionIds.includes(selectedVariation.id)}
+                      className="mt-3 rounded-lg border border-violet-200 px-4 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50"
+                    >
+                      {renderingMotionIds.includes(selectedVariation.id) ? "Rendering motion video..." : "Retry motion video"}
+                    </button>
+                    <p className="mt-2 text-xs text-slate-500">Your generated copy is preserved and can still be saved.</p>
+                  </div>
                 ) : (
                   <div className="flex min-h-60 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
                     {selectedVariation.mediaGenerationError ? (
                       <>
-                        <strong className="text-amber-800">Video unavailable</strong>
+                        <strong className="text-amber-800">Motion video unavailable</strong>
                         <span className="mt-2 max-w-md text-xs leading-5">{selectedVariation.mediaGenerationError.provider}: {selectedVariation.mediaGenerationError.message}</span>
                         <span className="mt-2 text-xs font-semibold text-emerald-700">Your generated copy is preserved and can still be saved.</span>
                       </>
@@ -1707,7 +1813,7 @@ function Page() {
                   </div>
                 )}
                 <p className="mt-2 text-[11px] text-slate-500">
-                  {getRatioDimensions(selectedVariation.media)}
+                  {getRatioDimensions(selectedVariation.media || selectedVariation.motionSourceMedia)}
                   {selectedVariation.media?.fileSizeBytes
                     ? ` · ${(selectedVariation.media.fileSizeBytes / 1024 / 1024).toFixed(2)} MB`
                     : ""}

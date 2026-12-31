@@ -65,7 +65,9 @@ import {
 } from "../ai/ai-model.adapter.js";
 import { executeAiTask } from "../ai/ai-gateway.js";
 import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
-import { generateAiVideo, getConfiguredVideoProviderName } from "./ai-video-creation.js";
+// LEGACY VIDEO PROVIDERS (Gemini / NVIDIA Cosmos) are intentionally not imported.
+// See ai-video-creation.ts to reactivate them in a future provider milestone.
+const MOTION_VIDEO_PROVIDER = "motion-video-builder";
 
 import  {AiModelBusyError } from "../ai/ai-model-concurrency.js"
 /* -------------------------------------------------------------------------- */
@@ -2423,52 +2425,48 @@ export async function generateCreativeVariations(
 
             // Step 2: Generate the primary image when requested.
             let primaryMedia: GeneratedMedia | null = null;
+            let motionSourceMedia: GeneratedMedia | null = null;
             let mediaGenerationError: GeneratedVariation["mediaGenerationError"];
 
             if (generateVariationMedia) {
                 if (creativeKind === "VIDEO") {
-                    const videoPrompt = [
-                        `Creative brief: ${prompt}`,
-                        body.brandContext?.businessName
-                            ? `Business / brand name supplied by the user: ${body.brandContext.businessName}`
-                            : "",
-                        body.brandContext?.productHint
-                            ? `Product or service supplied by the user: ${body.brandContext.productHint}`
-                            : "",
-                        `Visual direction: ${styleLabels[index]}`,
-                        `Aspect ratio: ${aspectRatio}`,
-                        "Create a polished 6-second advertising video. Show a coherent, continuous visual sequence with a clear subject and smooth motion.",
-                        "Do not invent logos, product features, prices, discounts, testimonials, certifications, contact details or on-screen claims. Avoid text overlays and watermarks.",
-                    ].filter(Boolean).join("\n\n");
+                    // Motion-video builder source image. The browser records an
+                    // animated MP4/WebM from this image after the copy response
+                    // arrives; no remote text-to-video provider is called.
+                    const motionPrompt = [
+                        buildCreativeImagePrompt({
+                            creativeBrief: prompt,
+                            productHint: body.brandContext?.productHint,
+                            businessName,
+                            style: styleLabels[index],
+                            campaignType,
+                            aspectRatio,
+                        }),
+                        "Create one polished, photorealistic advertising key image for a short motion-video composition.",
+                        "Show only the product or scene established by the brief. Do not add text, logos, prices, discounts, testimonials, certifications, or unsupported claims.",
+                    ].join("\\n\\n");
                     try {
-                        primaryMedia = await generateAiVideo({
-                            prompt: videoPrompt,
-                            aspectRatio: aspectRatio as "16:9" | "9:16",
-                        });
+                        motionSourceMedia = await generateImageQueued(
+                            motionPrompt,
+                            aspectRatio,
+                            (Date.now() + index + 20_000) % 2_147_483_647,
+                        );
+                        if (motionSourceMedia.isPlaceholder) {
+                            mediaGenerationError = {
+                                provider: MOTION_VIDEO_PROVIDER,
+                                code: "MOTION_SOURCE_PLACEHOLDER",
+                                message: "A development placeholder cannot be rendered as a production motion video. Configure the image provider or upload a real product image.",
+                            };
+                        }
                     } catch (error) {
-                        const videoError = error as {
-                            code?: unknown;
-                            provider?: unknown;
-                            statusCode?: unknown;
-                        };
                         mediaGenerationError = {
-                            provider: typeof videoError.provider === "string"
-                                ? videoError.provider
-                                : getConfiguredVideoProviderName(),
-                            code: typeof videoError.code === "string"
-                                ? videoError.code
-                                : "AI_VIDEO_PROVIDER_FAILED",
+                            provider: IMAGE_PROVIDER,
+                            code: "MOTION_SOURCE_IMAGE_FAILED",
                             message: getErrorMessage(error).slice(0, 450),
-                            ...(typeof videoError.statusCode === "number"
-                                ? { statusCode: videoError.statusCode }
-                                : {}),
                         };
                         console.warn(
-                            `[${generationId}] Variation ${index + 1}: video unavailable; preserving generated copy.`,
-                            {
-                                provider: mediaGenerationError.provider,
-                                code: mediaGenerationError.code,
-                            },
+                            `[${generationId}] Variation ${index + 1}: motion source image unavailable; preserving generated copy.`,
+                            { provider: IMAGE_PROVIDER },
                         );
                     }
                 } else {
@@ -2499,7 +2497,7 @@ export async function generateCreativeVariations(
             // for image creatives. A video must never be relabeled as an image.
             let googleMedia: GeneratedMedia | null = primaryMedia;
             let googleMediaWarning: string | undefined = mediaGenerationError
-                ? `Video unavailable from ${mediaGenerationError.provider}; generated copy is still available.`
+                ? `Motion source image unavailable from ${mediaGenerationError.provider}; generated copy is still available.`
                 : undefined;
 
             if (
@@ -2599,6 +2597,7 @@ export async function generateCreativeVariations(
                 generatedAt: new Date().toISOString(),
 
                 media: primaryMedia,
+                ...(motionSourceMedia ? { motionSourceMedia } : {}),
                 ...(mediaGenerationError ? { mediaGenerationError } : {}),
 
                 googlePack,
@@ -2607,7 +2606,7 @@ export async function generateCreativeVariations(
                 provider: "groq" as const,
                 imageProvider:
                     creativeKind === "VIDEO"
-                        ? primaryMedia?.provider ?? getConfiguredVideoProviderName()
+                        ? MOTION_VIDEO_PROVIDER
                         : IMAGE_PROVIDER,
 
                 ...(body.includeGoogleExtensions && shouldCreateGooglePack && !campaignTargetMode
@@ -2814,7 +2813,7 @@ export async function generateCreativeVariations(
 
         provider: "groq",
         model: getAiTextModel(),
-        imageProvider: creativeKind === "VIDEO" ? getConfiguredVideoProviderName() : IMAGE_PROVIDER,
+        imageProvider: creativeKind === "VIDEO" ? MOTION_VIDEO_PROVIDER : IMAGE_PROVIDER,
 
         generatedAt,
         expiresAt: null,

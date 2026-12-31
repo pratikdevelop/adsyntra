@@ -1,3 +1,9 @@
+/** LEGACY VIDEO PROVIDERS
+ *
+ * Gemini and NVIDIA Cosmos integrations are retained for possible future
+ * reactivation. AI Creative Studio no longer imports or calls this module;
+ * its active VIDEO path uses the free browser-based motion-video builder.
+ */
 import { GoogleGenAI } from "@google/genai";
 import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
 import type { GeneratedMedia } from "../types/ai-creative.types.js";

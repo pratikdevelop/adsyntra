@@ -378,6 +378,9 @@ export interface GeneratedVariation {
 
   media?: GeneratedMedia | null;
 
+  /** Still image used by the free browser-based motion-video builder. */
+  motionSourceMedia?: GeneratedMedia | null;
+
   /** A non-fatal media-stage failure; generated text/copy remains usable. */
   mediaGenerationError?: {
     provider: string;

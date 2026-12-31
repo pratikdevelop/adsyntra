@@ -10,6 +10,7 @@ import {
     CREATIVE_PLATFORMS,
     GOOGLE_CAMPAIGN_TYPES,
     GOOGLE_DEMAND_GEN_FORMATS,
+    CREATIVE_CAMPAIGN_OBJECTIVES,
     ALLOWED_CALL_TO_ACTIONS,
     GROQ_REQUEST_TIMEOUT,
     IMAGE_PROVIDER,
@@ -25,6 +26,8 @@ import {
 
 import type {
     CreativeAspectRatio,
+    CreativeBrandContext,
+    CreativeCampaignObjective,
     CreativeGenerationError,
     CreativeKind,
     GenerateCreativeBody,
@@ -651,6 +654,8 @@ function validateCreativeRequest(
     aspectRatio: CreativeAspectRatio;
     googleAspectRatio: CreativeAspectRatio;
     campaignType: GoogleCampaignType;
+    campaignObjective?: CreativeCampaignObjective;
+    brandContext?: CreativeBrandContext;
     demandGenFormat: GoogleDemandGenFormat;
     count: 1 | 2 | 3;
     platforms: Array<"googleAds" | "metaAds">;
@@ -688,6 +693,14 @@ function validateCreativeRequest(
     const aspectRatio = body.aspectRatio ?? "1:1";
     const googleAspectRatio = body.googleAspectRatio ?? "1.91:1";
     const campaignType = body.campaignType ?? "SEARCH";
+    const campaignObjective = body.campaignObjective;
+    if (
+        campaignObjective !== undefined &&
+        !isAllowedValue(CREATIVE_CAMPAIGN_OBJECTIVES, campaignObjective)
+    ) {
+        throw new Error("Unsupported campaign objective for creative generation.");
+    }
+    const brandContext = validateCreativeBrandContext(body.brandContext);
     const demandGenFormat = body.demandGenFormat ?? "MULTI_ASSET";
     const count = body.numberOfVariations ?? 3;
     const copyOptionCount = body.copyOptionCount ?? 5;
@@ -780,7 +793,7 @@ function validateCreativeRequest(
         uniquePlatforms,
     );
 
-    const websiteUrl = body.brandContext?.websiteUrl?.trim();
+    const websiteUrl = brandContext?.websiteUrl?.trim();
 
     if (websiteUrl) {
         validateWebsiteUrl(websiteUrl);
@@ -792,6 +805,8 @@ function validateCreativeRequest(
         aspectRatio,
         googleAspectRatio,
         campaignType,
+        campaignObjective,
+        brandContext,
         demandGenFormat,
         count: count as 1 | 2 | 3,
         platforms: uniquePlatforms,
@@ -801,6 +816,58 @@ function validateCreativeRequest(
         creativeTargets,
         assetRequests,
     };
+}
+
+function validateCreativeBrandContext(value: unknown): CreativeBrandContext | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (!isObjectRecord(value)) {
+        throw new Error("brandContext must be an object.");
+    }
+
+    const limits: Record<string, number> = {
+        businessName: 120,
+        websiteUrl: 2048,
+        productHint: 300,
+        businessDescription: 800,
+        industry: 120,
+        businessModel: 80,
+        targetCustomer: 300,
+        differentiator: 300,
+        workflow: 300,
+        offer: 300,
+        keyMessage: 300,
+    };
+    const normalized: CreativeBrandContext = {};
+    for (const [field, maxLength] of Object.entries(limits)) {
+        const raw = value[field];
+        if (raw === undefined || raw === null) continue;
+        if (typeof raw !== "string") {
+            throw new Error(`brandContext.${field} must be text.`);
+        }
+        const text = raw.trim().replace(/\s+/g, " ");
+        if (text.length > maxLength) {
+            throw new Error(`brandContext.${field} must be ${maxLength} characters or fewer.`);
+        }
+        if (text) {
+            (normalized as unknown as Record<string, unknown>)[field] = text;
+        }
+    }
+
+    if (normalized.websiteUrl) validateWebsiteUrl(normalized.websiteUrl);
+
+    if (value.serviceAreas !== undefined && value.serviceAreas !== null) {
+        if (!Array.isArray(value.serviceAreas)) {
+            throw new Error("brandContext.serviceAreas must be an array of text values.");
+        }
+        normalized.serviceAreas = value.serviceAreas
+            .filter((item): item is string => typeof item === "string")
+            .map((item) => item.trim().replace(/\s+/g, " "))
+            .filter(Boolean)
+            .slice(0, 8)
+            .map((item) => item.slice(0, 80));
+    }
+
+    return normalized;
 }
 
 function validateWebsiteUrl(value: string): void {
@@ -952,25 +1019,49 @@ function buildCreativeImagePrompt(input: {
     campaignType: string;
     aspectRatio: CreativeAspectRatio;
     platform?: CreativePlatform;
+    platforms?: CreativePlatform[];
+    campaignObjective?: CreativeCampaignObjective;
+    brandContext?: CreativeBrandContext;
     providerObjective?: string;
     adFormat?: string;
     templateAd?: CreativeTemplateAdContext;
     dynamicInstructions?: string;
 }): string {
+    const context = input.brandContext;
     const productDescription =
-        input.productHint?.trim() || input.creativeBrief.trim();
+        input.productHint?.trim() ||
+        context?.productHint?.trim() ||
+        input.creativeBrief.trim();
+    const platformNames = input.platforms?.length
+        ? input.platforms.map((platform) => platform === "googleAds" ? "Google Ads" : "Meta Ads").join(" and ")
+        : input.platform === "googleAds" ? "Google Ads"
+            : input.platform === "metaAds" ? "Meta Ads"
+                : "general advertising";
+    const serviceAreas = context?.serviceAreas?.filter(Boolean).slice(0, 8) ?? [];
 
     const promptParts = [
-        "Create a polished commercial advertising image using the supplied campaign brief as the source of truth.",
-        `BUSINESS: ${input.businessName}.`,
-        `PRODUCT OR SERVICE: ${productDescription}.`,
+        "Create a polished, campaign-specific commercial advertising key visual. The advertiser brief and supplied business facts are the source of truth.",
+        `BUSINESS / BRAND: ${input.businessName || context?.businessName || "the advertiser"}.`,
+        `PRODUCT OR SERVICE TO SHOW: ${productDescription}.`,
+        ...(context?.businessDescription ? [`BUSINESS DESCRIPTION: ${context.businessDescription}.`] : []),
+        ...(context?.industry ? [`INDUSTRY: ${context.industry}.`] : []),
+        ...(context?.businessModel ? [`BUSINESS MODEL: ${context.businessModel}.`] : []),
+        ...(context?.targetCustomer ? [`INTENDED CUSTOMER: ${context.targetCustomer}.`] : []),
+        ...(context?.differentiator ? [`VERIFIED DIFFERENTIATOR: ${context.differentiator}.`] : []),
+        ...(context?.workflow ? [`CUSTOMER WORKFLOW: ${context.workflow}.`] : []),
+        ...(serviceAreas.length ? [`OPERATIONAL SERVICE AREAS (descriptive context only, not ad targeting): ${serviceAreas.join(", ")}.`] : []),
+        ...(context?.keyMessage ? [`KEY CAMPAIGN MESSAGE: ${context.keyMessage}.`] : []),
+        ...(context?.offer ? [`ADVERTISER-SUPPLIED OFFER: ${context.offer}.`] : []),
         `CAMPAIGN BRIEF: ${input.creativeBrief}.`,
         `VISUAL STYLE: ${input.style}.`,
-        `PLATFORM: ${input.platform ?? "general advertising"}.`,
-        `CAMPAIGN TYPE: ${input.campaignType}.`,
-        `OBJECTIVE: ${input.providerObjective || "not specified"}.`,
+        `PLATFORMS: ${platformNames}.`,
+        `GOOGLE CAMPAIGN TYPE: ${input.platforms?.includes("googleAds") || input.platform === "googleAds" ? input.campaignType : "not selected"}.`,
+        `CAMPAIGN OBJECTIVE: ${input.campaignObjective || input.providerObjective || "not specified"}.`,
         `AD FORMAT: ${input.adFormat || "general image creative"}.`,
         `REQUIRED ASPECT RATIO: ${input.aspectRatio}.`,
+        "VISUAL PRIORITY: Make the exact supplied product or service the unmistakable primary subject. Prefer a believable product-in-use or service-in-action scene over generic stock photography, abstract decoration or an unrelated lifestyle image.",
+        "For a physical product, show the actual product category and supplied distinguishing details; do not substitute another product. For a service business, depict the described service being delivered in a plausible setting without inventing a real office, storefront, staff uniform or equipment.",
+        "Do not invent logos, packaging marks, product specifications, awards, prices, discounts, guarantees, customer reviews, certifications, locations or measurable results. Do not render long marketing text into the image; AdSyntra adds copy overlays separately.",
         ...(input.templateAd ? [
             `TEMPLATE CAMPAIGN: ${input.templateAd.campaignName || "Selected campaign"}.`,
             `TEMPLATE GROUP: ${input.templateAd.groupName}.`,
@@ -979,7 +1070,7 @@ function buildCreativeImagePrompt(input: {
             input.templateAd.seedCopy?.length ? `TEMPLATE COPY REFERENCES: ${input.templateAd.seedCopy.join(" | ")}.` : "",
             "Create this asset for this exact template ad only. Do not merge it with sibling ads or other ad sets.",
         ].filter(Boolean) : []),
-        "Use only product, service, brand and offer details present in the user brief. Do not replace the advertised subject with an unrelated product or stock-photo concept.",
+        "Use only the supplied product, service, business-profile and campaign facts. Do not replace the advertised subject with an unrelated product or generic stock-photo concept.",
         "Do not fabricate product features, prices, discounts, testimonials, certifications, guarantees or performance claims.",
     ];
 
@@ -1546,6 +1637,15 @@ BUSINESS CONTEXT
 Business name: ${brief.brandContext?.businessName ?? "the advertiser"}
 Product or service: ${brief.brandContext?.productHint ?? "not provided"}
 Website / destination: ${brief.brandContext?.websiteUrl ?? "not provided"}
+Business description: ${brief.brandContext?.businessDescription ?? "not provided"}
+Industry: ${brief.brandContext?.industry ?? "not provided"}
+Business model: ${brief.brandContext?.businessModel ?? "not provided"}
+Target customer: ${brief.brandContext?.targetCustomer ?? "not provided"}
+Differentiator: ${brief.brandContext?.differentiator ?? "not provided"}
+Customer workflow: ${brief.brandContext?.workflow ?? "not provided"}
+Campaign objective: ${brief.campaignObjective ?? "not specified"}
+Key message: ${brief.brandContext?.keyMessage ?? "not provided"}
+Offer: ${brief.brandContext?.offer ?? "not provided"}
 
 SELECTED CAMPAIGN TARGET
 Platform: ${platformName}
@@ -1600,9 +1700,20 @@ BUSINESS CONTEXT
 Business name: ${brief.brandContext?.businessName ?? "the advertiser"}
 Product or service: ${brief.brandContext?.productHint ?? "not provided"}
 Website: ${brief.brandContext?.websiteUrl ?? "not provided"}
+Business description: ${brief.brandContext?.businessDescription ?? "not provided"}
+Industry: ${brief.brandContext?.industry ?? "not provided"}
+Business model: ${brief.brandContext?.businessModel ?? "not provided"}
+Target customer: ${brief.brandContext?.targetCustomer ?? "not provided"}
+Differentiator: ${brief.brandContext?.differentiator ?? "not provided"}
+Customer workflow: ${brief.brandContext?.workflow ?? "not provided"}
+Operational service areas (context only, not campaign targeting): ${brief.brandContext?.serviceAreas?.join(", ") || "not provided"}
+Key message: ${brief.brandContext?.keyMessage ?? "not provided"}
+Advertiser-supplied offer: ${brief.brandContext?.offer ?? "not provided"}
 
 CAMPAIGN CONTEXT
-Google campaign type: ${campaignType}
+Selected platforms: ${brief.platforms?.join(", ") || "not specified"}
+Google campaign type: ${brief.platforms?.includes("googleAds") ? campaignType : "not selected"}
+Campaign objective: ${brief.campaignObjective ?? "not specified"}
 Demand Gen format: ${demandGenFormat}
 Creative style: ${brief.creativeStyle ?? "Premium lifestyle"}
 Variation number: ${index + 1}
@@ -2313,6 +2424,8 @@ export async function generateCreativeVariations(
         aspectRatio,
         googleAspectRatio,
         campaignType,
+        campaignObjective,
+        brandContext,
         demandGenFormat,
         count,
         platforms,
@@ -2347,7 +2460,7 @@ export async function generateCreativeVariations(
     const website = safeWebsiteUrl(body);
 
     const businessName =
-        body.brandContext?.businessName?.trim().slice(0, 120) ||
+        brandContext?.businessName?.trim().slice(0, 120) ||
         "the advertiser";
 
     // Resolve only the provider/campaign/objective/format instruction documents
@@ -2459,17 +2572,33 @@ export async function generateCreativeVariations(
                     // Motion-video builder source image. The browser records an
                     // animated MP4/WebM from this image after the copy response
                     // arrives; no remote text-to-video provider is called.
+                    const videoAdFormat = [
+                        platforms.includes("metaAds") ? "Meta single-video creative" : "",
+                        platforms.includes("googleAds")
+                            ? campaignType === "PERFORMANCE_MAX"
+                                ? "Google Performance Max video asset concept"
+                                : campaignType === "DEMAND_GEN" && demandGenFormat === "VIDEO_RESPONSIVE"
+                                    ? "Google Demand Gen video-responsive creative concept"
+                                    : "Google video preview only; the selected Google campaign type is not a video ad format"
+                            : "",
+                    ].filter(Boolean).join(" + ") || "standalone motion-video asset";
                     const motionPrompt = [
                         buildCreativeImagePrompt({
                             creativeBrief: prompt,
-                            productHint: body.brandContext?.productHint,
+                            productHint: brandContext?.productHint,
                             businessName,
                             style: styleLabels[index],
                             campaignType,
+                            campaignObjective,
+                            platforms,
+                            brandContext,
+                            adFormat: videoAdFormat,
                             aspectRatio,
                         }),
-                        "Create one polished, photorealistic advertising key image for a short motion-video composition.",
-                        "Show only the product or scene established by the brief. Do not add text, logos, prices, discounts, testimonials, certifications, or unsupported claims.",
+                        "Create one highly specific, photorealistic advertising key visual for a short motion-video composition.",
+                        "The business's actual described product or service must be the unmistakable subject. The audience, objective, campaign message and offer must shape the scene and visual storytelling.",
+                        "Do not create a generic stock-photo scene, unrelated product, generic business-owner portrait or decorative abstract image when the brief identifies a specific product or service.",
+                        "Do not add text, logos, prices, discounts, testimonials, certifications, or unsupported claims; AdSyntra places the approved copy over the video separately.",
                     ].join("\n\n");
                     try {
                         motionSourceMedia = await generateImageQueued(
@@ -2498,10 +2627,13 @@ export async function generateCreativeVariations(
                 } else {
                     const composedPrompt = buildCreativeImagePrompt({
                         creativeBrief: prompt,
-                        productHint: body.brandContext?.productHint,
+                        productHint: brandContext?.productHint,
                         businessName,
                         style: styleLabels[index],
                         campaignType,
+                        campaignObjective,
+                        platforms,
+                        brandContext,
                         aspectRatio,
                     });
                     const seed =
@@ -2535,10 +2667,13 @@ export async function generateCreativeVariations(
 
                 const googlePrompt = buildCreativeImagePrompt({
                     creativeBrief: prompt,
-                    productHint: body.brandContext?.productHint,
+                    productHint: brandContext?.productHint,
                     businessName,
                     style: styleLabels[index],
                     campaignType,
+                    campaignObjective,
+                    platforms: ["googleAds"],
+                    brandContext,
                     aspectRatio: googleAspectRatio,
                 });
                 try {

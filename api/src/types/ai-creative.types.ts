@@ -129,6 +129,18 @@ export type CreativeAspectRatio = (typeof CREATIVE_ASPECT_RATIOS)[number];
 
 export type CreativePlatform = (typeof CREATIVE_PLATFORMS)[number];
 
+export const CREATIVE_CAMPAIGN_OBJECTIVES = [
+  "AWARENESS",
+  "TRAFFIC",
+  "ENGAGEMENT",
+  "LEADS",
+  "SALES",
+  "APP_PROMOTION",
+] as const;
+
+export type CreativeCampaignObjective =
+  (typeof CREATIVE_CAMPAIGN_OBJECTIVES)[number];
+
 /**
 
  * Backward-compatible alias.
@@ -165,6 +177,26 @@ export interface CreativeBrandContext {
   websiteUrl?: string;
 
   productHint?: string;
+
+  /** Advertiser-supplied business information used to ground visual generation. */
+  businessDescription?: string;
+
+  industry?: string;
+
+  businessModel?: string;
+
+  targetCustomer?: string;
+
+  differentiator?: string;
+
+  workflow?: string;
+
+  offer?: string;
+
+  keyMessage?: string;
+
+  /** Operational service areas are descriptive context, never campaign targeting. */
+  serviceAreas?: string[];
 }
 
 /**
@@ -430,6 +462,8 @@ export interface GenerateCreativeBody {
   googleAspectRatio?: CreativeAspectRatio;
 
   campaignType?: GoogleCampaignType;
+
+  campaignObjective?: CreativeCampaignObjective;
 
   demandGenFormat?: GoogleDemandGenFormat;
 

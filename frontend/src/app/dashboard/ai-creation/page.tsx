@@ -64,6 +64,56 @@ type ConnectionResponse = {
   providers?: Partial<Record<ProviderName, Partial<ConnectionState>>>;
 };
 
+type SavedBusinessProfile = {
+  businessName?: string;
+  websiteUrl?: string;
+  description?: string;
+  businessModel?: string;
+  industry?: { code?: string; label?: string };
+  serviceAreas?: string[];
+  marketingContext?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+  };
+};
+
+type SavedBusinessProfileResponse = {
+  success?: boolean;
+  profile?: SavedBusinessProfile | null;
+  message?: string;
+};
+
+type SavedTemplateFinderContext = {
+  businessName?: string;
+  businessDescription?: string;
+  websiteUrl?: string;
+  personalization?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+    offer?: string;
+  };
+};
+
+type SavedTemplateFinderContextResponse = {
+  success?: boolean;
+  context?: SavedTemplateFinderContext | null;
+  message?: string;
+};
+
+type CreativeCampaignObjective =
+  | "AWARENESS"
+  | "TRAFFIC"
+  | "ENGAGEMENT"
+  | "LEADS"
+  | "SALES"
+  | "APP_PROMOTION";
+
+type MetaCreativeFormat = "SINGLE_IMAGE" | "CAROUSEL";
+
 type GeneratedMedia = {
   type: "IMAGE" | "VIDEO";
   url: string;
@@ -414,6 +464,21 @@ function Page() {
   const [businessName, setBusinessName] = useState("");
   const [productHint, setProductHint] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [businessDescription, setBusinessDescription] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [businessModel, setBusinessModel] = useState("");
+  const [targetAudience, setTargetAudience] = useState("");
+  const [differentiator, setDifferentiator] = useState("");
+  const [customerWorkflow, setCustomerWorkflow] = useState("");
+  const [offerDetails, setOfferDetails] = useState("");
+  const [keyMessage, setKeyMessage] = useState("");
+  const [serviceAreas, setServiceAreas] = useState<string[]>([]);
+  const [campaignObjective, setCampaignObjective] = useState<CreativeCampaignObjective | "">("");
+  const [savedBusinessContextNotice, setSavedBusinessContextNotice] = useState("");
+  const [metaCreativeFormat, setMetaCreativeFormat] = useState<MetaCreativeFormat>("SINGLE_IMAGE");
+  const [metaCarouselCardCount, setMetaCarouselCardCount] = useState(3);
+  const manualBusinessContextEditsRef = useRef<Set<string>>(new Set());
+  const businessContextHydratedRef = useRef(false);
   const [creativeStyle, setCreativeStyle] = useState("Premium lifestyle");
   const [creativeKind, setCreativeKind] = useState<"IMAGE" | "VIDEO">("IMAGE");
   const [creativeAspectRatio, setCreativeAspectRatio] =
@@ -806,6 +871,122 @@ function Page() {
   }, [getToken, isLoaded, isSignedIn]);
 
   /* ------------------------------------------------------------------------ */
+  /* Load the authenticated business profile and saved Template Finder brief  */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setSavedBusinessContextNotice("Sign in to load your saved business details.");
+      return;
+    }
+    if (businessContextHydratedRef.current) return;
+
+    let cancelled = false;
+    const loadSavedBusinessContext = async () => {
+      const profileRequest = fetch("/api/onboarding/business-profile", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as SavedBusinessProfileResponse | null;
+        if (!response.ok || !payload) {
+          throw new Error(payload?.message || "Unable to load your saved business profile.");
+        }
+        return payload.profile ?? null;
+      });
+
+      const templateContextRequest = fetch("/api/campaign-templates/context", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as SavedTemplateFinderContextResponse | null;
+        if (!response.ok || !payload?.success) {
+          throw new Error(payload?.message || "Unable to load saved campaign context.");
+        }
+        return payload.context ?? null;
+      });
+
+      const [profileResult, templateContextResult] = await Promise.allSettled([
+        profileRequest,
+        templateContextRequest,
+      ]);
+      if (cancelled) return;
+
+      const profile = profileResult.status === "fulfilled" ? profileResult.value : null;
+      const templateContext = templateContextResult.status === "fulfilled"
+        ? templateContextResult.value
+        : null;
+
+      if (!profile && !templateContext) {
+        const messages = [
+          profileResult.status === "rejected" && profileResult.reason instanceof Error
+            ? profileResult.reason.message
+            : "",
+          templateContextResult.status === "rejected" && templateContextResult.reason instanceof Error
+            ? templateContextResult.reason.message
+            : "",
+        ].filter(Boolean);
+        setSavedBusinessContextNotice(
+          messages.length
+            ? "Saved business details could not be loaded. You can still fill the fields manually."
+            : "No saved business details found yet. Add the business facts below before generating.",
+        );
+        businessContextHydratedRef.current = true;
+        return;
+      }
+
+      const personalization = templateContext?.personalization;
+      const values: Record<string, string> = {
+        businessName: templateContext?.businessName || profile?.businessName || "",
+        productHint: personalization?.productOrService || profile?.marketingContext?.productOrService || "",
+        websiteUrl: templateContext?.websiteUrl || profile?.websiteUrl || "",
+        businessDescription: templateContext?.businessDescription || profile?.description || "",
+        targetAudience: personalization?.targetCustomer || profile?.marketingContext?.targetCustomer || "",
+        differentiator: personalization?.differentiator || profile?.marketingContext?.differentiator || "",
+        customerWorkflow: personalization?.workflow || profile?.marketingContext?.workflow || "",
+        offerDetails: personalization?.offer || "",
+        industry: profile?.industry?.label || profile?.industry?.code || "",
+        businessModel: profile?.businessModel || "",
+      };
+      const setters: Record<string, (value: string) => void> = {
+        businessName: setBusinessName,
+        productHint: setProductHint,
+        websiteUrl: setWebsiteUrl,
+        businessDescription: setBusinessDescription,
+        targetAudience: setTargetAudience,
+        differentiator: setDifferentiator,
+        customerWorkflow: setCustomerWorkflow,
+        offerDetails: setOfferDetails,
+        industry: setIndustry,
+        businessModel: setBusinessModel,
+      };
+      for (const [field, value] of Object.entries(values)) {
+        if (value.trim() && !manualBusinessContextEditsRef.current.has(field)) {
+          setters[field]?.(value);
+        }
+      }
+      const areas = Array.isArray(profile?.serviceAreas)
+        ? profile.serviceAreas.map((area) => area.trim()).filter(Boolean).slice(0, 8)
+        : [];
+      if (areas.length) setServiceAreas(areas);
+      setSavedBusinessContextNotice(
+        "Saved business profile and campaign details are included in the AI brief. Review or edit them before generating.",
+      );
+      businessContextHydratedRef.current = true;
+    };
+
+    void loadSavedBusinessContext().catch(() => {
+      if (!cancelled) {
+        businessContextHydratedRef.current = true;
+        setSavedBusinessContextNotice("Saved business details could not be loaded. You can still fill the fields manually.");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, isSignedIn]);
+
+  /* ------------------------------------------------------------------------ */
   /* Provider selection                                                       */
   /* ------------------------------------------------------------------------ */
 
@@ -954,16 +1135,25 @@ function Page() {
         }
       }
 
-      // Standalone Meta generation uses the currently tested single-image path.
+      // Standalone Meta generation routes Single Image and Carousel through
+      // the same backend allowlist used by campaign-aware creative assets.
       if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds")) {
-        const capabilityId = "meta-single-image";
-        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE");
+        const isCarousel = metaCreativeFormat === "CAROUSEL";
+        const capabilityId = isCarousel ? "meta-carousel" : "meta-single-image";
+        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", isCarousel ? "CAROUSEL" : "SINGLE_IMAGE");
         if (!textOnly) {
-          const allowedMetaRatios: CreativeAspectRatio[] = ["1:1", "4:5", "1.91:1", "9:16"];
+          const allowedMetaRatios: CreativeAspectRatio[] = isCarousel
+            ? ["1:1", "4:5"]
+            : ["1:1", "4:5", "1.91:1", "9:16"];
           const metaRatio = allowedMetaRatios.includes(creativeAspectRatio)
             ? creativeAspectRatio
             : "1:1";
-          addImageRequest(capabilityId, "meta-single-primary-image", 1, metaRatio);
+          addImageRequest(
+            capabilityId,
+            isCarousel ? "meta-carousel-card-images" : "meta-single-primary-image",
+            isCarousel ? metaCarouselCardCount : 1,
+            metaRatio,
+          );
         }
       }
 
@@ -983,6 +1173,7 @@ function Page() {
         aspectRatio: creativeAspectRatio,
         googleAspectRatio: googleNeedsVisual ? googleCreativeAspectRatio : creativeAspectRatio,
         campaignType: googleCampaignType,
+        campaignObjective: campaignObjective || undefined,
         demandGenFormat: googleDemandGenFormat,
         platforms: mediaOnly ? [] : selectedPlatforms,
         numberOfVariations,
@@ -992,6 +1183,15 @@ function Page() {
           businessName: businessName.trim() || undefined,
           productHint: productHint.trim() || undefined,
           websiteUrl: websiteUrl.trim() || undefined,
+          businessDescription: businessDescription.trim() || undefined,
+          industry: industry.trim() || undefined,
+          businessModel: businessModel.trim() || undefined,
+          targetCustomer: targetAudience.trim() || undefined,
+          differentiator: differentiator.trim() || undefined,
+          workflow: customerWorkflow.trim() || undefined,
+          offer: offerDetails.trim() || undefined,
+          keyMessage: keyMessage.trim() || undefined,
+          serviceAreas: serviceAreas.length ? serviceAreas : undefined,
         },
         creativeTargets,
         assetRequests,
@@ -1276,7 +1476,10 @@ function Page() {
               <TextField
                 label="Business / brand name"
                 value={businessName}
-                onChange={(event) => setBusinessName(event.target.value)}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("businessName");
+                  setBusinessName(event.target.value);
+                }}
                 placeholder="Enter your business name"
                 size="small"
                 fullWidth
@@ -1287,8 +1490,95 @@ function Page() {
               <TextField
                 label="Product or service"
                 value={productHint}
-                onChange={(event) => setProductHint(event.target.value)}
-                placeholder="What are you advertising?"
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("productHint");
+                  setProductHint(event.target.value);
+                }}
+                placeholder="What exactly are you advertising?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Business description"
+                multiline
+                minRows={2}
+                maxRows={4}
+                value={businessDescription}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("businessDescription");
+                  setBusinessDescription(event.target.value);
+                }}
+                placeholder="What does the business do, and what products or services does it provide?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 800 }}
+              />
+
+              <TextField
+                label="Target customer / audience"
+                value={targetAudience}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("targetAudience");
+                  setTargetAudience(event.target.value);
+                }}
+                placeholder="Who should this campaign speak to?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Key differentiator"
+                value={differentiator}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("differentiator");
+                  setDifferentiator(event.target.value);
+                }}
+                placeholder="What makes the product or service different?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Customer workflow"
+                value={customerWorkflow}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("customerWorkflow");
+                  setCustomerWorkflow(event.target.value);
+                }}
+                placeholder="How does a customer buy, book or enquire?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Offer / promotion (optional)"
+                value={offerDetails}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("offerDetails");
+                  setOfferDetails(event.target.value);
+                }}
+                placeholder="Only enter a real offer that you want advertised"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Key campaign message (optional)"
+                value={keyMessage}
+                onChange={(event) => setKeyMessage(event.target.value)}
+                placeholder="What should the viewer remember?"
                 size="small"
                 fullWidth
                 sx={MUI_FIELD_SX}
@@ -1298,7 +1588,10 @@ function Page() {
               <TextField
                 label="Business website / final URL"
                 value={websiteUrl}
-                onChange={(event) => setWebsiteUrl(event.target.value)}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("websiteUrl");
+                  setWebsiteUrl(event.target.value);
+                }}
                 placeholder="https://yourwebsite.com"
                 size="small"
                 fullWidth
@@ -1306,9 +1599,33 @@ function Page() {
                 inputProps={{ maxLength: 2048 }}
                 helperText="Optional, but required before using the generated pack in a real campaign."
               />
+              {savedBusinessContextNotice && (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-4 text-slate-600">
+                  {savedBusinessContextNotice}
+                  {industry ? ` Industry: ${industry}.` : ""}
+                  {businessModel ? ` Business model: ${businessModel.toLowerCase().replace(/_/g, " ")}.` : ""}
+                </p>
+              )}
             </div>
 
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={LABEL_CLASS}>Campaign objective</label>
+                <select
+                  value={campaignObjective}
+                  onChange={(event) => setCampaignObjective(event.target.value as CreativeCampaignObjective | "")}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Not specified</option>
+                  <option value="AWARENESS">Brand awareness</option>
+                  <option value="TRAFFIC">Website traffic</option>
+                  <option value="ENGAGEMENT">Engagement</option>
+                  <option value="LEADS">Leads / enquiries</option>
+                  <option value="SALES">Sales / purchases</option>
+                  <option value="APP_PROMOTION">App promotion</option>
+                </select>
+              </div>
+
               <div>
                 <label className={LABEL_CLASS}>Visual style</label>
                 <select
@@ -1458,6 +1775,45 @@ function Page() {
                 )}
               </div>
             </div>
+
+            {!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds") && (
+              <div className="mt-5 space-y-3 rounded-xl border border-fuchsia-100 bg-fuchsia-50/50 p-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Meta Ads creative format</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Choose a single image or create a set of carousel card images for a Meta ad.
+                  </p>
+                </div>
+                <div>
+                  <label className={LABEL_CLASS}>Meta format</label>
+                  <select
+                    value={metaCreativeFormat}
+                    onChange={(event) => setMetaCreativeFormat(event.target.value as MetaCreativeFormat)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value="SINGLE_IMAGE">Single image</option>
+                    <option value="CAROUSEL">Carousel (2–10 cards)</option>
+                  </select>
+                </div>
+                {metaCreativeFormat === "CAROUSEL" && (
+                  <div>
+                    <label className={LABEL_CLASS}>Carousel card count</label>
+                    <select
+                      value={metaCarouselCardCount}
+                      onChange={(event) => setMetaCarouselCardCount(Number(event.target.value))}
+                      className={INPUT_CLASS}
+                    >
+                      {Array.from({ length: 9 }, (_, index) => index + 2).map((count) => (
+                        <option key={count} value={count}>{count} cards</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Each card is generated as a separate image asset. Review and save them individually before building the live carousel.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
 
             {!mediaOnly && selectedPlatforms.includes("googleAds") && (
               <div className="mt-5 space-y-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">

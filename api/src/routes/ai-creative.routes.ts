@@ -5,6 +5,7 @@ import { getAuth } from "@clerk/express";
 
 import {
     generateCreativeVariations,
+    generateSpeechAudio,
 } from "../services/ai-creative.service.js";
 import { AiModelError } from "../ai/ai-model.adapter.js";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
@@ -514,6 +515,67 @@ router.post(
                     ? error.message.slice(0, 300)
                     : "The website could not be researched safely.",
             });
+        }
+    },
+);
+
+/* -------------------------------------------------------------------------- */
+/* POST /api/ai-creative/audio/speech — generate a preset-voice MP3           */
+/* -------------------------------------------------------------------------- */
+
+router.post(
+    "/audio/speech",
+    aiCreativeGenerationLimiter,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        const userId = getAuthenticatedUserId(req);
+        if (!userId) {
+            res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication required.",
+            });
+            return;
+        }
+
+        if (!isRecord(req.body)) {
+            res.status(400).json({
+                success: false,
+                code: "AI_SPEECH_VALIDATION_ERROR",
+                message: "Request body must be a JSON object.",
+            });
+            return;
+        }
+
+        const text = typeof req.body.text === "string" ? req.body.text : "";
+        const voice = typeof req.body.voice === "string" ? req.body.voice : "";
+        if (!text.trim()) {
+            res.status(400).json({
+                success: false,
+                code: "AI_SPEECH_TEXT_REQUIRED",
+                message: "Enter a voiceover script before generating speech.",
+            });
+            return;
+        }
+        if (text.trim().length > 4_000) {
+            res.status(400).json({
+                success: false,
+                code: "AI_SPEECH_TEXT_TOO_LONG",
+                message: "Voiceover scripts must be 4,000 characters or fewer.",
+            });
+            return;
+        }
+
+        try {
+            const audio = await generateSpeechAudio({ text, voice });
+            res.status(200);
+            res.setHeader("Content-Type", audio.mimeType);
+            res.setHeader("Content-Length", String(audio.buffer.length));
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Cache-Control", "private, no-store");
+            res.setHeader("Content-Disposition", "inline; filename*=UTF-8''adsyntra-voiceover.mp3");
+            res.send(audio.buffer);
+        } catch (error) {
+            next(error);
         }
     },
 );

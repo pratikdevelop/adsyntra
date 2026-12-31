@@ -2497,6 +2497,7 @@ function buildGoogleCreativePack(
         );
     } else if (
         !imageMedia &&
+        creativeKind !== "VIDEO" &&
         !["SEARCH", "SHOPPING", "HOTEL"].includes(campaignType)
     ) {
         validationWarnings.push(

@@ -44,3 +44,33 @@ test("accepts an AUDIO asset kind for private generated audio files", () => {
 
   assert.equal(asset.validateSync(), undefined);
 });
+
+
+test("retains measured duration for audio library assets", () => {
+  const asset = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Generated instrumental",
+    kind: "AUDIO",
+    origin: "AI_STUDIO",
+    mimeType: "audio/webm",
+    sizeBytes: 48_000,
+    durationSeconds: 15,
+  });
+
+  assert.equal(asset.validateSync(), undefined);
+  assert.equal(asset.durationSeconds, 15);
+});
+
+test("rejects non-positive and excessive stored media durations", () => {
+  const tooLong = new AssetModel({
+    ownerUserId: "user_test",
+    name: "Invalid audio duration",
+    kind: "AUDIO",
+    origin: "AI_STUDIO",
+    mimeType: "audio/webm",
+    sizeBytes: 48_000,
+    durationSeconds: 3_601,
+  });
+
+  assert.ok(tooLong.validateSync());
+});

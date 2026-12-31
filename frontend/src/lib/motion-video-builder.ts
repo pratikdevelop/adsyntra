@@ -237,7 +237,6 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
 
     const blob = await stopped;
     const resolvedMimeType = blob.type.split(";")[0] || "video/webm";
-    const extension = resolvedMimeType === "video/mp4" ? "MP4" : "WebM";
     const url = URL.createObjectURL(blob);
     return {
       type: "VIDEO",

@@ -97,6 +97,7 @@ export interface CreateUploadedAssetInput {
   mimeType: string;
   buffer: Buffer;
   durationSeconds?: number | null;
+  replacesAssetId?: string | null;
   width?: number | null;
   height?: number | null;
   aspectRatio?: string | null;
@@ -203,6 +204,9 @@ export interface AssetResponse {
   mimeType: string | null;
   sizeBytes: number | null;
   durationSeconds: number | null;
+  versionGroupId: string | null;
+  versionNumber: number;
+  replacesAssetId: string | null;
 
   width: number | null;
   height: number | null;
@@ -909,6 +913,9 @@ function toAssetResponse(
     mimeType: asset.mimeType ?? null,
     sizeBytes: asset.sizeBytes ?? null,
     durationSeconds: asset.durationSeconds ?? null,
+    versionGroupId: asset.versionGroupId ?? null,
+    versionNumber: asset.versionNumber ?? 1,
+    replacesAssetId: asset.replacesAssetId ?? null,
 
     width: asset.width ?? null,
     height: asset.height ?? null,
@@ -1498,6 +1505,55 @@ export async function createUploadedAsset(
     }
   }
 
+  let versionGroupId: string | null = null;
+  let versionNumber = 1;
+  let replacesAssetId: string | null = null;
+  if (input.replacesAssetId) {
+    const previous = await findOwnedAsset(
+      ownerUserId,
+      input.replacesAssetId,
+      true,
+    );
+
+    if (previous.kind !== input.kind) {
+      throw new AssetLibraryServiceError(
+        "A replacement must keep the same asset kind.",
+      );
+    }
+    if (!previous.storageKey || previous.storageProvider !== "LOCAL") {
+      throw new AssetLibraryServiceError(
+        "Only private AdSyntra uploads can be replaced. Provider-owned assets must be uploaded separately.",
+      );
+    }
+
+    versionGroupId = previous.versionGroupId || previous._id.toString();
+    if (previous.versionGroupId) {
+      const latestVersion = await AssetModel.findOne({
+        ownerUserId,
+        versionGroupId,
+      })
+        .sort({ versionNumber: -1, createdAt: -1 })
+        .exec();
+      if (
+        latestVersion &&
+        latestVersion._id.toString() !== previous._id.toString()
+      ) {
+        throw new AssetLibraryServiceError(
+          "This asset version has already been replaced. Open the latest version before uploading another replacement.",
+          409,
+        );
+      }
+    }
+
+    versionNumber = previous.versionNumber ?? 1;
+    previous.versionGroupId = versionGroupId;
+    previous.versionNumber = versionNumber;
+    await previous.save();
+
+    replacesAssetId = previous._id.toString();
+    versionNumber += 1;
+  }
+
   const storedFile = await persistAssetFile({
     ownerUserId,
     mimeType: input.mimeType,
@@ -1518,6 +1574,9 @@ export async function createUploadedAsset(
       mimeType: storedFile.mimeType,
       sizeBytes: input.buffer.length,
       durationSeconds,
+      versionGroupId,
+      versionNumber,
+      replacesAssetId,
 
       width: input.width ?? null,
       height: input.height ?? null,

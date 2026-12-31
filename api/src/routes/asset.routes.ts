@@ -1158,6 +1158,16 @@ router.post(
         typeof req.body?.prompt === "string"
           ? req.body.prompt
           : undefined;
+      const replacesAssetId = typeof req.body?.replacesAssetId === "string"
+        ? req.body.replacesAssetId.trim()
+        : undefined;
+      if (req.body?.replacesAssetId !== undefined && (!replacesAssetId || replacesAssetId.length > 64)) {
+        return res.status(400).json({
+          success: false,
+          message: "replacesAssetId must be a valid asset ID of 64 characters or fewer.",
+        });
+      }
+
       const rawDurationSeconds = req.body?.durationSeconds;
       const durationSeconds = rawDurationSeconds === undefined || rawDurationSeconds === ""
         ? null
@@ -1180,6 +1190,7 @@ router.post(
         mimeType,
         buffer: file.buffer,
         durationSeconds,
+        replacesAssetId,
         width: dimensions?.width ?? null,
         height: dimensions?.height ?? null,
         aspectRatio: dimensions?.aspectRatio ?? null,

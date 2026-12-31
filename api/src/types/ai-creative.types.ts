@@ -204,8 +204,11 @@ export interface CreativeBrandContext {
   /** Operational service areas are descriptive context, never campaign targeting. */
   serviceAreas?: string[];
 
-  /** Public HTTPS image references explicitly selected by the advertiser. */
+  /** Public HTTPS website image references explicitly selected by the advertiser. */
   referenceImageUrls?: string[];
+
+  /** Owner-scoped private AdSyntra image/logo asset IDs selected as visual references. */
+  referenceAssetIds?: string[];
 
   /** Optional brand palette explicitly accepted by the advertiser. */
   brandColors?: string[];

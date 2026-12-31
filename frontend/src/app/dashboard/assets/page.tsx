@@ -1868,6 +1868,7 @@ export default function AssetLibraryPage() {
                           {dimensions && <Typography variant="caption" sx={{ color: "#5f6368" }}>{dimensions}px</Typography>}
                           {asset.aspectRatio && <Typography variant="caption" sx={{ color: "#5f6368" }}>· {asset.aspectRatio}</Typography>}
                           {asset.sizeBytes ? <Typography variant="caption" sx={{ color: "#5f6368" }}>· {formatBytes(asset.sizeBytes)}</Typography> : null}
+                          {asset.durationSeconds ? <Typography variant="caption" sx={{ color: "#5f6368" }}>· {asset.durationSeconds}s</Typography> : null}
                         </Stack>
 
                         {creativeSummary && (
@@ -2118,6 +2119,7 @@ export default function AssetLibraryPage() {
                         { label: "File name", value: selectedAsset.originalFileName },
                         { label: "Format", value: selectedAsset.mimeType },
                         { label: "File size", value: formatBytes(selectedAsset.sizeBytes) },
+                        { label: "Duration", value: selectedAsset.durationSeconds ? `${selectedAsset.durationSeconds}s` : null },
                         { label: "Dimensions", value: selectedAsset.width && selectedAsset.height ? `${selectedAsset.width} × ${selectedAsset.height}px` : null },
                         { label: "Aspect ratio", value: selectedAsset.aspectRatio },
                         { label: "Added", value: formatDate(selectedAsset.createdAt) },

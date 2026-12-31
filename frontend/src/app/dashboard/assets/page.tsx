@@ -15,6 +15,7 @@ import {
   createAssetObjectUrl,
   createTextAsset,
   deleteAsset,
+  getAssetVersions,
   fetchGoogleAdsAssets,
   fetchMetaAdsAssets,
   getAssetStats,
@@ -173,6 +174,41 @@ function getKindLabel(kind: AssetKind): string {
   };
 
   return labels[kind];
+}
+
+async function measureUploadedMediaDuration(file: File): Promise<number | undefined> {
+  if (!file.type.startsWith("audio/") && !file.type.startsWith("video/")) {
+    return undefined;
+  }
+
+  const mediaUrl = URL.createObjectURL(file);
+  const media = document.createElement(file.type.startsWith("audio/") ? "audio" : "video");
+  media.preload = "metadata";
+
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = (duration?: number) => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timeoutId);
+      media.onloadedmetadata = null;
+      media.onerror = null;
+      media.removeAttribute("src");
+      media.load();
+      URL.revokeObjectURL(mediaUrl);
+      resolve(duration);
+    };
+    const timeoutId = window.setTimeout(() => finish(), 10_000);
+
+    media.onloadedmetadata = () => {
+      const duration = Number.isFinite(media.duration) && media.duration > 0
+        ? Math.round(media.duration * 10) / 10
+        : undefined;
+      finish(duration);
+    };
+    media.onerror = () => finish();
+    media.src = mediaUrl;
+  });
 }
 
 function getCreativeSummary(
@@ -1015,6 +1051,10 @@ export default function AssetLibraryPage() {
   const [editingAsset, setEditingAsset] = useState<LibraryAsset | null>(null);
 
   const [selectedAsset, setSelectedAsset] = useState<LibraryAsset | null>(null);
+  const [assetVersions, setAssetVersions] = useState<LibraryAsset[]>([]);
+  const [isLoadingVersions, setIsLoadingVersions] = useState(false);
+  const [replacementFile, setReplacementFile] = useState<File | null>(null);
+  const [isReplacingFile, setIsReplacingFile] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LibraryAsset | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -1022,6 +1062,7 @@ export default function AssetLibraryPage() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replacementFileInputRef = useRef<HTMLInputElement>(null);
 
   // Prevent an older request from overwriting newer filter results.
   const loadSequenceRef = useRef(0);
@@ -1035,6 +1076,42 @@ export default function AssetLibraryPage() {
 
     return token;
   }, [getToken]);
+
+  useEffect(() => {
+    if (!selectedAsset) {
+      setAssetVersions([]);
+      setReplacementFile(null);
+      return;
+    }
+
+    let cancelled = false;
+    const loadVersions = async () => {
+      setIsLoadingVersions(true);
+      try {
+        const token = await getAccessToken();
+        const response = await getAssetVersions(token, selectedAsset.id);
+        if (!cancelled) {
+          setAssetVersions(response.versions);
+        }
+      } catch (versionError) {
+        if (!cancelled) {
+          setAssetVersions([selectedAsset]);
+          setError(
+            versionError instanceof Error
+              ? versionError.message
+              : "Unable to load asset version history.",
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoadingVersions(false);
+      }
+    };
+
+    void loadVersions();
+    return () => {
+      cancelled = true;
+    };
+  }, [getAccessToken, selectedAsset?.id]);
 
   /* ------------------------------------------------------------------------ */
   /* Load every matching page for client-side category filtering             */

@@ -6,6 +6,7 @@ import { getAuth } from "@clerk/express";
 import {
     generateCreativeVariations,
     generateSpeechAudio,
+    generateMusicAudio,
 } from "../services/ai-creative.service.js";
 import { AiModelError } from "../ai/ai-model.adapter.js";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
@@ -593,6 +594,90 @@ router.post(
                     message: typeof providerError.message === "string"
                         ? providerError.message
                         : "Speech generation failed. Please retry.",
+                });
+                return;
+            }
+            next(error);
+        }
+    },
+);
+
+/* -------------------------------------------------------------------------- */
+/* POST /api/ai-creative/audio/music — generate instrumental MP3              */
+/* -------------------------------------------------------------------------- */
+
+router.post(
+    "/audio/music",
+    aiCreativeGenerationLimiter,
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+        const userId = getAuthenticatedUserId(req);
+        if (!userId) {
+            res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication required.",
+            });
+            return;
+        }
+        if (!isRecord(req.body)) {
+            res.status(400).json({
+                success: false,
+                code: "AI_MUSIC_VALIDATION_ERROR",
+                message: "Request body must be a JSON object.",
+            });
+            return;
+        }
+
+        const prompt = typeof req.body.prompt === "string" ? req.body.prompt : "";
+        const durationSeconds = Number(req.body.durationSeconds);
+        if (!prompt.trim() || prompt.trim().length > 2_000) {
+            res.status(400).json({
+                success: false,
+                code: prompt.trim() ? "AI_MUSIC_PROMPT_TOO_LONG" : "AI_MUSIC_PROMPT_REQUIRED",
+                message: "Enter a music prompt of 2,000 characters or fewer.",
+            });
+            return;
+        }
+        if (![10, 15, 20].includes(durationSeconds)) {
+            res.status(400).json({
+                success: false,
+                code: "AI_MUSIC_DURATION_UNSUPPORTED",
+                message: "Choose a 10, 15 or 20 second music duration.",
+            });
+            return;
+        }
+
+        try {
+            const audio = await generateMusicAudio({
+                prompt,
+                durationSeconds: durationSeconds as 10 | 15 | 20,
+            });
+            res.status(200);
+            res.setHeader("Content-Type", audio.mimeType);
+            res.setHeader("Content-Length", String(audio.buffer.length));
+            res.setHeader("X-Content-Type-Options", "nosniff");
+            res.setHeader("Cache-Control", "private, no-store");
+            res.setHeader("Content-Disposition", "inline; filename*=UTF-8''adsyntra-ai-music.mp3");
+            res.send(audio.buffer);
+        } catch (error) {
+            const providerError = error as {
+                statusCode?: unknown;
+                code?: unknown;
+                message?: unknown;
+            };
+            if (
+                typeof providerError?.statusCode === "number" &&
+                providerError.statusCode >= 400 &&
+                providerError.statusCode < 600
+            ) {
+                res.status(providerError.statusCode).json({
+                    success: false,
+                    code: typeof providerError.code === "string"
+                        ? providerError.code
+                        : "AI_MUSIC_PROVIDER_ERROR",
+                    message: typeof providerError.message === "string"
+                        ? providerError.message
+                        : "Music generation failed. Please retry.",
                 });
                 return;
             }

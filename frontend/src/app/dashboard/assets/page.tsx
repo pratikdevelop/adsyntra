@@ -74,6 +74,7 @@ import SearchRounded from "@mui/icons-material/SearchRounded";
 import SyncRounded from "@mui/icons-material/SyncRounded";
 import TextFieldsRounded from "@mui/icons-material/TextFieldsRounded";
 import VideoLibraryOutlined from "@mui/icons-material/VideoLibraryOutlined";
+import GraphicEqOutlined from "@mui/icons-material/GraphicEqOutlined";
 
 /* -------------------------------------------------------------------------- */
 /* Types and constants                                                        */
@@ -82,7 +83,7 @@ import VideoLibraryOutlined from "@mui/icons-material/VideoLibraryOutlined";
 const PAGE_SIZE = 24;
 const FETCH_PAGE_SIZE = 100;
 
-type UploadAssetKind = "IMAGE" | "VIDEO" | "LOGO" | "TEXT";
+type UploadAssetKind = "IMAGE" | "VIDEO" | "AUDIO" | "LOGO" | "TEXT";
 
 type SourceFilter = "ALL" | "ADSyntra" | "AI_STUDIO" | AssetProvider;
 
@@ -93,6 +94,7 @@ const KIND_FILTERS: Array<{
   { label: "All assets", value: "ALL" },
   { label: "Images", value: "IMAGE" },
   { label: "Videos", value: "VIDEO" },
+  { label: "Audio", value: "AUDIO" },
   { label: "Logos", value: "LOGO" },
   { label: "Text & copy", value: "TEXT" },
   { label: "CTAs", value: "CTA" },
@@ -163,6 +165,7 @@ function getKindLabel(kind: AssetKind): string {
   const labels: Record<AssetKind, string> = {
     IMAGE: "Image",
     VIDEO: "Video",
+    AUDIO: "Audio",
     LOGO: "Logo",
     TEXT: "Text",
     CTA: "Call to action",
@@ -373,7 +376,7 @@ function AssetMedia({
     if (
       isProviderAsset ||
       !asset.contentUrl ||
-      !["IMAGE", "LOGO", "VIDEO"].includes(asset.kind)
+      !["IMAGE", "LOGO", "VIDEO", "AUDIO"].includes(asset.kind)
     ) {
       return;
     }
@@ -516,6 +519,21 @@ function AssetMedia({
         preload="metadata"
         className="h-full w-full bg-black object-contain"
       />
+    );
+  }
+
+  /* ----------------------------- Local audio ------------------------------ */
+
+  if (
+    !isProviderAsset &&
+    asset.kind === "AUDIO" &&
+    previewUrl &&
+    !previewError
+  ) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-slate-50 p-3">
+        <audio src={previewUrl} controls preload="metadata" className="w-full" />
+      </div>
     );
   }
 
@@ -1227,6 +1245,10 @@ export default function AssetLibraryPage() {
   const allowedFileTypes = useMemo(() => {
     if (assetKind === "VIDEO") {
       return "video/mp4,video/quicktime,video/webm";
+    }
+
+    if (assetKind === "AUDIO") {
+      return "audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav";
     }
 
     if (assetKind === "IMAGE" || assetKind === "LOGO") {
@@ -1957,6 +1979,7 @@ export default function AssetLibraryPage() {
                 >
                   <MenuItem value="IMAGE">Image</MenuItem>
                   <MenuItem value="VIDEO">Video</MenuItem>
+                  <MenuItem value="AUDIO">Audio</MenuItem>
                   <MenuItem value="LOGO">Logo</MenuItem>
                   <MenuItem value="TEXT">Text and copy</MenuItem>
                 </Select>
@@ -2002,7 +2025,13 @@ export default function AssetLibraryPage() {
                         {selectedFile ? selectedFile.name : "Choose a file from your device"}
                       </Typography>
                       <Typography variant="caption" sx={{ color: "#5f6368", textAlign: "center" }}>
-                        {selectedFile ? formatBytes(selectedFile.size) : assetKind === "VIDEO" ? "MP4, MOV or WebM · up to 100 MB" : "JPG, PNG, WebP or GIF · up to 20 MB"}
+                        {selectedFile
+                          ? formatBytes(selectedFile.size)
+                          : assetKind === "VIDEO"
+                            ? "MP4, MOV or WebM · up to 100 MB"
+                            : assetKind === "AUDIO"
+                              ? "WebM, OGG, M4A, MP3 or WAV · up to 20 MB"
+                              : "JPG, PNG, WebP or GIF · up to 20 MB"}
                       </Typography>
                       <Button type="button" component="label" variant="outlined" size="small" startIcon={<CloudUploadOutlined />} sx={{ mt: 0.5, borderColor: "#dadce0", color: "#1967d2", textTransform: "none", fontWeight: 700 }}>
                         {selectedFile ? "Choose another file" : "Browse files"}

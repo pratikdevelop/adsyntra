@@ -34,6 +34,8 @@ type MotionVideoOptions = {
   includeBackgroundMusic?: boolean;
   /** Authenticated/private or in-memory audio URL selected by the user. */
   audioTrackUrl?: string;
+  /** Instrumental tracks may loop; spoken voiceovers must play only once. */
+  loopAudioTrack?: boolean;
   showTextOverlay?: boolean;
   audioContext?: AudioContext;
 };
@@ -486,7 +488,7 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
         const source = audioContext.createBufferSource();
         const trackGain = audioContext.createGain();
         source.buffer = audioBuffer;
-        source.loop = audioBuffer.duration < durationSeconds;
+        source.loop = options.loopAudioTrack !== false && audioBuffer.duration < durationSeconds;
         trackGain.gain.setValueAtTime(0.9, audioContext.currentTime);
         source.connect(trackGain);
         trackGain.connect(audioDestination);

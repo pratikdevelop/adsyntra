@@ -1428,7 +1428,7 @@ async function validateCreativeReferenceImageHosts(brandContext?: CreativeBrandC
     try {
         await Promise.all(hosts.map((hostname) => resolvePublicIpv4(hostname)));
     } catch {
-        throw new Error("One or more selected website images do not resolve to a safe public HTTPS host. Re-analyze the website and select different images.");
+        throw new Error("One or more selected visual references do not resolve to a safe public HTTPS host. Check the reference selection and retry.");
     }
 }
 

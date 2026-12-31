@@ -991,6 +991,10 @@ function Page() {
         origin: "AI_STUDIO",
         prompt: asset.prompt,
         platformTargets: selectedPlatforms,
+        durationSeconds: asset.mediaType === "VIDEO" && "durationSeconds" in asset.media &&
+          typeof asset.media.durationSeconds === "number"
+          ? asset.media.durationSeconds
+          : undefined,
         idempotencyKey: `ai-studio:${asset.generationId}:${asset.id}:media`,
       });
 
@@ -1047,6 +1051,7 @@ function Page() {
         origin: "AI_STUDIO",
         prompt: "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
         platformTargets: [],
+        durationSeconds: track.media.durationSeconds,
         idempotencyKey: `ai-studio-audio:${track.id}`,
       });
       setSavedAudioTrackIds((current) =>

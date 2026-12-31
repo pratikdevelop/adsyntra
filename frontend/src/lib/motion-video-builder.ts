@@ -464,7 +464,7 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
   const images = await Promise.all(requestedImageUrls.map(loadImage));
   const durationSeconds = options.durationSeconds ?? 10;
   const canvasStream = canvas.captureStream(30);
-  const includeAudio = options.includeBackgroundMusic !== false;
+  const includeAudio = Boolean(options.audioTrackUrl) || options.includeBackgroundMusic !== false;
   let audioContext: AudioContext | null = null;
   let ownsAudioContext = false;
   let audioDestination: MediaStreamAudioDestinationNode | null = null;

@@ -638,6 +638,9 @@ export interface GeneratedCreativeAsset {
   /** Ordered AI-generated still frames for a locally rendered video asset. */
   motionSceneMedia?: GeneratedMedia[];
 
+  /** Original storyboard positions for each compact frame entry; supports failed scene slots. */
+  motionSceneIndexes?: number[];
+
   /** Non-fatal local render failure; the still storyboard remains reviewable. */
   mediaGenerationError?: string;
 

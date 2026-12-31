@@ -1158,6 +1158,19 @@ router.post(
         typeof req.body?.prompt === "string"
           ? req.body.prompt
           : undefined;
+      const rawDurationSeconds = req.body?.durationSeconds;
+      const durationSeconds = rawDurationSeconds === undefined || rawDurationSeconds === ""
+        ? null
+        : Number(rawDurationSeconds);
+      if (
+        durationSeconds !== null &&
+        (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 3600)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "durationSeconds must be greater than 0 and no more than 3,600 seconds.",
+        });
+      }
 
       const asset = await createUploadedAsset({
         ownerUserId: userId,
@@ -1166,6 +1179,7 @@ router.post(
         originalFileName: file.originalname,
         mimeType,
         buffer: file.buffer,
+        durationSeconds,
         width: dimensions?.width ?? null,
         height: dimensions?.height ?? null,
         aspectRatio: dimensions?.aspectRatio ?? null,

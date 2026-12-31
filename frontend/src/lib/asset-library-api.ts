@@ -201,6 +201,33 @@ export interface ProviderAssetReference {
   syncedAt: string;
 }
 
+export interface AssetCreativeProvenance {
+  generationId?: string | null;
+  capabilityId?: string | null;
+  requirementId?: string | null;
+  targetId?: string | null;
+  role?: string | null;
+  assetIndex?: number | null;
+  campaignType?: string | null;
+  campaignObjective?: string | null;
+  demandGenFormat?: string | null;
+  creativeKind?: "IMAGE" | "VIDEO" | null;
+  aspectRatio?: string | null;
+  mediaProvider?: string | null;
+  businessName?: string | null;
+  productHint?: string | null;
+  websiteUrl?: string | null;
+  industry?: string | null;
+  businessModel?: string | null;
+  targetAudience?: string | null;
+  differentiator?: string | null;
+  workflow?: string | null;
+  offer?: string | null;
+  keyMessage?: string | null;
+  serviceAreas?: string[];
+  referenceImageUrls?: string[];
+}
+
 /* -------------------------------------------------------------------------- */
 /* Library asset                                                              */
 /* -------------------------------------------------------------------------- */
@@ -217,6 +244,7 @@ export interface LibraryAsset {
   versionGroupId: string | null;
   versionNumber: number;
   replacesAssetId: string | null;
+  creativeProvenance: AssetCreativeProvenance | null;
 
   width: number | null;
   height: number | null;
@@ -552,6 +580,7 @@ export async function uploadAsset(
     file: File;
     durationSeconds?: number;
     replacesAssetId?: string;
+    creativeProvenance?: AssetCreativeProvenance;
     origin?: AssetOrigin;
     prompt?: string;
     platformTargets?: AssetProvider[];
@@ -575,6 +604,9 @@ export async function uploadAsset(
   }
   if (input.replacesAssetId) {
     form.append("replacesAssetId", input.replacesAssetId);
+  }
+  if (input.creativeProvenance) {
+    form.append("creativeProvenance", JSON.stringify(input.creativeProvenance));
   }
 
   if (input.idempotencyKey) {

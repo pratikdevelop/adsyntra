@@ -1860,6 +1860,12 @@ export default function AssetLibraryPage() {
                             {asset.origin === "AI_STUDIO" && (
                               <Chip size="small" icon={<AutoAwesomeOutlined sx={{ "&.MuiChip-icon": { fontSize: 13 } }} />} label="AI" sx={{ height: 22, bgcolor: "#f3e8fd", color: "#7627bb", fontSize: 10, fontWeight: 700 }} />
                             )}
+                            {asset.origin === "AI_STUDIO" && asset.reviewStatus === "DRAFT" && (
+                              <Chip size="small" label="Needs review" color="warning" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
+                            )}
+                            {asset.origin === "AI_STUDIO" && asset.reviewStatus === "APPROVED" && (
+                              <Chip size="small" label="Approved" color="success" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
+                            )}
                           </Stack>
                         </div>
 
@@ -2095,6 +2101,13 @@ export default function AssetLibraryPage() {
                   <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                     <Chip size="small" label={getKindLabel(selectedAsset.kind)} />
                     <Chip size="small" label={getSourceLabel(selectedAsset)} color="primary" variant="outlined" />
+                    {selectedAsset.origin === "AI_STUDIO" && (
+                      <Chip
+                        size="small"
+                        label={selectedAsset.reviewStatus === "DRAFT" ? "Needs review" : selectedAsset.reviewStatus === "REJECTED" ? "Rejected" : "Approved"}
+                        color={selectedAsset.reviewStatus === "DRAFT" ? "warning" : selectedAsset.reviewStatus === "REJECTED" ? "error" : "success"}
+                      />
+                    )}
                   </Stack>
                 </div>
                 <IconButton onClick={() => setSelectedAsset(null)} aria-label="Close asset details"><CloseRounded /></IconButton>

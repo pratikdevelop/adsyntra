@@ -2628,13 +2628,14 @@ export async function generateCreativeVariations(
             // Step 2: Generate the primary image when requested.
             let primaryMedia: GeneratedMedia | null = null;
             let motionSourceMedia: GeneratedMedia | null = null;
+            let motionSceneMedia: GeneratedMedia[] = [];
             let mediaGenerationError: GeneratedVariation["mediaGenerationError"];
 
             if (generateVariationMedia) {
                 if (creativeKind === "VIDEO") {
-                    // Motion-video builder source image. The browser records an
-                    // animated MP4/WebM from this image after the copy response
-                    // arrives; no remote text-to-video provider is called.
+                    // Build a three-beat storyboard from separate business-specific
+                    // keyframes. The browser still assembles the final WebM/MP4;
+                    // no remote text-to-video service is implied or called.
                     const videoAdFormat = [
                         platforms.includes("metaAds") ? "Meta single-video creative" : "",
                         platforms.includes("googleAds")
@@ -2645,50 +2646,78 @@ export async function generateCreativeVariations(
                                     : "Google video preview only; the selected Google campaign type is not a video ad format"
                             : "",
                     ].filter(Boolean).join(" + ") || "standalone motion-video asset";
-                    const motionPrompt = [
-                        buildCreativeImagePrompt({
-                            creativeBrief: prompt,
-                            productHint: brandContext?.productHint,
-                            businessName,
-                            style: styleLabels[index],
-                            campaignType,
-                            campaignObjective,
-                            platforms,
-                            brandContext,
-                            adFormat: videoAdFormat,
-                            aspectRatio,
-                        }),
-                        "Create one highly specific, photorealistic advertising key visual for a short motion-video composition.",
-                        "The business's actual described product or service must be the unmistakable subject. The audience, objective, campaign message and offer must shape the scene and visual storytelling.",
-                        "Do not create a generic stock-photo scene, unrelated product, generic business-owner portrait or decorative abstract image when the brief identifies a specific product or service.",
-                        "Do not add text, logos, prices, discounts, testimonials, certifications, or unsupported claims; AdSyntra places the approved copy over the video separately.",
-                    ].join("\n\n");
+                    const baseMotionPrompt = buildCreativeImagePrompt({
+                        creativeBrief: prompt,
+                        productHint: brandContext?.productHint,
+                        businessName,
+                        style: styleLabels[index],
+                        campaignType,
+                        campaignObjective,
+                        platforms,
+                        brandContext,
+                        adFormat: videoAdFormat,
+                        aspectRatio,
+                    });
+                    const scenePlans = [
+                        {
+                            label: "OPENING HOOK",
+                            direction: "Opening scene: create an immediate, unmistakable hero view of the exact product or service named in the brief. Show the real offering clearly in a context that makes the business category obvious at a glance. Use a strong, simple composition; do not substitute a generic lifestyle scene.",
+                        },
+                        {
+                            label: "PRODUCT OR SERVICE DETAIL",
+                            direction: "Middle scene: show a meaningfully different close-up or in-use view of the same exact offering. Emphasize only the specific materials, features, steps or service activity stated in the supplied business facts. Keep the product identity consistent with the opening scene; do not invent a feature or an outcome.",
+                        },
+                        {
+                            label: "BRAND CLOSE",
+                            direction: "Closing scene: create a distinct final hero composition of the same real offering, with a clean area for AdSyntra's headline and call-to-action overlay. Reinforce the supplied campaign message through the visual setting, not fabricated claims, badges or promotional text.",
+                        },
+                    ];
                     try {
-                        motionSourceMedia = await generateImageQueued(
-                            motionPrompt,
-                            aspectRatio,
-                            (Date.now() + index + 20_000) % 2_147_483_647,
-                            brandContext?.referenceImageUrls,
+                        const sceneResults = await Promise.allSettled(
+                            scenePlans.map((scene, sceneIndex) => generateImageQueued(
+                                [
+                                    baseMotionPrompt,
+                                    `STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.label}.`,
+                                    scene.direction,
+                                    "This frame belongs to one continuous advertisement. Maintain the same product identity, packaging, materials, colors and brand cues across every frame.",
+                                    "Do not render words, captions, logos, prices, discounts, ratings, testimonials or UI into the image. Text overlays are added separately by AdSyntra.",
+                                ].join("\n\n"),
+                                aspectRatio,
+                                (Date.now() + index * 100_003 + sceneIndex * 1_000_033 + 20_000) % 2_147_483_647,
+                                brandContext?.referenceImageUrls,
+                            )),
                         );
-                        if (motionSourceMedia.isPlaceholder) {
+                        const sceneErrors: string[] = [];
+                        sceneResults.forEach((result) => {
+                            if (result.status === "fulfilled") {
+                                if (!result.value.isPlaceholder) motionSceneMedia.push(result.value);
+                            } else {
+                                sceneErrors.push(getErrorMessage(result.reason));
+                            }
+                        });
+                        motionSourceMedia = motionSceneMedia[0] ?? null;
+                        if (motionSceneMedia.length === 0) {
+                            throw new Error(sceneErrors[0] || "The image provider returned only development placeholders.");
+                        }
+                        if (sceneErrors.length > 0 || motionSceneMedia.length < scenePlans.length) {
                             mediaGenerationError = {
-                                provider: MOTION_VIDEO_PROVIDER,
-                                code: "MOTION_SOURCE_PLACEHOLDER",
-                                message: "A development placeholder cannot be rendered as a production motion video. Configure the image provider or upload a real product image.",
+                                provider: IMAGE_PROVIDER,
+                                code: "MOTION_SCENE_PARTIAL",
+                                message: `Only ${motionSceneMedia.length} of 3 storyboard frames were generated. The video can still be rendered with the available frames; retry to complete the storyboard.`,
                             };
                         }
                     } catch (error) {
                         mediaGenerationError = {
                             provider: IMAGE_PROVIDER,
-                            code: "MOTION_SOURCE_IMAGE_FAILED",
+                            code: "MOTION_SCENES_FAILED",
                             message: getErrorMessage(error).slice(0, 450),
                         };
                         console.warn(
-                            `[${generationId}] Variation ${index + 1}: motion source image unavailable; preserving generated copy.`,
+                            `[${generationId}] Variation ${index + 1}: motion storyboard unavailable; preserving generated copy.`,
                             { provider: IMAGE_PROVIDER },
                         );
                     }
-                } else {
+                }else {
                     const composedPrompt = buildCreativeImagePrompt({
                         creativeBrief: prompt,
                         productHint: brandContext?.productHint,
@@ -2829,6 +2858,7 @@ export async function generateCreativeVariations(
 
                 media: primaryMedia,
                 ...(motionSourceMedia ? { motionSourceMedia } : {}),
+                ...(motionSceneMedia.length ? { motionSceneMedia } : {}),
                 ...(mediaGenerationError ? { mediaGenerationError } : {}),
 
                 googlePack,

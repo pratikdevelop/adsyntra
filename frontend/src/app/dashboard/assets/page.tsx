@@ -1081,21 +1081,27 @@ export default function AssetLibraryPage() {
     if (!selectedAsset) {
       setAssetVersions([]);
       setReplacementFile(null);
+      setIsLoadingVersions(false);
       return;
     }
 
+    const assetForVersions = selectedAsset;
     let cancelled = false;
+    setAssetVersions([]);
+    setReplacementFile(null);
+    setError(null);
+
     const loadVersions = async () => {
       setIsLoadingVersions(true);
       try {
         const token = await getAccessToken();
-        const response = await getAssetVersions(token, selectedAsset.id);
+        const response = await getAssetVersions(token, assetForVersions.id);
         if (!cancelled) {
           setAssetVersions(response.versions);
         }
       } catch (versionError) {
         if (!cancelled) {
-          setAssetVersions([selectedAsset]);
+          setAssetVersions([assetForVersions]);
           setError(
             versionError instanceof Error
               ? versionError.message
@@ -1111,7 +1117,7 @@ export default function AssetLibraryPage() {
     return () => {
       cancelled = true;
     };
-  }, [getAccessToken, selectedAsset?.id]);
+  }, [getAccessToken, selectedAsset]);
 
   /* ------------------------------------------------------------------------ */
   /* Load every matching page for client-side category filtering             */

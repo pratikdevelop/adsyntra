@@ -605,9 +605,9 @@ export interface CreativeAssetGenerationRequest {
 
   requestedCount: number;
 
-  /** Current AI image-generation workflow supports IMAGE only. */
+  /** VIDEO assets are rendered locally from AI-generated storyboard frames. */
 
-  mediaType: "IMAGE";
+  mediaType: "IMAGE" | "VIDEO";
 
   aspectRatio: CreativeAspectRatio;
 }
@@ -631,6 +631,15 @@ export interface GeneratedCreativeAsset {
   name: string;
 
   media: GeneratedMedia;
+
+  /** The expected output kind; VIDEO media is rendered in the browser from these frames. */
+  mediaType?: "IMAGE" | "VIDEO";
+
+  /** Ordered AI-generated still frames for a locally rendered video asset. */
+  motionSceneMedia?: GeneratedMedia[];
+
+  /** Non-fatal local render failure; the still storyboard remains reviewable. */
+  mediaGenerationError?: string;
 
   prompt: string;
 

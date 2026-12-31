@@ -304,6 +304,11 @@ type StudioAudioMedia = {
   isPlaceholder: false;
 };
 
+type SavedReferenceImage = {
+  asset: LibraryAsset;
+  previewUrl: string;
+};
+
 type GeneratedAudioTrack = {
   id: string;
   name: string;
@@ -739,6 +744,10 @@ function Page() {
   const websiteGeneratedCreativePromptRef = useRef("");
   const creativePromptManuallyEditedRef = useRef(false);
   const [selectedReferenceImageUrls, setSelectedReferenceImageUrls] = useState<string[]>([]);
+  const [selectedReferenceAssetIds, setSelectedReferenceAssetIds] = useState<string[]>([]);
+  const [savedReferenceImages, setSavedReferenceImages] = useState<SavedReferenceImage[]>([]);
+  const [isLoadingLibraryReferences, setIsLoadingLibraryReferences] = useState(false);
+  const [libraryReferenceError, setLibraryReferenceError] = useState("");
   const [useDiscoveredBrandColors, setUseDiscoveredBrandColors] = useState(false);
   const [metaCreativeFormat, setMetaCreativeFormat] = useState<MetaCreativeFormat>("SINGLE_IMAGE");
   const [metaCarouselCardCount, setMetaCarouselCardCount] = useState(3);
@@ -929,6 +938,81 @@ function Page() {
     };
   }, [getToken, isLoaded, isSignedIn]);
 
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    const objectUrls: string[] = [];
+
+    const loadAllKind = async (token: string, kind: "IMAGE" | "LOGO") => {
+      const firstPage = await listAssets(token, {
+        page: 1,
+        pageSize: 100,
+        kind,
+      });
+      const pages = Array.from(
+        { length: Math.max(0, firstPage.pagination.totalPages - 1) },
+        (_, index) => index + 2,
+      );
+      const remaining = await Promise.all(pages.map((page) =>
+        listAssets(token, { page, pageSize: 100, kind }),
+      ));
+      return [
+        ...firstPage.assets,
+        ...remaining.flatMap((pageResult) => pageResult.assets),
+      ];
+    };
+
+    const loadSavedReferenceImages = async () => {
+      setIsLoadingLibraryReferences(true);
+      setLibraryReferenceError("");
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again to load saved image references.");
+        const [images, logos] = await Promise.all([
+          loadAllKind(token, "IMAGE"),
+          loadAllKind(token, "LOGO"),
+        ]);
+        const uniqueAssets = [...new Map([...images, ...logos].map((asset) => [asset.id, asset])).values()];
+        const reusableAssets = uniqueAssets.filter((asset) =>
+          Boolean(asset.contentUrl) &&
+          Boolean(asset.mimeType) &&
+          asset.reviewStatus !== "DRAFT" &&
+          asset.reviewStatus !== "REJECTED",
+        );
+        const previews = await Promise.all(reusableAssets.map(async (asset) => {
+          try {
+            const previewUrl = await createAssetObjectUrl(token, asset);
+            objectUrls.push(previewUrl);
+            return { asset, previewUrl } satisfies SavedReferenceImage;
+          } catch {
+            return null;
+          }
+        }));
+        if (!cancelled) {
+          setSavedReferenceImages(
+            previews.filter((item): item is SavedReferenceImage => item !== null),
+          );
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLibraryReferenceError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load saved Asset Library image references.",
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoadingLibraryReferences(false);
+      }
+    };
+
+    void loadSavedReferenceImages();
+    return () => {
+      cancelled = true;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [getToken, isLoaded, isSignedIn]);
+
   const saveSelectedVariationToAssets = async () => {
     if (!selectedVariation || assetSaveLockRef.current || savedVariationIds.includes(selectedVariation.id)) {
       return;
@@ -1042,6 +1126,7 @@ function Page() {
                 return false;
               }
             }).slice(0, 12),
+            referenceAssetIds: selectedReferenceAssetIds,
           };
           const file = await generatedMediaToFile(
             mediaUrl,
@@ -1256,6 +1341,7 @@ function Page() {
         keyMessage: readContextText(brandContext.keyMessage),
         serviceAreas: readContextList(brandContext.serviceAreas),
         referenceImageUrls,
+        referenceAssetIds: readContextList(brandContext.referenceAssetIds),
       };
       const file = await generatedMediaToFile(
         asset.media.url,
@@ -2462,6 +2548,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
           keyMessage: keyMessage.trim() || undefined,
           serviceAreas: serviceAreas.length ? serviceAreas : undefined,
           referenceImageUrls: selectedReferenceImageUrls.length ? selectedReferenceImageUrls : undefined,
+          referenceAssetIds: selectedReferenceAssetIds.length ? selectedReferenceAssetIds : undefined,
           brandColors: useDiscoveredBrandColors && websiteResearch?.brandColors.length
             ? websiteResearch.brandColors.slice(0, 6)
             : undefined,
@@ -2609,7 +2696,8 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
 
       const baseNotice = data.message ||
         `Generated ${readyVariations.length} variation(s), ${readyAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
-      const videoReferenceNotice = creativeKind === "VIDEO" && selectedReferenceImageUrls.length === 0
+      const videoReferenceNotice = creativeKind === "VIDEO" &&
+        selectedReferenceImageUrls.length + selectedReferenceAssetIds.length === 0
         ? " No real website image was selected, so product appearance is an AI interpretation of the written brief."
         : "";
       const renderedVideoMedia = [

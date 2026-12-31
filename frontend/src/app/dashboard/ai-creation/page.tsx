@@ -1465,16 +1465,23 @@ function Page() {
           )
         : [];
 
-      const readyAssets = await Promise.all(validAssets.map(async (asset) => {
-        if (asset.mediaType !== "VIDEO") return asset;
+      // Browser recording is resource-intensive. Render video assets one at a
+      // time rather than starting several canvas/MediaRecorder pipelines at once.
+      const readyAssets: GeneratedCreativeAsset[] = [];
+      for (const asset of validAssets) {
+        if (asset.mediaType !== "VIDEO") {
+          readyAssets.push(asset);
+          continue;
+        }
         const frames = (asset.motionSceneMedia ?? [])
           .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
           .slice(0, 3);
         if (frames.length === 0) {
-          return {
+          readyAssets.push({
             ...asset,
             mediaGenerationError: asset.mediaGenerationError || "No production storyboard frames were returned for this video asset.",
-          };
+          });
+          continue;
         }
         try {
           const media = await renderMotionVideo({
@@ -1488,16 +1495,16 @@ function Page() {
             includeBackgroundMusic: includeVideoAudio,
             audioContext: motionAudioContextRef.current ?? undefined,
           });
-          return { ...asset, media };
+          readyAssets.push({ ...asset, media });
         } catch (error) {
-          return {
+          readyAssets.push({
             ...asset,
             mediaGenerationError: error instanceof Error
               ? error.message.slice(0, 450)
               : "The local video renderer could not assemble this storyboard.",
-          };
+          });
         }
-      }));
+      }
       const validCapabilityCopies = Array.isArray(data.generatedCapabilityCopies)
         ? data.generatedCapabilityCopies.filter(
             (item) =>

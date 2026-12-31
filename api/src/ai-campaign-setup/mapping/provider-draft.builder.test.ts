@@ -176,6 +176,65 @@ test("resolves selected-account resources for preview-only campaign types withou
   assert.equal(bound.readiness.canCreateCampaign, false);
 });
 
+test("maps Meta Single Video to its own provider media field only when its live gate is enabled", () => {
+  const previous = process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+  process.env.META_VIDEO_LIVE_CREATION_ENABLED = "true";
+  try {
+    const blueprint = fixture();
+    blueprint.providerRecommendations.metaAds = {
+      ...blueprint.providerRecommendations.metaAds,
+      recommended: true,
+      objective: "OUTCOME_TRAFFIC",
+      destination: "WEBSITE",
+      optimizationIntent: "LINK_CLICKS",
+      creativeApproach: "SINGLE_VIDEO",
+      rationale: "A product demonstration video is a suitable traffic creative.",
+    };
+    const meta = buildAiProviderCampaignDrafts(
+      blueprint,
+      resolveBlueprintCampaignCapabilities(blueprint, bothProviders),
+    ).providers.metaAds;
+    assert.equal(meta.liveCreateScope, "GUARDED_META_FORMAT");
+    assert.equal(fieldByPath(meta, "ads[0].creative.format").value, "SINGLE_VIDEO");
+    assert.equal(fieldByPath(meta, "ads[0].creative.video").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+    assert.equal(fieldByPath(meta, "ads[0].creative.video").required, true);
+    assert.equal(meta.fields.some((item) => item.path === "ads[0].creative.image"), false);
+    assert.equal(meta.providerMutationAllowed, false);
+    assert.equal(meta.readiness.canCreateCampaign, false);
+  } finally {
+    if (previous === undefined) delete process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+    else process.env.META_VIDEO_LIVE_CREATION_ENABLED = previous;
+  }
+});
+
+test("keeps Meta Single Video blocked when its default-off live gate is disabled", () => {
+  const previous = process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+  process.env.META_VIDEO_LIVE_CREATION_ENABLED = "false";
+  try {
+    const blueprint = fixture();
+    blueprint.providerRecommendations.metaAds = {
+      ...blueprint.providerRecommendations.metaAds,
+      recommended: true,
+      objective: "OUTCOME_TRAFFIC",
+      destination: "WEBSITE",
+      optimizationIntent: "LINK_CLICKS",
+      creativeApproach: "SINGLE_VIDEO",
+      rationale: "A product demonstration video is a suitable traffic creative.",
+    };
+    const meta = buildAiProviderCampaignDrafts(
+      blueprint,
+      resolveBlueprintCampaignCapabilities(blueprint, bothProviders),
+    ).providers.metaAds;
+    assert.equal(meta.liveCreateScope, "NOT_ENABLED");
+    assert.equal(fieldByPath(meta, "ads[0].creative.format").requirement, "UNSUPPORTED");
+    assert.equal(meta.providerMutationAllowed, false);
+    assert.equal(meta.readiness.canCreateCampaign, false);
+  } finally {
+    if (previous === undefined) delete process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+    else process.env.META_VIDEO_LIVE_CREATION_ENABLED = previous;
+  }
+});
+
 test("allows users to change a resource field only to options returned by the selected account", () => {
   const blueprint = fixture();
   blueprint.providerRecommendations.metaAds = {

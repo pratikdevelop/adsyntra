@@ -505,6 +505,20 @@ function validateCampaignAssetRequests(
 } {
     const rawTargets: unknown = body.creativeTargets ?? [];
     const rawRequests: unknown = body.assetRequests ?? [];
+    if (
+        body.targetedAssetRegeneration !== undefined &&
+        typeof body.targetedAssetRegeneration !== "boolean"
+    ) {
+        throw new Error("targetedAssetRegeneration must be a boolean value.");
+    }
+    const targetedAssetRegeneration = body.targetedAssetRegeneration === true;
+    if (
+        targetedAssetRegeneration &&
+        (Array.isArray(rawTargets) && rawTargets.length !== 1 ||
+            Array.isArray(rawRequests) && rawRequests.length !== 1)
+    ) {
+        throw new Error("A targeted asset regeneration request must contain exactly one selected target and one asset requirement.");
+    }
 
     if (!Array.isArray(rawTargets)) {
         throw new Error("creativeTargets must be an array.");
@@ -711,7 +725,8 @@ function validateCampaignAssetRequests(
             typeof candidate.requestedCount !== "number" ||
             typeof candidate.mediaType !== "string" ||
             typeof candidate.aspectRatio !== "string" ||
-            (candidate.targetId !== undefined && typeof candidate.targetId !== "string")
+            (candidate.targetId !== undefined && typeof candidate.targetId !== "string") ||
+            (candidate.assetIndexStart !== undefined && typeof candidate.assetIndexStart !== "number")
         ) {
             throw new Error("One or more asset generation requests are invalid.");
         }
@@ -772,14 +787,39 @@ function validateCampaignAssetRequests(
         }
 
         const requestedCount = candidate.requestedCount;
+        const assetIndexStart = candidate.assetIndexStart as number | undefined;
 
         if (
+            assetIndexStart !== undefined &&
+            (
+                !Number.isInteger(assetIndexStart) ||
+                assetIndexStart < 1 ||
+                assetIndexStart > requirement.maxCount ||
+                assetIndexStart + requestedCount - 1 > requirement.maxCount
+            )
+        ) {
+            throw new Error(`${requirementId} has an invalid one-based asset index.`);
+        }
+        if (
+            targetedAssetRegeneration &&
+            (requestedCount !== 1 || assetIndexStart === undefined)
+        ) {
+            throw new Error("A targeted asset regeneration must request exactly one asset index.");
+        }
+        if (!targetedAssetRegeneration && assetIndexStart !== undefined) {
+            throw new Error("assetIndexStart is only supported for targeted asset regeneration.");
+        }
+
+        const minimumRequestedCount = targetedAssetRegeneration
+            ? 1
+            : Math.max(1, requirement.minCount);
+        if (
             !Number.isInteger(requestedCount) ||
-            requestedCount < Math.max(1, requirement.minCount) ||
+            requestedCount < minimumRequestedCount ||
             requestedCount > requirement.maxCount
         ) {
             throw new Error(
-                `${requirementId} requires between ${Math.max(1, requirement.minCount)} and ${requirement.maxCount} generated ${expectedMediaType.toLowerCase()} asset(s).`,
+                `${requirementId} requires between ${minimumRequestedCount} and ${requirement.maxCount} generated ${expectedMediaType.toLowerCase()} asset(s).`,
             );
         }
 
@@ -799,6 +839,7 @@ function validateCampaignAssetRequests(
             ...(targetId ? { targetId } : {}),
             requirementId,
             requestedCount,
+            ...(assetIndexStart !== undefined ? { assetIndexStart } : {}),
             mediaType: expectedMediaType,
             aspectRatio: candidate.aspectRatio,
         });
@@ -814,7 +855,7 @@ function validateCampaignAssetRequests(
      * Once a target requests media, all mandatory media groups for that
      * target must be included. Optional requirements can be omitted.
      */
-    if (assetRequests.length > 0) {
+    if (assetRequests.length > 0 && !targetedAssetRegeneration) {
         for (const target of creativeTargets) {
             const capability =
                 BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[
@@ -1474,9 +1515,10 @@ async function generateCampaignAssets(input: {
             );
         }
 
+        const firstAssetIndex = request.assetIndexStart ?? 1;
         for (
-            let assetIndex = 1;
-            assetIndex <= request.requestedCount;
+            let assetIndex = firstAssetIndex;
+            assetIndex < firstAssetIndex + request.requestedCount;
             assetIndex += 1
         ) {
             tasks.push({

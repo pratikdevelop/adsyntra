@@ -513,11 +513,23 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
     };
     recorder = new MediaRecorder(recordingStream, recorderOptions);
     const chunks: BlobPart[] = [];
+    let observedChunkMimeType = "";
     const stopped = new Promise<Blob>((resolve, reject) => {
-      recorder?.addEventListener("dataavailable", (event) => { if (event.data.size > 0) chunks.push(event.data); });
+      recorder?.addEventListener("dataavailable", (event) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data);
+          if (!observedChunkMimeType && event.data.type) observedChunkMimeType = event.data.type;
+        }
+      });
       recorder?.addEventListener("error", () => reject(new Error("The browser stopped recording the motion video unexpectedly.")), { once: true });
       recorder?.addEventListener("stop", () => {
-        const blob = new Blob(chunks, { type: recorder?.mimeType || mimeType || "video/webm" });
+        const actualMimeType = recorder?.mimeType || observedChunkMimeType;
+        const normalizedMimeType = actualMimeType.split(";")[0]?.trim().toLowerCase();
+        if (!normalizedMimeType || !["video/mp4", "video/webm"].includes(normalizedMimeType)) {
+          reject(new Error("The browser did not report a supported MP4 or WebM recording format. No video was saved."));
+          return;
+        }
+        const blob = new Blob(chunks, { type: normalizedMimeType });
         if (blob.size < 8_000) reject(new Error("The browser produced an empty motion video. Please retry."));
         else resolve(blob);
       }, { once: true });
@@ -543,7 +555,10 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
       requestAnimationFrame(draw);
     });
     const blob = await stopped;
-    const resolvedMimeType = blob.type.split(";")[0] || "video/webm";
+    const resolvedMimeType = blob.type.split(";")[0]?.trim().toLowerCase();
+    if (!resolvedMimeType || !["video/mp4", "video/webm"].includes(resolvedMimeType)) {
+      throw new Error("The rendered video has an unsupported or unknown MIME type.");
+    }
     return {
       type: "VIDEO",
       url: URL.createObjectURL(blob),

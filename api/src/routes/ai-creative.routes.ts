@@ -8,6 +8,7 @@ import {
 } from "../services/ai-creative.service.js";
 import { AiModelError } from "../ai/ai-model.adapter.js";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
+import { researchBusinessWebsiteCached } from "../ai-campaign-setup/evidence/cached-website-research.js";
 
 import type {
     GenerateCreativeBody,
@@ -381,6 +382,129 @@ const aiCreativeGenerationLimiter = createPerUserAiLimiter({
     limit: 6,
     message: "Too many AI creative generation requests. Please wait before retrying.",
 });
+
+const aiWebsiteContextResearchLimiter = createPerUserAiLimiter({
+    limit: 4,
+    message: "Too many website research requests. Please wait before trying again.",
+});
+
+/* -------------------------------------------------------------------------- */
+/* POST /api/ai-creative/website-context                                      */
+/* -------------------------------------------------------------------------- */
+
+router.post(
+    "/website-context",
+    aiWebsiteContextResearchLimiter,
+    async (req: Request, res: Response): Promise<void> => {
+        const userId = getAuthenticatedUserId(req);
+        if (!userId) {
+            res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication required.",
+            });
+            return;
+        }
+
+        const websiteUrl = typeof req.body?.websiteUrl === "string"
+            ? req.body.websiteUrl.trim()
+            : "";
+        if (!websiteUrl || websiteUrl.length > 2048) {
+            res.status(400).json({
+                success: false,
+                code: "WEBSITE_URL_REQUIRED",
+                message: "Enter a website URL of 2,048 characters or fewer.",
+            });
+            return;
+        }
+
+        try {
+            const research = await researchBusinessWebsiteCached({
+                ownerUserId: userId,
+                websiteUrl,
+            });
+            const productMap = new Map<string, {
+                type: string;
+                name: string;
+                description: string | null;
+                url: string | null;
+                price: string | null;
+                currency: string | null;
+                brand: string | null;
+                category: string | null;
+            }>();
+            const imageMap = new Map<string, {
+                url: string;
+                alt: string | null;
+                source: string;
+                pageTitle: string | null;
+            }>();
+            const brandColors: string[] = [];
+
+            for (const page of research.pages) {
+                for (const item of page.structuredItems) {
+                    if (item.name && ["Product", "Service", "SoftwareApplication"].includes(item.type)) {
+                        const key = item.url || `${item.type}:${item.name.toLowerCase()}`;
+                        if (!productMap.has(key)) {
+                            productMap.set(key, {
+                                type: item.type,
+                                name: item.name,
+                                description: item.description,
+                                url: item.url,
+                                price: item.price,
+                                currency: item.currency,
+                                brand: item.brand,
+                                category: item.category,
+                            });
+                        }
+                    }
+                }
+                for (const candidate of page.images ?? []) {
+                    if (!imageMap.has(candidate.url)) {
+                        imageMap.set(candidate.url, {
+                            ...candidate,
+                            pageTitle: page.title,
+                        });
+                    }
+                }
+                for (const color of page.brandColors ?? []) {
+                    if (!brandColors.includes(color)) brandColors.push(color);
+                }
+            }
+
+            const homePage = research.pages.find((page) => page.kind === "WEBSITE_HOME") ?? research.pages[0];
+            const products = [...productMap.values()].slice(0, 20);
+            const imageCandidates = [...imageMap.values()].slice(0, 48);
+            const siteDescription = homePage?.description
+                ?? (homePage?.textExcerpt ? homePage.textExcerpt.slice(0, 700) : null);
+
+            res.status(200).json({
+                success: true,
+                websiteUrl: research.websiteUrl,
+                status: research.status,
+                robots: research.robots,
+                pagesAnalyzed: research.pages.length,
+                siteTitle: homePage?.title ?? null,
+                siteDescription,
+                suggestedProductOrService: products.slice(0, 5)
+                    .map((item) => item.name)
+                    .join(", ") || null,
+                productCandidates: products,
+                imageCandidates,
+                brandColors: brandColors.slice(0, 8),
+                limitations: research.limitations,
+            });
+        } catch (error) {
+            res.status(400).json({
+                success: false,
+                code: "WEBSITE_RESEARCH_FAILED",
+                message: error instanceof Error
+                    ? error.message.slice(0, 300)
+                    : "The website could not be researched safely.",
+            });
+        }
+    },
+);
 
 /* -------------------------------------------------------------------------- */
 /* POST /api/ai-creative/generate                                             */

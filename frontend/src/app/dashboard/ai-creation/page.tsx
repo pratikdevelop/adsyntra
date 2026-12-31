@@ -5,7 +5,11 @@ import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import { createExtensionAsset, createTextAsset, uploadAsset } from "@/lib/asset-library-api";
-import { renderMotionVideo } from "@/lib/motion-video-builder";
+import {
+  generateAmbientAudio,
+  renderMotionVideo,
+  type MotionAudioResult,
+} from "@/lib/motion-video-builder";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -282,6 +286,13 @@ function getStoryboardFrameMedia(
   return frames[frameIndex];
 }
 
+type GeneratedAudioTrack = {
+  id: string;
+  name: string;
+  media: MotionAudioResult;
+  generatedAt: string;
+};
+
 type GeneratedCapabilityText = {
   capabilityId: string;
   requirementId: string;
@@ -458,6 +469,11 @@ async function generatedMediaToFile(
     "video/mp4": "mp4",
     "video/quicktime": "mov",
     "video/webm": "webm",
+    "audio/webm": "webm",
+    "audio/ogg": "ogg",
+    "audio/mp4": "m4a",
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
   };
   const extension = extensionByMimeType[mimeType.toLowerCase()];
   if (!extension) {
@@ -483,6 +499,7 @@ async function renderVariationMotionVideo(
   durationSeconds: 10 | 15 | 20 = 10,
   audioContext?: AudioContext,
   includeBackgroundMusic = true,
+  audioTrackUrl?: string,
 ): Promise<CreativeVariation> {
   const source = variation.motionSourceMedia;
   const sceneMedia = (variation.motionSceneMedia ?? [])
@@ -506,6 +523,7 @@ async function renderVariationMotionVideo(
     durationSeconds,
     showTextOverlay: !variation.mediaOnly,
     includeBackgroundMusic,
+    audioTrackUrl,
     audioContext,
   });
   const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
@@ -669,6 +687,12 @@ function Page() {
   const [copyOptionCount, setCopyOptionCount] = useState<4 | 5 | 8 | 10 | 15>(5);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
   const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
+  const [audioDurationSeconds, setAudioDurationSeconds] = useState<10 | 15 | 20>(10);
+  const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
+  const [audioGenerationError, setAudioGenerationError] = useState("");
+  const [generatedAudioTracks, setGeneratedAudioTracks] = useState<GeneratedAudioTrack[]>([]);
+  const [selectedAudioTrackId, setSelectedAudioTrackId] = useState<string | null>(null);
+  const [savedAudioTrackIds, setSavedAudioTrackIds] = useState<string[]>([]);
   const [textOnly, setTextOnly] = useState(false);
   const [mediaOnly, setMediaOnly] = useState(false);
 
@@ -688,6 +712,7 @@ function Page() {
 
   const [creativeVariations, setCreativeVariations] = useState<CreativeVariation[]>([]);
   const [generatedAssets, setGeneratedAssets] = useState<GeneratedCreativeAsset[]>([]);
+  const [generatedAudioTracks, setGeneratedAudioTracks] = useState<GeneratedAudioTrack[]>([]);
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] =
     useState<GeneratedCapabilityCopy[]>([]);
   const lastCampaignGenerationRequestRef = useRef<Record<string, unknown> | null>(null);
@@ -712,6 +737,10 @@ function Page() {
   const selectedVariation = useMemo(
     () => creativeVariations.find((item) => item.id === selectedCreativeId) ?? null,
     [creativeVariations, selectedCreativeId],
+  );
+  const selectedAudioTrack = useMemo(
+    () => generatedAudioTracks.find((item) => item.id === selectedAudioTrackId) ?? null,
+    [generatedAudioTracks, selectedAudioTrackId],
   );
 
   const saveSelectedVariationToAssets = async () => {
@@ -979,6 +1008,59 @@ function Page() {
     }
   };
 
+  const generateStandaloneAudioTrack = async () => {
+    if (isGeneratingAudio) return;
+    setIsGeneratingAudio(true);
+    setAudioGenerationError("");
+    try {
+      const media = await generateAmbientAudio(audioDurationSeconds);
+      const track: GeneratedAudioTrack = {
+        id: crypto.randomUUID(),
+        name: `AdSyntra instrumental ${audioDurationSeconds}s`,
+        media,
+        generatedAt: new Date().toISOString(),
+      };
+      setGeneratedAudioTracks((current) => [track, ...current]);
+      setSelectedAudioTrackId(track.id);
+      setIncludeVideoAudio(true);
+      setAssetSaveMessage("Instrumental track generated. Preview it and choose Save audio to Asset Library when ready.");
+    } catch (error) {
+      setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the instrumental track.");
+    } finally {
+      setIsGeneratingAudio(false);
+    }
+  };
+
+  const saveAudioTrackToAssets = async (track: GeneratedAudioTrack) => {
+    if (assetSaveLockRef.current || savedAudioTrackIds.includes(track.id)) return;
+    assetSaveLockRef.current = true;
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save audio to your Asset Library.");
+      const file = await generatedMediaToFile(track.media.url, track.name, track.media.mimeType);
+      await uploadAsset(token, {
+        name: track.name,
+        kind: "AUDIO",
+        file,
+        origin: "AI_STUDIO",
+        prompt: "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
+        platformTargets: [],
+        idempotencyKey: `ai-studio-audio:${track.id}`,
+      });
+      setSavedAudioTrackIds((current) =>
+        current.includes(track.id) ? current : [...current, track.id],
+      );
+      setAssetSaveMessage(`"${track.name}" saved to your Asset Library.`);
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save the audio asset.");
+    } finally {
+      assetSaveLockRef.current = false;
+      setSavingAsset(false);
+    }
+  };
+
   const regenerateStoryboardFrame = async (
     asset: GeneratedCreativeAsset,
     frameIndex: number,
@@ -1123,7 +1205,8 @@ function Page() {
         callToAction: "",
         durationSeconds: videoDurationSeconds,
         showTextOverlay: false,
-        includeBackgroundMusic: includeVideoAudio,
+        includeBackgroundMusic: selectedAudioTrack ? false : includeVideoAudio,
+        audioTrackUrl: selectedAudioTrack?.media.url,
         audioContext: motionAudioContextRef.current ?? undefined,
       });
       setGeneratedAssets((current) => current.map((item) =>
@@ -1761,7 +1844,8 @@ function Page() {
               variation,
               videoDurationSeconds,
               motionAudioContextRef.current ?? undefined,
-              includeVideoAudio,
+              includeVideoAudio && !selectedAudioTrack,
+              selectedAudioTrack?.media.url,
             );
           } catch (error) {
             return {
@@ -2349,17 +2433,28 @@ function Page() {
                     The rendered video is at least 10 seconds. Longer options create a slower motion sequence.
                   </p>
                   <div className="mt-3">
-                    <label className={LABEL_CLASS}>Video background audio</label>
+                    <label className={LABEL_CLASS}>Video audio track</label>
                     <select
-                      value={includeVideoAudio ? "MUSIC" : "NONE"}
-                      onChange={(event) => setIncludeVideoAudio(event.target.value === "MUSIC")}
+                      value={selectedAudioTrack ? "CUSTOM" : includeVideoAudio ? "MUSIC" : "NONE"}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === "CUSTOM") {
+                          const nextTrack = generatedAudioTracks[0];
+                          if (nextTrack) setSelectedAudioTrackId(nextTrack.id);
+                          setIncludeVideoAudio(Boolean(nextTrack));
+                          return;
+                        }
+                        setSelectedAudioTrackId(null);
+                        setIncludeVideoAudio(value === "MUSIC");
+                      }}
                       className={INPUT_CLASS}
                     >
-                      <option value="MUSIC">Soft instrumental soundtrack</option>
+                      <option value="MUSIC">Default instrumental soundtrack</option>
+                      <option value="CUSTOM" disabled={generatedAudioTracks.length === 0}>Use a generated audio asset</option>
                       <option value="NONE">No audio</option>
                     </select>
                     <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                      Adds an audible instrumental soundtrack to the exported video. Voice narration is not included.
+                      Choose the default instrumental, a separately generated audio asset, or no audio. A selected audio asset is mixed into the final rendered video.
                     </p>
                   </div>
                 </div>
@@ -2715,6 +2810,90 @@ function Page() {
               </div>
             )}
           </div>
+        </section>
+
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
+          <div>
+            <h2 className="font-bold text-slate-900">Standalone instrumental audio</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-500">
+              Create an original instrumental track independently from image and storyboard generation. Preview it, save it as an AUDIO asset, or select it for a video render.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <div>
+              <label className={LABEL_CLASS}>Track duration</label>
+              <select
+                value={audioDurationSeconds}
+                onChange={(event) => setAudioDurationSeconds(Number(event.target.value) as 10 | 15 | 20)}
+                disabled={isGeneratingAudio}
+                className={INPUT_CLASS}
+              >
+                <option value={10}>10 seconds</option>
+                <option value={15}>15 seconds</option>
+                <option value={20}>20 seconds</option>
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => void generateStandaloneAudioTrack()}
+              disabled={isGeneratingAudio}
+              className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isGeneratingAudio ? "Generating instrumental…" : "Generate instrumental track"}
+            </button>
+          </div>
+          {audioGenerationError && (
+            <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{audioGenerationError}</p>
+          )}
+          {generatedAudioTracks.length > 0 && (
+            <div className="grid gap-3 md:grid-cols-2">
+              {generatedAudioTracks.map((track) => {
+                const selected = selectedAudioTrackId === track.id;
+                const saved = savedAudioTrackIds.includes(track.id);
+                return (
+                  <article key={track.id} className="space-y-3 rounded-xl border border-slate-200 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-slate-900">{track.name}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">
+                          {track.media.durationSeconds}s · {track.media.mimeType} · {(track.media.fileSizeBytes / 1024).toFixed(0)} KB
+                        </p>
+                      </div>
+                      {selected && (
+                        <span className="shrink-0 rounded-full bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700">
+                          Selected for video
+                        </span>
+                      )}
+                    </div>
+                    <audio src={track.media.url} controls preload="metadata" className="w-full" />
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedAudioTrackId(track.id);
+                          setIncludeVideoAudio(true);
+                        }}
+                        className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700"
+                      >
+                        {selected ? "Selected" : "Use in video"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveAudioTrackToAssets(track)}
+                        disabled={savingAsset || saved}
+                        className="rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {saved ? "Saved to Asset Library" : savingAsset ? "Saving…" : "Save audio to Asset Library"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+          <p className="rounded-lg bg-slate-50 p-3 text-[10px] leading-4 text-slate-600">
+            Audio tracks are procedurally synthesised in your browser and are instrumental only. AI voiceover/text-to-speech is not yet available because a speech-generation provider is not configured; AdSyntra will not replace it with fake narration.
+          </p>
         </section>
 
         {generatedAssets.length > 0 && (

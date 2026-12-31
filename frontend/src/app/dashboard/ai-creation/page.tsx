@@ -4,7 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
-import { createExtensionAsset, createTextAsset, uploadAsset } from "@/lib/asset-library-api";
+import {
+  createAssetObjectUrl,
+  createExtensionAsset,
+  createTextAsset,
+  listAssets,
+  uploadAsset,
+  type LibraryAsset,
+} from "@/lib/asset-library-api";
 import {
   generateAmbientAudio,
   renderMotionVideo,
@@ -286,11 +293,22 @@ function getStoryboardFrameMedia(
   return frames[frameIndex];
 }
 
+type StudioAudioMedia = {
+  type: "AUDIO";
+  url: string;
+  mimeType: string;
+  provider: string;
+  fileSizeBytes: number;
+  durationSeconds?: number;
+  isPlaceholder: false;
+};
+
 type GeneratedAudioTrack = {
   id: string;
   name: string;
-  media: MotionAudioResult;
+  media: StudioAudioMedia;
   generatedAt: string;
+  savedAssetId?: string;
 };
 
 type GeneratedCapabilityText = {
@@ -693,6 +711,8 @@ function Page() {
   const [generatedAudioTracks, setGeneratedAudioTracks] = useState<GeneratedAudioTrack[]>([]);
   const [selectedAudioTrackId, setSelectedAudioTrackId] = useState<string | null>(null);
   const [savedAudioTrackIds, setSavedAudioTrackIds] = useState<string[]>([]);
+  const [isLoadingLibraryAudio, setIsLoadingLibraryAudio] = useState(false);
+  const [libraryAudioError, setLibraryAudioError] = useState("");
   const [textOnly, setTextOnly] = useState(false);
   const [mediaOnly, setMediaOnly] = useState(false);
 
@@ -742,6 +762,71 @@ function Page() {
     () => generatedAudioTracks.find((item) => item.id === selectedAudioTrackId) ?? null,
     [generatedAudioTracks, selectedAudioTrackId],
   );
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    const objectUrls: string[] = [];
+
+    const loadLibraryAudio = async () => {
+      setIsLoadingLibraryAudio(true);
+      setLibraryAudioError("");
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again to load saved audio assets.");
+
+        const response = await listAssets(token, {
+          page: 1,
+          pageSize: 100,
+          kind: "AUDIO",
+        });
+        const savedAudioAssets = response.assets.filter((asset) =>
+          asset.kind === "AUDIO" && Boolean(asset.contentUrl) && Boolean(asset.mimeType),
+        );
+
+        const tracks = await Promise.all(savedAudioAssets.map(async (asset: LibraryAsset) => {
+          const url = await createAssetObjectUrl(token, asset);
+          objectUrls.push(url);
+          return {
+            id: `library:${asset.id}`,
+            name: asset.name,
+            savedAssetId: asset.id,
+            generatedAt: asset.createdAt,
+            media: {
+              type: "AUDIO" as const,
+              url,
+              mimeType: asset.mimeType!,
+              provider: "asset-library",
+              fileSizeBytes: asset.sizeBytes ?? 0,
+              ...(asset.durationSeconds ? { durationSeconds: asset.durationSeconds } : {}),
+              isPlaceholder: false as const,
+            },
+          } satisfies GeneratedAudioTrack;
+        }));
+
+        if (cancelled) return;
+        setGeneratedAudioTracks((current) => {
+          const generated = current.filter((track) => !track.savedAssetId);
+          return [...tracks, ...generated];
+        });
+        setSavedAudioTrackIds((current) => [
+          ...new Set([...current, ...tracks.map((track) => track.id)]),
+        ]);
+      } catch (error) {
+        if (!cancelled) {
+          setLibraryAudioError(error instanceof Error ? error.message : "Unable to load saved audio assets.");
+        }
+      } finally {
+        if (!cancelled) setIsLoadingLibraryAudio(false);
+      }
+    };
+
+    void loadLibraryAudio();
+    return () => {
+      cancelled = true;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [getToken, isLoaded, isSignedIn]);
 
   const saveSelectedVariationToAssets = async () => {
     if (!selectedVariation || assetSaveLockRef.current || savedVariationIds.includes(selectedVariation.id)) {
@@ -1060,6 +1145,9 @@ function Page() {
       setSavedAudioTrackIds((current) =>
         current.includes(track.id) ? current : [...current, track.id],
       );
+      setGeneratedAudioTracks((current) => current.map((item) =>
+        item.id === track.id ? { ...item, savedAssetId: track.id } : item,
+      ));
       setAssetSaveMessage(`"${track.name}" saved to your Asset Library.`);
     } catch (error) {
       setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save the audio asset.");
@@ -2853,11 +2941,17 @@ function Page() {
           {audioGenerationError && (
             <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{audioGenerationError}</p>
           )}
+          {isLoadingLibraryAudio && (
+            <p className="text-xs text-slate-500">Loading saved audio from your Asset Library…</p>
+          )}
+          {libraryAudioError && (
+            <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{libraryAudioError}</p>
+          )}
           {generatedAudioTracks.length > 0 && (
             <div className="grid gap-3 md:grid-cols-2">
               {generatedAudioTracks.map((track) => {
                 const selected = selectedAudioTrackId === track.id;
-                const saved = savedAudioTrackIds.includes(track.id);
+                const saved = Boolean(track.savedAssetId) || savedAudioTrackIds.includes(track.id);
                 return (
                   <article key={track.id} className="space-y-3 rounded-xl border border-slate-200 p-3">
                     <div className="flex items-start justify-between gap-2">

@@ -145,7 +145,7 @@ type CreativeCampaignObjective =
   | "SALES"
   | "APP_PROMOTION";
 
-type MetaCreativeFormat = "SINGLE_IMAGE" | "CAROUSEL";
+type MetaCreativeFormat = "SINGLE_IMAGE" | "SINGLE_VIDEO" | "CAROUSEL";
 
 type GeneratedMedia = {
   type: "IMAGE" | "VIDEO";
@@ -253,6 +253,9 @@ type GeneratedCreativeAsset = {
   assetIndex: number;
   name: string;
   media: GeneratedMedia;
+  mediaType?: "IMAGE" | "VIDEO";
+  motionSceneMedia?: GeneratedMedia[];
+  mediaGenerationError?: string;
   prompt: string;
   generatedAt: string;
 };
@@ -445,6 +448,14 @@ async function generatedMediaToFile(
 }
 
 
+function toMotionVideoAspectRatio(
+  ratio: CreativeAspectRatio,
+): "16:9" | "9:16" | "1:1" | "4:5" {
+  return ratio === "16:9" || ratio === "9:16" || ratio === "1:1" || ratio === "4:5"
+    ? ratio
+    : "16:9";
+}
+
 async function renderVariationMotionVideo(
   variation: CreativeVariation,
   durationSeconds: 10 | 15 | 20 = 10,
@@ -467,7 +478,7 @@ async function renderVariationMotionVideo(
   const media = await renderMotionVideo({
     imageUrl: imageUrls[0],
     imageUrls,
-    aspectRatio: variation.aspectRatio === "9:16" ? "9:16" : "16:9",
+    aspectRatio: toMotionVideoAspectRatio(variation.aspectRatio),
     headline: variation.headline,
     callToAction: variation.callToAction,
     durationSeconds,
@@ -842,7 +853,8 @@ function Page() {
       assetSaveLockRef.current ||
       savedGeneratedAssetIds.includes(asset.id) ||
       asset.media.isPlaceholder ||
-      !asset.media.url
+      !asset.media.url ||
+      (asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO")
     ) {
       return;
     }
@@ -869,7 +881,7 @@ function Page() {
 
       await uploadAsset(token, {
         name: asset.name,
-        kind: isLogo ? "LOGO" : asset.media.type,
+        kind: isLogo ? "LOGO" : asset.mediaType === "VIDEO" ? "VIDEO" : asset.media.type,
         file,
         origin: "AI_STUDIO",
         prompt: asset.prompt,
@@ -1242,7 +1254,7 @@ function Page() {
         capabilityId: string;
         requirementId: string;
         requestedCount: number;
-        mediaType: "IMAGE";
+        mediaType: "IMAGE" | "VIDEO";
         aspectRatio: CreativeAspectRatio;
       }> = [];
       const addTarget = (
@@ -1257,6 +1269,30 @@ function Page() {
         requestedCount: number,
         aspectRatio: CreativeAspectRatio,
       ) => assetRequests.push({ capabilityId, requirementId, requestedCount, mediaType: "IMAGE", aspectRatio });
+      const addVideoRequest = (
+        capabilityId: string,
+        requirementId: string,
+        aspectRatio: CreativeAspectRatio,
+      ) => assetRequests.push({ capabilityId, requirementId, requestedCount: 1, mediaType: "VIDEO", aspectRatio });
+
+      if (!mediaOnly && creativeKind === "VIDEO" && selectedPlatforms.includes("googleAds")) {
+        if (googleCampaignType === "PERFORMANCE_MAX") {
+          const capabilityId = "google-performance-max-video-assets";
+          addTarget(capabilityId, "googleAds", "PERFORMANCE_MAX", "VIDEO_ASSETS");
+          addVideoRequest(capabilityId, "google-pmax-horizontal-video", "16:9");
+          addVideoRequest(capabilityId, "google-pmax-square-video", "1:1");
+          addVideoRequest(capabilityId, "google-pmax-vertical-video", "9:16");
+        } else if (
+          googleCampaignType === "DEMAND_GEN" &&
+          googleDemandGenFormat === "VIDEO_RESPONSIVE"
+        ) {
+          const capabilityId = "google-demand-gen-video-responsive";
+          addTarget(capabilityId, "googleAds", "DEMAND_GEN", "VIDEO_RESPONSIVE");
+          addVideoRequest(capabilityId, "google-demand-gen-horizontal-video", "16:9");
+          addVideoRequest(capabilityId, "google-demand-gen-square-video", "1:1");
+          addVideoRequest(capabilityId, "google-demand-gen-vertical-video", "4:5");
+        }
+      }
 
       if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "SEARCH") {
@@ -1298,6 +1334,21 @@ function Page() {
             }
           }
         }
+      }
+
+      if (
+        !mediaOnly &&
+        creativeKind === "VIDEO" &&
+        selectedPlatforms.includes("metaAds") &&
+        metaCreativeFormat === "SINGLE_VIDEO"
+      ) {
+        const capabilityId = "meta-single-video";
+        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_VIDEO");
+        const allowedVideoRatios: CreativeAspectRatio[] = ["1:1", "4:5", "9:16", "16:9"];
+        const videoRatio = allowedVideoRatios.includes(creativeAspectRatio)
+          ? creativeAspectRatio
+          : "9:16";
+        addVideoRequest(capabilityId, "meta-single-video-asset", videoRatio);
       }
 
       // Standalone Meta generation routes Single Image and Carousel through
@@ -1414,6 +1465,40 @@ function Page() {
               typeof item.media.url === "string",
           )
         : [];
+
+      const readyAssets = await Promise.all(validAssets.map(async (asset) => {
+        if (asset.mediaType !== "VIDEO") return asset;
+        const frames = (asset.motionSceneMedia ?? [])
+          .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
+          .slice(0, 3);
+        if (frames.length === 0) {
+          return {
+            ...asset,
+            mediaGenerationError: asset.mediaGenerationError || "No production storyboard frames were returned for this video asset.",
+          };
+        }
+        try {
+          const media = await renderMotionVideo({
+            imageUrl: frames[0].url,
+            imageUrls: frames.map((frame) => frame.url),
+            aspectRatio: toMotionVideoAspectRatio(asset.media.aspectRatio),
+            headline: "",
+            callToAction: "",
+            durationSeconds: videoDurationSeconds,
+            showTextOverlay: false,
+            includeBackgroundMusic: includeVideoAudio,
+            audioContext: motionAudioContextRef.current ?? undefined,
+          });
+          return { ...asset, media };
+        } catch (error) {
+          return {
+            ...asset,
+            mediaGenerationError: error instanceof Error
+              ? error.message.slice(0, 450)
+              : "The local video renderer could not assemble this storyboard.",
+          };
+        }
+      }));
       const validCapabilityCopies = Array.isArray(data.generatedCapabilityCopies)
         ? data.generatedCapabilityCopies.filter(
             (item) =>
@@ -1462,7 +1547,7 @@ function Page() {
 
       setCreativeVariations(readyVariations);
       setSelectedCreativeId(readyVariations[0]?.id ?? null);
-      setGeneratedAssets(validAssets);
+      setGeneratedAssets(readyAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
       setBrandIdentity(data.brandIdentity ?? null);
       setAssetErrors(Array.isArray(data.assetErrors) ? data.assetErrors : []);
@@ -1474,21 +1559,21 @@ function Page() {
         requestedCount: data.requestedCount ?? numberOfVariations,
         generatedCount: data.generatedCount ?? readyVariations.length,
         failedCount: data.failedCount ?? 0,
-        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length,
+        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type !== "VIDEO").length,
       });
 
       const baseNotice = data.message ||
-        `Generated ${readyVariations.length} variation(s), ${validAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
+        `Generated ${readyVariations.length} variation(s), ${readyAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
       if (mediaOnly) {
         setGenerationNotice(creativeKind === "VIDEO"
           ? "Generated " + readyVariations.length + " video asset(s) without ad copy." + (includeVideoAudio ? " An original instrumental soundtrack is included." : "")
           : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
       } else if (creativeKind === "VIDEO") {
-        const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length;
+        const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
         setGenerationNotice(
           readyVideoCount
-            ? `${baseNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from the campaign-matched storyboard frames; no text-to-video API was used.`
-            : `${baseNotice} The copy is ready; motion video could not be rendered. Review the source image and retry.`,
+            ? `${baseNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from campaign-matched storyboard frames; no text-to-video API was used.`
+            : `${baseNotice} The copy is ready, but no video finished rendering. Review the storyboard frames and retry.`,
         );
       } else {
         setGenerationNotice(baseNotice);
@@ -2044,7 +2129,7 @@ function Page() {
                   className={INPUT_CLASS}
                 >
                   {(creativeKind === "VIDEO"
-                    ? (["16:9", "9:16"] as CreativeAspectRatio[])
+                    ? (["16:9", "9:16", "1:1", "4:5"] as CreativeAspectRatio[])
                     : (["1:1", "4:5", "9:16", "16:9", "1.91:1"] as CreativeAspectRatio[])
                   ).map((ratio) => (
                     <option key={ratio} value={ratio}>
@@ -2070,9 +2155,12 @@ function Page() {
                     setTextOnly(false);
                     setMediaOnly(value === "IMAGE_ONLY" || value === "VIDEO_ONLY");
                     setCreativeKind(nextKind);
+                    if (selectedPlatforms.includes("metaAds")) {
+                      setMetaCreativeFormat(nextKind === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE");
+                    }
                     if (nextKind === "VIDEO") {
                       setNumberOfVariations(1);
-                      if (creativeAspectRatio !== "16:9" && creativeAspectRatio !== "9:16") {
+                      if (!["16:9", "9:16", "1:1", "4:5"].includes(creativeAspectRatio)) {
                         setCreativeAspectRatio("16:9");
                       }
                     }
@@ -2093,26 +2181,34 @@ function Page() {
               </div>
             </div>
 
-            {!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds") && (
+            {!mediaOnly && selectedPlatforms.includes("metaAds") && (
               <div className="mt-5 space-y-3 rounded-xl border border-fuchsia-100 bg-fuchsia-50/50 p-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Meta Ads creative format</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Choose a single image or create a set of carousel card images for a Meta ad.
+                    {creativeKind === "VIDEO"
+                      ? "A single Meta video asset will be generated as a business-specific storyboard."
+                      : "Choose a single image or create a set of carousel card images for a Meta ad."}
                   </p>
                 </div>
-                <div>
-                  <label className={LABEL_CLASS}>Meta format</label>
-                  <select
-                    value={metaCreativeFormat}
-                    onChange={(event) => setMetaCreativeFormat(event.target.value as MetaCreativeFormat)}
-                    className={INPUT_CLASS}
-                  >
-                    <option value="SINGLE_IMAGE">Single image</option>
-                    <option value="CAROUSEL">Carousel (2–10 cards)</option>
-                  </select>
-                </div>
-                {metaCreativeFormat === "CAROUSEL" && (
+                {creativeKind === "VIDEO" ? (
+                  <p className="rounded-lg border border-fuchsia-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                    Meta format: Single video
+                  </p>
+                ) : (
+                  <div>
+                    <label className={LABEL_CLASS}>Meta format</label>
+                    <select
+                      value={metaCreativeFormat === "SINGLE_VIDEO" ? "SINGLE_IMAGE" : metaCreativeFormat}
+                      onChange={(event) => setMetaCreativeFormat(event.target.value as MetaCreativeFormat)}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="SINGLE_IMAGE">Single image</option>
+                      <option value="CAROUSEL">Carousel (2–10 cards)</option>
+                    </select>
+                  </div>
+                )}
+                {creativeKind === "IMAGE" && metaCreativeFormat === "CAROUSEL" && (
                   <div>
                     <label className={LABEL_CLASS}>Carousel card count</label>
                     <select
@@ -2389,7 +2485,11 @@ function Page() {
                   <article key={asset.id} className="overflow-hidden rounded-xl border border-slate-200">
                     <div className="flex aspect-[4/3] items-center justify-center bg-slate-50 p-3">
                       {asset.media.url ? (
-                        <img src={asset.media.url} alt={asset.name} className="max-h-full max-w-full object-contain" />
+                        asset.media.type === "VIDEO" ? (
+                          <video src={asset.media.url} controls playsInline className="max-h-full max-w-full" />
+                        ) : (
+                          <img src={asset.media.url} alt={asset.name} className="max-h-full max-w-full object-contain" />
+                        )
                       ) : (
                         <span className="text-xs text-slate-500">Preview unavailable</span>
                       )}
@@ -2406,6 +2506,15 @@ function Page() {
                       {asset.media.isPlaceholder && (
                         <p className="text-[10px] font-semibold text-amber-700">Development placeholder — not for production use</p>
                       )}
+                      {asset.mediaGenerationError && (
+                        <p className="rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">{asset.mediaGenerationError} This item cannot be saved as a video until rendering succeeds.</p>
+                      )}
+                      {asset.mediaType === "VIDEO" && asset.media.type === "VIDEO" && (
+                        <p className="text-[10px] text-slate-500">AI storyboard animation · locally rendered video</p>
+                      )}
+                      {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
+                        <p className="text-[10px] leading-4 text-amber-700">Google Ads requires this video to be uploaded to YouTube before it can be selected as a YouTube video asset.</p>
+                      ) : null}
                       <button
                         type="button"
                         onClick={() => void saveGeneratedAssetToAssets(asset)}
@@ -2413,7 +2522,8 @@ function Page() {
                           savingAsset ||
                           savedGeneratedAssetIds.includes(asset.id) ||
                           asset.media.isPlaceholder ||
-                          !asset.media.url
+                          !asset.media.url ||
+                          (asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO")
                         }
                         className="mt-3 w-full rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >

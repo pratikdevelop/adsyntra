@@ -214,6 +214,9 @@ export interface LibraryAsset {
   mimeType: string | null;
   sizeBytes: number | null;
   durationSeconds: number | null;
+  versionGroupId: string | null;
+  versionNumber: number;
+  replacesAssetId: string | null;
 
   width: number | null;
   height: number | null;
@@ -548,6 +551,7 @@ export async function uploadAsset(
     kind: "IMAGE" | "VIDEO" | "LOGO" | "AUDIO";
     file: File;
     durationSeconds?: number;
+    replacesAssetId?: string;
     origin?: AssetOrigin;
     prompt?: string;
     platformTargets?: AssetProvider[];
@@ -568,6 +572,9 @@ export async function uploadAsset(
   form.append("origin", input.origin ?? "MANUAL");
   if (input.durationSeconds !== undefined) {
     form.append("durationSeconds", String(input.durationSeconds));
+  }
+  if (input.replacesAssetId) {
+    form.append("replacesAssetId", input.replacesAssetId);
   }
 
   if (input.idempotencyKey) {

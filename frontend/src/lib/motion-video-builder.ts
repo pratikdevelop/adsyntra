@@ -18,7 +18,7 @@ type MotionVideoOptions = {
   aspectRatio: MotionVideoAspectRatio;
   headline: string;
   callToAction: string;
-  durationSeconds?: number;
+  durationSeconds?: 10 | 15 | 20;
 };
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -170,7 +170,7 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
   if (!context) throw new Error("Unable to initialize the motion-video canvas.");
 
   const image = await loadImage(options.imageUrl);
-  const durationSeconds = Math.min(8, Math.max(4, options.durationSeconds ?? 6));
+  const durationSeconds = options.durationSeconds ?? 10;
   const stream = canvas.captureStream(30);
   const mimeType = chooseMimeType();
   const recorderOptions: MediaRecorderOptions = {

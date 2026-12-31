@@ -434,6 +434,9 @@ export interface GenerateCreativeBody {
 
   numberOfVariations?: 1 | 2 | 3;
 
+  /** Number of distinct AI copy options requested per supported field. */
+  copyOptionCount?: 4 | 5 | 8 | 10 | 15;
+
   brandContext?: CreativeBrandContext;
 
   textOnly?: boolean;

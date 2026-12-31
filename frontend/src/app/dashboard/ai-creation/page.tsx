@@ -356,7 +356,10 @@ async function generatedMediaToFile(
 }
 
 
-async function renderVariationMotionVideo(variation: CreativeVariation): Promise<CreativeVariation> {
+async function renderVariationMotionVideo(
+  variation: CreativeVariation,
+  durationSeconds: 10 | 15 | 20 = 10,
+): Promise<CreativeVariation> {
   const source = variation.motionSourceMedia;
   if (!source?.url) {
     throw new Error("The generated motion source image is missing. Regenerate the source image or upload a real product image.");
@@ -370,7 +373,7 @@ async function renderVariationMotionVideo(variation: CreativeVariation): Promise
     aspectRatio: variation.aspectRatio === "9:16" ? "9:16" : "16:9",
     headline: variation.headline,
     callToAction: variation.callToAction,
-    durationSeconds: 6,
+    durationSeconds,
   });
   const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
     (warning) => !warning.toLowerCase().includes("no generated video is attached"),
@@ -414,6 +417,8 @@ function Page() {
   const [generatePmaxLogoConcepts, setGeneratePmaxLogoConcepts] =
     useState(false);
   const [numberOfVariations, setNumberOfVariations] = useState<1 | 2 | 3>(2);
+  const [copyOptionCount, setCopyOptionCount] = useState<4 | 5 | 8 | 10 | 15>(5);
+  const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
   const [textOnly, setTextOnly] = useState(false);
 
   const [isGenerating, setIsGenerating] = useState(false);
@@ -966,6 +971,7 @@ function Page() {
         demandGenFormat: googleDemandGenFormat,
         platforms: selectedPlatforms,
         numberOfVariations,
+        copyOptionCount,
         textOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
@@ -1046,7 +1052,7 @@ function Page() {
             return variation;
           }
           try {
-            return await renderVariationMotionVideo(variation);
+            return await renderVariationMotionVideo(variation, videoDurationSeconds);
           } catch (error) {
             return {
               ...variation,
@@ -1115,7 +1121,7 @@ function Page() {
     if (renderingMotionIds.includes(variation.id)) return;
     setRenderingMotionIds((current) => [...current, variation.id]);
     try {
-      const updated = await renderVariationMotionVideo(variation);
+      const updated = await renderVariationMotionVideo(variation, videoDurationSeconds);
       setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
       setGenerationNotice("Motion video rendered successfully. Preview it and save it to your Asset Library.");
     } catch (error) {
@@ -1149,7 +1155,7 @@ function Page() {
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
           <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.
           Saving adds reusable items to the Asset Library; it does not attach them to a campaign or publish ads.
-          Video generation uses the backend-selected provider. NVIDIA Cosmos is a preview-only development provider, is blocked in production, and must not receive confidential business or customer information.
+          Motion videos are rendered locally in your browser from the generated source image. No paid video-generation API is used; the browser records MP4 when supported and WebM otherwise.
         </div>
 
         {/* Provider connections */}
@@ -1297,10 +1303,48 @@ function Page() {
                 </select>
                 {creativeKind === "VIDEO" && (
                   <p className="mt-1 text-[10px] leading-4 text-amber-700">
-                    Generates a product image, then records a short zoom/pan video with animated copy in your browser. No video-generation API is used.
+                    Generates a source image, then records a {videoDurationSeconds}-second zoom/pan video with animated copy in your browser. No video-generation API is used.
                   </p>
                 )}
               </div>
+
+              <div>
+                <label className={LABEL_CLASS}>Copy options per field</label>
+                <select
+                  value={copyOptionCount}
+                  onChange={(event) =>
+                    setCopyOptionCount(Number(event.target.value) as 4 | 5 | 8 | 10 | 15)
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value={4}>4 options</option>
+                  <option value={5}>5 options (recommended)</option>
+                  <option value={8}>8 options</option>
+                  <option value={10}>10 options</option>
+                  <option value={15}>15 options</option>
+                </select>
+                <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                  The selected count is capped by the campaign format. Google Search supports up to 15 headlines and 4 descriptions; Meta fields are capped at 5.
+                </p>
+              </div>
+
+              {creativeKind === "VIDEO" && (
+                <div>
+                  <label className={LABEL_CLASS}>Video duration</label>
+                  <select
+                    value={videoDurationSeconds}
+                    onChange={(event) => setVideoDurationSeconds(Number(event.target.value) as 10 | 15 | 20)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value={10}>10 seconds</option>
+                    <option value={15}>15 seconds</option>
+                    <option value={20}>20 seconds</option>
+                  </select>
+                  <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                    The rendered video is at least 10 seconds. Longer options create a slower motion sequence.
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className={LABEL_CLASS}>{creativeKind === "VIDEO" ? "Video aspect ratio" : "Image aspect ratio"}</label>

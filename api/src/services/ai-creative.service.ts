@@ -689,6 +689,7 @@ function validateCreativeRequest(
     const campaignType = body.campaignType ?? "SEARCH";
     const demandGenFormat = body.demandGenFormat ?? "MULTI_ASSET";
     const count = body.numberOfVariations ?? 3;
+    const copyOptionCount = body.copyOptionCount ?? 5;
 
     if (
         body.textOnly !== undefined &&
@@ -731,6 +732,10 @@ function validateCreativeRequest(
 
     if (![1, 2, 3].includes(count)) {
         throw new Error("numberOfVariations must be 1, 2, or 3.");
+    }
+
+    if (![4, 5, 8, 10, 15].includes(copyOptionCount)) {
+        throw new Error("copyOptionCount must be 4, 5, 8, 10, or 15.");
     }
 
     if (creativeKind === "VIDEO" && count !== 1) {
@@ -905,34 +910,6 @@ function normalizeStringArray(
         .map((item) => fitAdText(item, maxLength));
 
     return uniqueStrings(values).slice(0, maxItems);
-}
-
-function ensureMinimumItems(
-    values: string[],
-    minimum: number,
-    fallbacks: string[],
-    maxLength: number,
-): string[] {
-    const result = [...values];
-
-    for (const fallback of fallbacks) {
-        if (result.length >= minimum) {
-            break;
-        }
-
-        const normalized = fitAdText(fallback.trim(), maxLength);
-
-        if (
-            normalized &&
-            !result.some(
-                (item) => item.toLowerCase() === normalized.toLowerCase(),
-            )
-        ) {
-            result.push(normalized);
-        }
-    }
-
-    return result;
 }
 
 function safeWebsiteUrl(
@@ -1307,145 +1284,156 @@ function parseGroqJson(raw: string): Record<string, unknown> {
     return parsed as Record<string, unknown>;
 }
 
+type GeneratedCopyLimits = {
+    headlines: number;
+    longHeadlines: number;
+    descriptions: number;
+    primaryTexts: number;
+};
+
+function getGoogleCopyLimits(
+    campaignType: GoogleCampaignType | string,
+    optionCount: number,
+    adFormat?: string,
+    creativeKind: CreativeKind = "IMAGE",
+): GeneratedCopyLimits {
+    if (adFormat === "RESPONSIVE_SEARCH" || campaignType === "SEARCH") {
+        return {
+            headlines: Math.min(optionCount, 15),
+            longHeadlines: 0,
+            descriptions: Math.min(optionCount, 4),
+            primaryTexts: 0,
+        };
+    }
+
+    if (campaignType === "PERFORMANCE_MAX") {
+        return {
+            headlines: Math.min(optionCount, 15),
+            longHeadlines: Math.min(optionCount, 5),
+            descriptions: Math.min(optionCount, 5),
+            primaryTexts: 0,
+        };
+    }
+
+    if (adFormat === "RESPONSIVE_DISPLAY" || campaignType === "DISPLAY") {
+        return {
+            headlines: Math.min(optionCount, 5),
+            longHeadlines: Math.min(optionCount, 1),
+            descriptions: Math.min(optionCount, 5),
+            primaryTexts: 0,
+        };
+    }
+
+    if (campaignType === "DEMAND_GEN") {
+        const needsVideoLongHeadline = adFormat === "VIDEO_RESPONSIVE"
+            || (!adFormat && creativeKind === "VIDEO");
+        return {
+            headlines: Math.min(optionCount, 5),
+            longHeadlines: needsVideoLongHeadline ? 1 : 0,
+            descriptions: Math.min(optionCount, 5),
+            primaryTexts: 0,
+        };
+    }
+
+    return {
+        headlines: Math.min(optionCount, 5),
+        longHeadlines: Math.min(optionCount, 5),
+        descriptions: Math.min(optionCount, 5),
+        primaryTexts: 0,
+    };
+}
+
+function getGeneratedCopyLimits(
+    brief: GenerateCreativeBody,
+    target: CreativeGenerationTarget | undefined,
+    campaignType: GoogleCampaignType,
+): GeneratedCopyLimits {
+    const optionCount = brief.copyOptionCount ?? 5;
+
+    if (target?.platform === "googleAds") {
+        return getGoogleCopyLimits(
+            target.campaignType,
+            optionCount,
+            target.adFormat,
+            brief.creativeKind ?? "IMAGE",
+        );
+    }
+
+    if (target?.platform === "metaAds") {
+        return {
+            headlines: Math.min(optionCount, 5),
+            longHeadlines: 0,
+            descriptions: Math.min(optionCount, 5),
+            primaryTexts: Math.min(optionCount, 5),
+        };
+    }
+
+    const platforms = brief.platforms ?? ["googleAds"];
+    const hasGoogle = platforms.includes("googleAds");
+    const hasMeta = platforms.includes("metaAds");
+    const googleLimits = hasGoogle
+        ? getGoogleCopyLimits(campaignType, optionCount, undefined, brief.creativeKind ?? "IMAGE")
+        : undefined;
+    const metaLimit = hasMeta ? Math.min(optionCount, 5) : 0;
+
+    return {
+        headlines: googleLimits?.headlines ?? metaLimit,
+        longHeadlines: googleLimits?.longHeadlines ?? 0,
+        descriptions: Math.max(googleLimits?.descriptions ?? 0, metaLimit),
+        primaryTexts: metaLimit,
+    };
+}
+
+function hasRequestedCopyOptions(
+    copy: GeneratedCopy,
+    limits: GeneratedCopyLimits,
+): boolean {
+    return (
+        copy.headlines.length >= limits.headlines &&
+        copy.longHeadlines.length >= limits.longHeadlines &&
+        copy.descriptions.length >= limits.descriptions &&
+        copy.primaryTexts.length >= limits.primaryTexts
+    );
+}
+
 function normalizeGeneratedCopy(
     parsed: Record<string, unknown>,
     strictCampaignCopy = false,
+    limits: GeneratedCopyLimits = {
+        headlines: 15,
+        longHeadlines: 5,
+        descriptions: 5,
+        primaryTexts: 5,
+    },
 ): GeneratedCopy {
-    const headlineFallback = String(
-        parsed.headline ?? (strictCampaignCopy ? "" : "Discover More Today"),
-    )
-        .trim()
-        .slice(0, 30);
+    const headlineFallback = String(parsed.headline ?? "").trim().slice(0, 30);
+    const primaryTextFallback = String(parsed.primaryText ?? "").trim().slice(0, 500);
+    const longHeadlineFallback = String(parsed.longHeadline ?? "").trim().slice(0, 90);
 
-    const primaryTextFallback = String(
-        parsed.primaryText ?? (strictCampaignCopy ? "" : "Explore the collection and discover more today."),
-    )
-        .trim()
-        .slice(0, 500);
-
-    const longHeadlineFallback = String(
-        parsed.longHeadline ??
-        (strictCampaignCopy ? "" : "Discover products and services designed around your needs."),
-    )
-        .trim()
-        .slice(0, 90);
-
-    const headlines = normalizeStringArray(
-        parsed.headlines,
-        30,
-        15,
-    );
-
-    if (headlineFallback && !headlines.includes(headlineFallback)) {
-        headlines.unshift(headlineFallback);
+    const headlines = normalizeStringArray(parsed.headlines, 30, limits.headlines);
+    if (headlines.length === 0 && headlineFallback && limits.headlines > 0) {
+        headlines.push(headlineFallback);
     }
 
-    const validHeadlines = ensureMinimumItems(
-        headlines,
-        strictCampaignCopy ? 0 : 3,
-        strictCampaignCopy
-            ? []
-            : [
-                headlineFallback,
-                "Discover More Today",
-                "Explore What's New",
-                "Find Your Favourite",
-            ],
-        30,
-    ).slice(0, 15);
-
-    const longHeadlines = normalizeStringArray(
-        parsed.longHeadlines,
-        90,
-        5,
-    );
-
-    const singleLongHeadline = String(
-        parsed.longHeadline ?? longHeadlineFallback,
-    )
-        .trim()
-        .slice(0, 90);
-
-    if (
-        singleLongHeadline &&
-        !longHeadlines.some(
-            (item) => item.toLowerCase() === singleLongHeadline.toLowerCase(),
-        )
-    ) {
-        longHeadlines.unshift(singleLongHeadline);
+    const longHeadlines = normalizeStringArray(parsed.longHeadlines, 90, limits.longHeadlines);
+    if (longHeadlines.length === 0 && longHeadlineFallback && limits.longHeadlines > 0) {
+        longHeadlines.push(longHeadlineFallback);
     }
 
-    const validLongHeadlines = ensureMinimumItems(
-        longHeadlines,
-        strictCampaignCopy ? 0 : 1,
-        strictCampaignCopy
-            ? []
-            : [
-                longHeadlineFallback,
-                "Discover products and services designed around your needs.",
-            ],
-        90,
-    ).slice(0, 5);
-
-    const descriptions = normalizeStringArray(
-        parsed.descriptions,
-        90,
-        5,
-    );
-
-    const singleDescription = String(
-        parsed.description ?? (strictCampaignCopy ? "" : parsed.primaryText ?? primaryTextFallback),
-    )
-        .trim()
-        .slice(0, 90);
-
-    if (
-        singleDescription &&
-        !descriptions.some(
-            (item) => item.toLowerCase() === singleDescription.toLowerCase(),
-        )
-    ) {
-        descriptions.unshift(singleDescription);
+    const descriptions = normalizeStringArray(parsed.descriptions, 90, limits.descriptions);
+    const singleDescription = String(parsed.description ?? "").trim().slice(0, 90);
+    if (descriptions.length === 0 && singleDescription && limits.descriptions > 0) {
+        descriptions.push(singleDescription);
     }
 
-    const validDescriptions = ensureMinimumItems(
-        descriptions,
-        strictCampaignCopy ? 0 : 2,
-        strictCampaignCopy
-            ? []
-            : [
-                "Explore the collection and discover more today.",
-                "Find the right solution for your needs. Learn more today.",
-            ],
-        90,
-    ).slice(0, 5);
-
-    const primaryTexts = normalizeStringArray(
-        parsed.primaryTexts,
-        500,
-        5,
-    );
-
-    if (
-        primaryTextFallback &&
-        !primaryTexts.some(
-            (item) => item.toLowerCase() === primaryTextFallback.toLowerCase(),
-        )
-    ) {
-        primaryTexts.unshift(primaryTextFallback);
+    const primaryTexts = normalizeStringArray(parsed.primaryTexts, 500, limits.primaryTexts);
+    if (primaryTexts.length === 0 && primaryTextFallback && limits.primaryTexts > 0) {
+        primaryTexts.push(primaryTextFallback);
     }
-
-    const validPrimaryTexts = ensureMinimumItems(
-        primaryTexts,
-        strictCampaignCopy ? 0 : 1,
-        strictCampaignCopy ? [] : [primaryTextFallback],
-        500,
-    ).slice(0, 5);
 
     const requestedCta = String(
         parsed.callToAction ?? (strictCampaignCopy ? "LEARN_MORE" : "SHOP_NOW"),
     ).trim().toUpperCase();
-
     const callToAction = ALLOWED_CALL_TO_ACTIONS.includes(
         requestedCta as AllowedCallToAction,
     )
@@ -1462,17 +1450,13 @@ function normalizeGeneratedCopy(
 
     return {
         googleCallouts,
-        headline: validHeadlines[0] ?? "Discover More Today",
-        primaryText:
-            validPrimaryTexts[0] ??
-            "Explore the collection and discover more today.",
-        longHeadline:
-            validLongHeadlines[0] ??
-            "Discover products and services designed around your needs.",
-        headlines: validHeadlines,
-        longHeadlines: validLongHeadlines,
-        descriptions: validDescriptions,
-        primaryTexts: validPrimaryTexts,
+        headline: headlines[0] ?? "",
+        primaryText: primaryTexts[0] ?? "",
+        longHeadline: longHeadlines[0] ?? "",
+        headlines,
+        longHeadlines,
+        descriptions,
+        primaryTexts,
         callToAction,
     };
 }
@@ -1495,6 +1479,7 @@ async function generateCopyVariation(
         throw new AiModelError("PROVIDER_ERROR", "Authenticated user ID is required for AI creative generation.", { statusCode: 401 });
     }
     const modelRequestId = modelContext?.requestId;
+    const copyLimits = getGeneratedCopyLimits(brief, target, campaignType);
     const commonSystemRules = [
         "You are a senior performance advertising copywriter.",
         "Generate original, truthful and platform-appropriate advertising copy.",
@@ -1512,8 +1497,6 @@ async function generateCopyVariation(
     if (target) {
         const platformName = target.platform === "googleAds" ? "Google Ads" : "Meta Ads";
         const objective = target.providerObjective || "Not supplied";
-        const searchAd = target.platform === "googleAds" && target.adFormat === "RESPONSIVE_SEARCH";
-        const googleVisualAd = target.platform === "googleAds" && !searchAd;
 
         systemPrompt = [
             ...commonSystemRules,
@@ -1528,11 +1511,12 @@ async function generateCopyVariation(
 
         const fieldInstructions = target.platform === "googleAds"
             ? [
-                "Return headline as one strong example, headlines as 8 distinct options (each max 30 characters), and descriptions as 4 distinct options (each max 90 characters).",
-                googleVisualAd
-                    ? "Also return longHeadline and longHeadlines with 2 distinct options (each max 90 characters)."
-                    : "This is a responsive search ad: do not create long headlines or Meta primary text assets.",
-                "Set primaryText to an empty string, primaryTexts to an empty array, and callToAction to LEARN_MORE unless the schema requires a supported CTA value.",
+                `Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options (each max 30 characters).`,
+                `Return descriptions as exactly ${copyLimits.descriptions} distinct options (each max 90 characters).`,
+                ...(copyLimits.longHeadlines > 0
+                    ? [`Return longHeadline as the first example and longHeadlines as exactly ${copyLimits.longHeadlines} distinct options (each max 90 characters).`]
+                    : ["This format does not use long headlines; set longHeadline to an empty string and longHeadlines to an empty array."]),
+                "Set primaryText to an empty string and primaryTexts to an empty array. Set callToAction to LEARN_MORE.",
                 ...(brief.includeGoogleExtensions
                     ? [
                         "Also return up to 6 distinct factual Google Callouts in googleCallouts, each no longer than 25 characters. Use only facts explicitly supplied in the creative brief or product description. Do not invent product features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return [] when the brief does not support a safe callout.",
@@ -1540,9 +1524,9 @@ async function generateCopyVariation(
                     : []),
             ].join("\n")
             : [
-                "Return primaryText as one example and primaryTexts as 3 distinct options (each max 500 characters).",
-                "Return headline as one example and headlines as 5 distinct options (each max 30 characters).",
-                "Return descriptions as 3 distinct short options (each max 90 characters).",
+                `Return primaryText as the first example and primaryTexts as exactly ${copyLimits.primaryTexts} distinct options (each max 500 characters).`,
+                `Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options (each max 30 characters).`,
+                `Return descriptions as exactly ${copyLimits.descriptions} distinct short options (each max 90 characters).`,
                 "Return callToAction as exactly one of SHOP_NOW, LEARN_MORE, SIGN_UP, CONTACT_US, DOWNLOAD.",
                 "Do not create Google long-headline assets; set longHeadline to an empty string and longHeadlines to an empty array.",
             ].join("\n");
@@ -1591,6 +1575,16 @@ Return exactly this JSON shape. Always include every key; use an empty googleCal
         // Backward-compatible prompt for the general AI Creation workspace.
         // Campaign Creation always supplies targets and uses instruction-library guidance above.
         systemPrompt = commonSystemRules.join(" ");
+        const generalFieldInstructions = [
+            `Return exactly ${copyLimits.headlines} distinct headline options, each no longer than 30 characters.`,
+            copyLimits.longHeadlines > 0
+                ? `Return exactly ${copyLimits.longHeadlines} distinct long-headline options, each no longer than 90 characters.`
+                : "Return an empty longHeadlines array and an empty longHeadline.",
+            `Return exactly ${copyLimits.descriptions} distinct descriptions, each no longer than 90 characters.`,
+            copyLimits.primaryTexts > 0
+                ? `Return exactly ${copyLimits.primaryTexts} distinct primary-text options, each no longer than 500 characters.`
+                : "Return an empty primaryTexts array and an empty primaryText.",
+        ].join("\n");
         userPrompt = `
 BUSINESS CONTEXT
 Business name: ${brief.brandContext?.businessName ?? "the advertiser"}
@@ -1602,20 +1596,23 @@ Google campaign type: ${campaignType}
 Demand Gen format: ${demandGenFormat}
 Creative style: ${brief.creativeStyle ?? "Premium lifestyle"}
 Variation number: ${index + 1}
+Copy options requested: ${brief.copyOptionCount ?? 5}
 
 CREATIVE BRIEF
 ${brief.prompt}
 
-Generate Google headlines, long headlines, descriptions, Meta primary texts and one supported call to action. Respect Google headline limits of 30 characters, Google description limits of 90 characters and Meta primary text limit of 500 characters. ${brief.includeGoogleExtensions ? "Also return up to 6 unique factual Google Ads callouts of at most 25 characters each, using only facts explicitly supplied in the creative brief or product description. Do not invent features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return an empty array when the supplied facts do not support a useful callout." : "Set googleCallouts to an empty array."} Return exactly this JSON structure:
+FIELD REQUIREMENTS
+${generalFieldInstructions}
+Generate original options that are meaningfully different in angle and wording. Do not repeat or pad the list with generic fallback phrases. Respect all character limits. ${brief.includeGoogleExtensions ? "Also return up to 6 unique factual Google Ads callouts of at most 25 characters each, using only facts explicitly supplied in the creative brief or product description. Do not invent features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return an empty array when the supplied facts do not support a useful callout." : "Set googleCallouts to an empty array."} Return exactly this JSON structure with every key:
 {
   "googleCallouts": [],
-  "headline": "Main headline",
-  "primaryText": "Main Meta primary text",
-  "longHeadline": "Main long headline",
-  "headlines": ["Headline 1", "Headline 2", "Headline 3", "Headline 4", "Headline 5", "Headline 6", "Headline 7", "Headline 8"],
-  "longHeadlines": ["Long headline 1", "Long headline 2"],
-  "descriptions": ["Description 1", "Description 2", "Description 3", "Description 4"],
-  "primaryTexts": ["Primary text 1", "Primary text 2", "Primary text 3"],
+  "headline": "",
+  "primaryText": "",
+  "longHeadline": "",
+  "headlines": [],
+  "longHeadlines": [],
+  "descriptions": [],
+  "primaryTexts": [],
   "callToAction": "LEARN_MORE"
 }
 `.trim();
@@ -1630,7 +1627,7 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                 request: {
                     system: systemPrompt,
                     user: userPrompt,
-                    maxTokens: target ? 1600 : 1400,
+                    maxTokens: target ? 2600 : 2400,
                     maxTokenField: "max_completion_tokens",
                     timeoutMs: GROQ_REQUEST_TIMEOUT,
                     responseFormat: { type: "json_object" },
@@ -1654,21 +1651,18 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
                         }
                     }
 
-                    const normalized = normalizeGeneratedCopy(parsed, Boolean(target));
-                    if (target?.platform === "googleAds") {
-                        if (normalized.headlines.length < 3 || normalized.descriptions.length < 2) {
-                            return { valid: false, reason: "Google creative copy requires at least three headlines and two descriptions." };
-                        }
-                        if (target.adFormat !== "RESPONSIVE_SEARCH" && normalized.longHeadlines.length < 1) {
-                            return { valid: false, reason: "This Google ad format requires at least one long headline." };
-                        }
+                    const normalized = normalizeGeneratedCopy(parsed, Boolean(target), copyLimits);
+                    if (!hasRequestedCopyOptions(normalized, copyLimits)) {
+                        return {
+                            valid: false,
+                            reason: "The creative response did not include all requested distinct copy options for this ad format.",
+                        };
                     }
-                    if (target?.platform === "metaAds" && (
-                        normalized.primaryTexts.length < 1
-                        || normalized.headlines.length < 1
-                        || normalized.descriptions.length < 1
-                    )) {
-                        return { valid: false, reason: "Meta creative copy requires primary text, a headline and a description." };
+                    if (brief.platforms?.includes("metaAds") && !target) {
+                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                            return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                        }
                     }
                     return { valid: true, value: parsed };
                 },
@@ -1706,29 +1700,11 @@ Generate Google headlines, long headlines, descriptions, Meta primary texts and 
             }
         }
 
-        const normalized = normalizeGeneratedCopy(parsed, Boolean(target));
-        if (target?.platform === "googleAds") {
-            if (normalized.headlines.length < 3 || normalized.descriptions.length < 2) {
-                throw new Error(
-                    "AI generation did not return enough headlines or descriptions for this format. Please retry.",
-                );
-            }
-            if (target.adFormat !== "RESPONSIVE_SEARCH" && normalized.longHeadlines.length < 1) {
-                throw new Error(
-                    "AI generation did not return a required long headline for this format. Please retry.",
-                );
-            }
-        }
-        if (target?.platform === "metaAds") {
-            if (
-                normalized.primaryTexts.length < 1 ||
-                normalized.headlines.length < 1 ||
-                normalized.descriptions.length < 1
-            ) {
-                throw new Error(
-                    "AI generation did not return the required ad copy fields for this format. Please retry.",
-                );
-            }
+        const normalized = normalizeGeneratedCopy(parsed, Boolean(target), copyLimits);
+        if (!hasRequestedCopyOptions(normalized, copyLimits)) {
+            throw new Error(
+                "AI generation did not return all requested distinct copy options for this ad format. Please retry.",
+            );
         }
 
         return normalized;
@@ -1825,12 +1801,28 @@ async function generateCapabilitySpecificCopies(input: {
         const fieldIndexes = new Map<string, number>();
         const texts: GeneratedCapabilityCopyText[] = [];
         const googleExtensions: GeneratedGoogleExtension[] = [];
+        const copyLimits = getGeneratedCopyLimits(input.brief, target, input.campaignType);
+        const fieldLimits: Record<string, number> = {
+            HEADLINE: copyLimits.headlines,
+            LONG_HEADLINE: copyLimits.longHeadlines,
+            DESCRIPTION: copyLimits.descriptions,
+            PRIMARY_TEXT: copyLimits.primaryTexts,
+            CALL_TO_ACTION: 1,
+        };
+        const seenByField = new Map<string, Set<string>>();
 
         const appendTexts = (field: string, values: string[]) => {
             const requirementId = `${target.capabilityId}:${field.toLowerCase()}`;
+            const maxItems = fieldLimits[field] ?? 0;
+            const seen = seenByField.get(field) ?? new Set<string>();
+            seenByField.set(field, seen);
+
             for (const value of values) {
                 const text = value.trim();
-                if (!text) continue;
+                const normalized = text.toLowerCase();
+                if (!text || seen.has(normalized)) continue;
+                if ((fieldIndexes.get(requirementId) ?? 0) >= maxItems) break;
+                seen.add(normalized);
                 const nextIndex = (fieldIndexes.get(requirementId) ?? 0) + 1;
                 fieldIndexes.set(requirementId, nextIndex);
                 texts.push({ requirementId, field, textIndex: nextIndex, text });
@@ -2177,8 +2169,11 @@ function buildGoogleCreativePack(
     finalUrl: string,
     imageMedia?: GeneratedMedia | null,
     finalUrlWarning?: string,
+    copyOptionCount: GenerateCreativeBody["copyOptionCount"] = 5,
+    creativeKind: CreativeKind = "IMAGE",
 ): GoogleCreativePack {
     const validationWarnings: string[] = [];
+    const copyLimits = getGoogleCopyLimits(campaignType, copyOptionCount ?? 5, undefined, creativeKind);
 
     if (finalUrlWarning) {
         validationWarnings.push(finalUrlWarning);
@@ -2217,9 +2212,9 @@ function buildGoogleCreativePack(
             demandGenFormat,
         ),
 
-        headlines: copy.headlines,
-        longHeadlines: copy.longHeadlines,
-        descriptions: copy.descriptions,
+        headlines: copy.headlines.slice(0, copyLimits.headlines),
+        longHeadlines: copy.longHeadlines.slice(0, copyLimits.longHeadlines),
+        descriptions: copy.descriptions.slice(0, copyLimits.descriptions),
 
         finalUrl,
 
@@ -2241,8 +2236,10 @@ function buildMetaCreativePack(
     imageMedia?: GeneratedMedia | null,
     finalUrl?: string,
     creativeKind: CreativeKind = imageMedia?.type === "VIDEO" ? "VIDEO" : "IMAGE",
+    copyOptionCount: GenerateCreativeBody["copyOptionCount"] = 5,
 ): MetaCreativePack {
     const validationWarnings: string[] = [];
+    const copyLimit = Math.min(copyOptionCount ?? 5, 5);
 
     if (!imageMedia) {
         validationWarnings.push(
@@ -2267,9 +2264,9 @@ function buildMetaCreativePack(
     return {
         format: creativeKind === "VIDEO" || imageMedia?.type === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE",
 
-        primaryTexts: copy.primaryTexts,
-        headlines: copy.headlines,
-        descriptions: copy.descriptions,
+        primaryTexts: copy.primaryTexts.slice(0, copyLimit),
+        headlines: copy.headlines.slice(0, copyLimit),
+        descriptions: copy.descriptions.slice(0, copyLimit),
 
         callToAction: copy.callToAction,
         callToActionType: copy.callToAction,
@@ -2552,6 +2549,8 @@ export async function generateCreativeVariations(
                         ]
                             .filter(Boolean)
                             .join(" ") || undefined,
+                        body.copyOptionCount ?? 5,
+                        creativeKind,
                     )
                     : undefined;
 
@@ -2563,6 +2562,7 @@ export async function generateCreativeVariations(
                         primaryMedia,
                         website.url,
                         creativeKind,
+                        body.copyOptionCount ?? 5,
                     )
                     : undefined;
 

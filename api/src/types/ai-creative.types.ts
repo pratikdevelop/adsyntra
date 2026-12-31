@@ -66,6 +66,9 @@ export const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
 export const POLLINATIONS_TTS_MODEL = (
   process.env.POLLINATIONS_TTS_MODEL || "openai/tts-1"
 ).trim();
+export const POLLINATIONS_MUSIC_MODEL = (
+  process.env.POLLINATIONS_MUSIC_MODEL || "elevenlabs/music-v2.5"
+).trim();
 
 export const POLLINATIONS_NOLOGO =
   (process.env.POLLINATIONS_NOLOGO ?? "true").toLowerCase() === "true";

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   AssetLibraryServiceError,
+  buildAssetProvenanceFilters,
   normalizeAssetCreativeProvenance,
 } from "./asset-library.service.js";
 import type { AssetCreativeProvenance } from "../models/asset.model.js";
@@ -102,5 +103,36 @@ test("provenance bounds asset slot and field lengths", () => {
       businessName: "x".repeat(151),
     }),
     AssetLibraryServiceError,
+  );
+});
+
+
+test("builds exact case-insensitive provenance filters", () => {
+  const filters = buildAssetProvenanceFilters({
+    campaignType: "demand_gen",
+    adFormat: "CAROUSEL",
+    capabilityId: "google.pmax",
+    role: "LANDSCAPE_IMAGE",
+  });
+
+  assert.equal(filters["creativeProvenance.campaignType"].test("DEMAND_GEN"), true);
+  assert.equal(filters["creativeProvenance.campaignType"].test("DEMAND_GEN_EXTRA"), false);
+  assert.equal(filters["creativeProvenance.adFormat"].test("carousel"), true);
+  assert.equal(filters["creativeProvenance.adFormat"].test("SINGLE_IMAGE"), false);
+  assert.equal(filters["creativeProvenance.capabilityId"].test("google.pmax"), true);
+  assert.equal(filters["creativeProvenance.capabilityId"].test("googleXpmax"), false);
+  assert.equal(filters["creativeProvenance.role"].test("landscape_image"), true);
+  assert.equal(filters["creativeProvenance.role"].test("SQUARE_IMAGE"), false);
+});
+
+test("empty provenance filters produce no database predicates", () => {
+  assert.deepEqual(
+    buildAssetProvenanceFilters({
+      campaignType: " ",
+      adFormat: undefined,
+      capabilityId: "",
+      role: undefined,
+    }),
+    {},
   );
 });

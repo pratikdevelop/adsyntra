@@ -1098,10 +1098,16 @@ export default function AssetLibraryPage() {
     }
 
     const assetForVersions = selectedAsset;
-    let cancelled = false;
-    setAssetVersions([]);
     setReplacementFile(null);
     setError(null);
+    if (!assetForVersions.versionGroupId) {
+      setAssetVersions([assetForVersions]);
+      setIsLoadingVersions(false);
+      return;
+    }
+
+    let cancelled = false;
+    setAssetVersions([]);
 
     const loadVersions = async () => {
       setIsLoadingVersions(true);

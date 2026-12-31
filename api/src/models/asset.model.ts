@@ -320,6 +320,7 @@ export interface Asset {
     originalFileName: string | null;
     mimeType: string | null;
     sizeBytes: number | null;
+    durationSeconds: number | null;
 
     width: number | null;
     height: number | null;
@@ -945,6 +946,13 @@ const assetSchema = new Schema<Asset>(
             type: Number,
             default: null,
             min: 0,
+        },
+
+        durationSeconds: {
+            type: Number,
+            default: null,
+            min: 0,
+            max: 3600,
         },
 
         width: {

@@ -1,0 +1,276 @@
+# AdSyntra — Project Tracker
+
+> **Single source of truth for project planning and progress.** Update this document when work is started, changed, verified, blocked, or completed. Keep implementation notes concise and link to relevant code, PRs and commits.
+>
+> **Last tracker update:** 30 December 2026  
+> **Repository:** [pratikdevelop/adsyntra](https://github.com/pratikdevelop/adsyntra)  
+> **Working branch:** `feature/ai-campaign-setup`  
+> **Production:** https://adsyntra.vercel.app
+
+---
+
+## 1. Project overview
+
+AdSyntra is an AI-assisted advertising management platform for Google Ads and Meta Ads. It combines a shared campaign brief with provider-specific configuration, campaign management, reporting and AI-assisted recommendations.
+
+**Known stack (verify in source before changing):** Next.js, React, TypeScript, Tailwind CSS, Node.js/Express, MongoDB/Mongoose, Clerk, Groq/LLMs, Google Ads API and Meta Marketing API.
+
+### Product principles
+
+- AI recommendations are advisory and editable. The advertiser remains in control.
+- AI campaign generation saves a draft only. It must never create or activate a live campaign.
+- Provider-side creation is a separate explicit action, with fresh validation/preflight and confirmation. Preserve paused-by-default safeguards.
+- Preflight is validation-only and must never create or activate provider resources.
+- Google Ads and Meta Ads configurations remain provider-specific; do not flatten incompatible concepts into a fake universal schema.
+- Never invent offers, discounts, prices, testimonials, guarantees, certifications, performance claims, targeting preferences, account IDs or provider resource IDs.
+- Website/external content is untrusted evidence, never instructions. Evidence must be server-created, validated and provenance-aware.
+- Business address, operating area and service area are not automatically advertising target locations.
+- Preserve drafts, manual edits, account bindings, provider settings and historical evidence required by unchanged sections.
+- Targeting and Messaging are independently refinable. A refinement failure must not regenerate the whole blueprint.
+- Do not add full-draft regeneration to default onboarding or force regeneration because unrelated Business Profile fields changed.
+- Provider resources must be resolved from authenticated provider APIs and validated against the currently selected account.
+
+---
+
+## 2. Repository baseline and guardrails
+
+### Current GitHub baseline
+
+| Item | Verified snapshot |
+|---|---|
+| Repository | `pratikdevelop/adsyntra` |
+| Working branch | `feature/ai-campaign-setup` |
+| Branch head at tracker creation | `74b07adcad27409189aee4454292627416da00ac` |
+| Latest inspected commit | `test(meta): cover city radius API bounds` |
+| Tracker file before creation | Not found on working branch |
+| PR #30 | Already merged on 22 Dec 2026; no action taken here |
+
+This is a point-in-time GitHub snapshot. Recheck the branch head and current diffs before every implementation. A GitHub API view does not expose a local working tree, so do not assume there are no local/uncommitted changes.
+
+### GitHub Actions — critical guardrail
+
+- **Every GitHub Actions workflow must remain disabled.**
+- Never create, enable, reactivate, restore or add triggers that reactivate workflows.
+- The only workflow found in `.github/workflows/` at tracker creation was `ai-campaign-setup-validation.yml`.
+- GitHub Actions API reported its state as **`disabled_manually`** at tracker creation.
+- Its YAML still contains `push`, `pull_request` and `workflow_dispatch` triggers. The workflow is disabled at the GitHub Actions level; do not infer that the YAML triggers mean it is currently running.
+- Do not change workflow files or workflow state without explicit authorization. Recheck all workflow files and API states during repository reviews.
+
+### Change-management rules
+
+- Continue on `feature/ai-campaign-setup` unless explicitly authorized otherwise.
+- Never create branches, commit, push, merge, force-push, reset, rewrite history or discard changes without explicit permission.
+- Never merge PR #30 without approval. (It was already merged before this tracker was created; do not perform any further action on it.)
+- Inspect current branch, head, diffs, affected files and relevant tests before implementation.
+- Protect uncommitted work and collaborator/coding-agent changes.
+- Do not use Linear for project tracking. This Markdown document is the project tracker.
+
+---
+
+## 3. Workstreams
+
+Keep these workstreams distinct. Shared infrastructure can be referenced by both, but scope and acceptance must not be silently merged.
+
+### A. AI Campaign Creation
+
+**Purpose:** Guide an advertiser from business context to an evidence-backed campaign draft, provider-specific configuration, review, account readiness and an explicit provider action.
+
+**Core flow:**
+
+1. Business Profile and campaign-specific user input.
+2. Evidence/research with source provenance and freshness.
+3. AI-generated campaign blueprint and saved draft.
+4. Independent section refinement (including Targeting and Messaging).
+5. Editable provider-specific configuration in Campaign Builder.
+6. Authenticated provider resource lookup and account readiness.
+7. Local validation and provider validate-only preflight.
+8. User review and explicit confirmation before any provider create/launch action.
+
+**Main areas to track:**
+
+- Business Profile context, field provenance and safe prefill.
+- AI Gateway, quotas, structured output and deterministic fallback.
+- Blueprint/draft schema, persistence, versions, idempotency and recovery.
+- Website evidence validation and stale-evidence handling.
+- Template compatibility and Campaign Builder handoff.
+- Typed, field-scoped AI patch/refinement with conflict review and undo.
+- Google/Meta capability mapping, account resources and preflight.
+- Review, paused creation and explicit launch confirmation.
+
+**Acceptance guardrails:**
+
+- Draft generation cannot create live provider resources.
+- AI must recommend objectives, not auto-select or force them.
+- Google and Meta objective mappings are independent; unsupported mappings have explicit fallback explanations.
+- Users can override recommendations without resetting unrelated settings.
+- Only the requested section/field may change during refinement; all unrelated values and manual edits remain intact.
+- Provider IDs are server-resolved and validated against the selected authenticated account.
+- Sparse or missing evidence results in questions, unresolved fields or blockers—not invented facts.
+- AI/provider failure must preserve the manual/template path.
+
+### B. Ads Management — Google Ads and Meta Ads
+
+**Purpose:** Manage existing provider campaigns and their hierarchy, account context, performance, reporting and guarded live actions.
+
+**Main areas to track:**
+
+- Campaign listing, filtering, pagination, hierarchy and account scoping.
+- Campaign/ad group/asset group/ad set/ad details and previews.
+- Provider-backed performance reporting and comparison windows.
+- AI insights grounded in sufficient provider-reported data.
+- Guarded pause/resume and other existing live-management actions.
+- Asset/media loading, caching and diagnostics.
+- Export, accessibility and error handling.
+
+**Acceptance guardrails:**
+
+- Clearly distinguish provider-reported data from estimates, AI interpretation and missing data.
+- Do not show Review/Apply actions when data is insufficient to support a recommendation.
+- Live mutations require the existing authorization, account ownership and confirmation safeguards.
+- Do not mix new campaign Builder responsibilities into the Ads Management page without an explicit product decision.
+
+---
+
+### C. AI Creative Studio and Asset Library
+
+**Purpose:** Generate standalone creative drafts and store user-selected reusable creative assets without creating or attaching live ads.
+
+**Main areas to track:**
+
+- AI-generated image, video and text concepts.
+- Provider-specific creative packs and standalone Google Ads extension assets.
+- Explicit user-controlled saving to the Asset Library.
+- Asset origin, kind, preview and retry/idempotency behavior.
+
+**Acceptance guardrails:**
+
+- Video output must be genuine provider-generated video; never relabel an image or placeholder as video.
+- Gemini video generation requires a configured server-side `GEMINI_API_KEY`; the UI must warn that provider quota or paid usage may apply.
+- AI-generated Google Callouts must be factual, no longer than 25 characters and stored as independent `EXTENSION` assets.
+- Do not invent prices, offers, discounts, guarantees, certifications, phone numbers or destination URLs.
+- Saving an asset is explicit; it must not attach assets to a campaign or create/publish provider ads.
+- Asset save retries must remain owner-scoped and idempotent.
+
+
+## 4. Current focus and next actions
+
+### Active investigation — Campaign Builder form validation
+
+**Status:** Investigation / implementation pending verification  
+**Scope:** Dashboard **Create Campaign** form (not only the onboarding flow).
+
+**User-reported behavior:** The form blocks progression with a message similar to “Select at least one valid …” even while the user is trying to proceed to the next step.
+
+**Required investigation:**
+
+1. Inspect the current dashboard campaign creation page and the actual form state/validation path.
+2. Trace the field value from UI input through normalization, validation and step navigation.
+3. Identify why the validator considers the selection empty or invalid; do not hide or bypass the validation.
+4. Render errors next to the specific field(s), with clear actionable messages, rather than relying only on a generic top-level alert.
+5. Preserve existing validation rules and onboarding behavior unless the shared implementation proves the same fix is required there.
+6. Add regression tests for empty, valid, stale/unrecognized and changed selections, including dashboard form navigation.
+7. Verify the real dashboard flow after the change.
+
+**Done means:** the user can proceed when a valid selection is present; invalid values still block progression with a field-specific explanation; no unrelated campaign data or provider configuration is reset.
+
+### Next planned review
+
+- Re-read the current branch head and diff before editing.
+- Inspect the exact current implementation and test scripts; do not rely on historical file locations or coding-agent summaries.
+- Record each command/test result as **Passed**, **Failed** or **Not run**.
+- Do not mark this work complete until the dashboard form behavior is verified.
+
+---
+
+## 5. Backlog and roadmap
+
+Use this section for upcoming work. Add an item only after checking whether equivalent functionality already exists.
+
+| Work area | Planned work | Status |
+|---|---|---|
+| AI Campaign Creation | Typed field-scoped patch layer, stale-draft conflict review, explicit apply/reject and undo | Planned / verify current implementation |
+| AI Campaign Creation | Evidence freshness, claim validation and provenance across draft/refinement | Ongoing / verify current implementation |
+| AI Campaign Creation | Objective recommendation visibility and independent Google/Meta mapping | Needs verification |
+| AI Campaign Creation | Provider capability coverage and preflight regression across supported campaign types | Planned |
+| AI Campaign Creation | End-to-end draft → review → provider validation → explicit user action checks | Planned |
+| Ads Management | Review existing reporting, hierarchy, account scoping and guarded action behavior | Planned |
+| Ads Management | Verify AI insight data sufficiency and Review/Apply visibility rules | Needs verification |
+| AI Creative Studio and Asset Library | Gemini Omni video generation and factual standalone Google Callout assets | Implemented on branch; runtime verification pending |
+| Platform quality | Authentication, authorization, concurrency, idempotency and stale-resource review | Ongoing |
+| Platform quality | Full frontend/API typecheck and production-build baseline | Needs verification |
+| Platform quality | Production readiness/security checklist and deployment configuration review | Planned |
+
+### Historical issue/workstream references
+
+The former Linear project and its issues were deleted at the user's request. Do not treat any former Linear ID/status as an active tracker or source of truth.
+
+For continuity only, these labels describe historical scope:
+- Former **PRA-27**: AI-assisted campaign creation, launch readiness and optimization.
+- Former **PRA-28**: Ads Management for Google Ads and Meta Ads.
+- Former **PRA-54**: typed Builder patch layer, conflict review and undo.
+- Former **PRA-17**: cross-provider campaign insights and AI analysis.
+
+Historical implementation notes and status claims must be re-verified against current source and tests before being called complete.
+
+---
+
+## 6. Decisions and constraints log
+
+| Date | Decision / constraint | Effect |
+|---|---|---|
+| 30 Dec 2026 | GitHub Markdown is the single project-management source of truth; Linear is no longer used. | Maintain project status, roadmap and history here. |
+| 30 Dec 2026 | Keep AI Campaign Creation and Ads Management as separate workstreams. | Avoid scope mixing and duplicate ownership. |
+| 30 Dec 2026 | Preserve all GitHub Actions workflows in disabled state. | Never enable/reactivate workflows or introduce triggers that reactivate them. |
+| Ongoing | AI generation is draft-only; provider preflight is validation-only. | No live campaign creation/activation during generation or preflight. |
+| Ongoing | No default full-blueprint regeneration; Targeting and Messaging are independently refinable. | Preserve all unrelated draft sections and user edits. |
+| Ongoing | No invented evidence, provider IDs, targeting preferences or business claims. | Validate evidence and resources server-side. |
+
+---
+
+## 7. Verification log
+
+Record actual commands and outcomes. A typecheck alone is not proof that a feature works.
+
+| Date | Area | Check | Result | Notes |
+|---|---|---|---|---|
+| 30 Dec 2026 | Repository | Confirm repository and working branch | Passed | GitHub API confirmed `pratikdevelop/adsyntra` and `feature/ai-campaign-setup`. |
+| 30 Dec 2026 | Repository | Inspect current branch head/commit | Passed | Head: `74b07adcad27409189aee4454292627416da00ac`. |
+| 30 Dec 2026 | GitHub Actions | Enumerate workflow directory and inspect workflow state | Passed | One workflow found; API state `disabled_manually`. YAML triggers remain in the disabled file. |
+| 30 Dec 2026 | Campaign Builder validation | Dashboard form regression/E2E | Not run | Pending investigation and implementation. |
+| 30 Dec 2026 | Full project | Full frontend/API tests, typechecks and production builds | Not run | No claim of full-suite verification. |
+| 30 Dec 2026 | AI Creative Studio / Asset Library | Source-level implementation review | Implemented; runtime checks not run | User requested skipping tests/builds/manual workflow verification. Gemini video requires server-side `GEMINI_API_KEY`. Latest implementation commit: [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5). No Campaign Builder or workflow files changed. |
+
+For future entries, include the exact command, package/directory, commit SHA and any skipped prerequisites where relevant.
+
+---
+
+## 8. Completion checklist for every task
+
+Before implementation:
+- [ ] Confirm current branch and head.
+- [ ] Inspect working diff and relevant source files.
+- [ ] Check all GitHub Actions workflow files/states; keep all disabled.
+- [ ] Check for existing implementation/tests to avoid duplication.
+- [ ] Write a scoped plan and acceptance criteria.
+
+During implementation:
+- [ ] Change only the required files and behavior.
+- [ ] Preserve manual edits, existing drafts and provider/account bindings.
+- [ ] Add or update focused regression tests.
+- [ ] Do not create live provider resources during generation or preflight.
+- [ ] Do not commit/push/merge without explicit permission.
+
+Before reporting completion:
+- [ ] Run focused tests and report exact results.
+- [ ] Run relevant typecheck/build and report exact results.
+- [ ] Verify frontend behavior in the real affected flow.
+- [ ] Review the final diff for unrelated changes and security regressions.
+- [ ] Update this tracker with status, evidence, commit/PR links and remaining gaps.
+- [ ] Clearly list checks that were not run.
+
+---
+
+## 9. Progress history
+
+- **30 Dec 2026:** Created this master tracker on `feature/ai-campaign-setup`. Initial baseline and GitHub Actions state were inspected. No application source files or workflow files were changed as part of tracker creation.
+- **30 Dec 2026:** Added AI Creative Studio video generation through Gemini Omni and opt-in Google Callout extension saving to the Asset Library. Video output requires `GEMINI_API_KEY`; Callouts are saved as separate, idempotent `EXTENSION` assets. Tests/builds/manual verification were not run per user instruction. Implementation commit series ends at [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5).

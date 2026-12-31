@@ -1453,6 +1453,19 @@ function normalizeMetaFlexibleSpec(
   });
 }
 
+export function getMetaCityRadiusValidationError(radius: unknown, distanceUnit: unknown, fieldName = "City radius"): string | null {
+  if (distanceUnit !== "kilometer" && distanceUnit !== "mile") {
+    return fieldName + " must use kilometer or mile.";
+  }
+  const min = distanceUnit === "mile" ? 10 : 17;
+  const max = distanceUnit === "mile" ? 50 : 80;
+  if (typeof radius !== "number" || !Number.isFinite(radius) || radius < min || radius > max) {
+    return fieldName + " must be between " + min + " and " + max + " " +
+      (distanceUnit === "mile" ? "miles" : "kilometers") + " (Meta city targeting supports 17–80 km or 10–50 miles).";
+  }
+  return null;
+}
+
 function normalizeMetaGeoLocations(
   // value: MetaGeoLocations | MetaExcludedGeoLocations | undefined,
   value: any,
@@ -1568,16 +1581,14 @@ function normalizeMetaGeoLocations(
         );
       }
 
-      if (
-        hasRadius &&
-        (!Number.isFinite(city.radius) ||
-          city.radius! <= 0 ||
-          !["mile", "kilometer"].includes(city.distance_unit!))
-      ) {
-        throw new MetaAdsCampaignCreationError(
-          "City radius must be positive and use mile or kilometer.",
-          400,
-        );
+      if (hasRadius) {
+        const radiusError = getMetaCityRadiusValidationError(city.radius, city.distance_unit);
+        if (radiusError) {
+          throw new MetaAdsCampaignCreationError(
+            fieldName + ".cities: " + radiusError,
+            400,
+          );
+        }
       }
 
       return {

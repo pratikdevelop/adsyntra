@@ -82,6 +82,10 @@ export interface AiDecisionEvent {
   eventType: AiDecisionEventType;
   source: AiDecisionEventSource;
   actorType: AiDecisionActorType;
+  /** Non-authoritative UI context used to restore the correct local Builder draft patch. */
+  provider?: "googleAds" | "metaAds" | null;
+  providerAccountId?: string | null;
+  campaignType?: string | null;
   actorUserIdHash?: string | null;
   requestId?: string | null;
   correlationId?: string | null;
@@ -130,13 +134,13 @@ const changeSchema = new Schema<AiDecisionFieldChange>(
     beforeValueJson: {
       type: String,
       default: null,
-      maxlength: 1_200,
+      maxlength: 16_000,
       immutable: true,
     },
     afterValueJson: {
       type: String,
       default: null,
-      maxlength: 1_200,
+      maxlength: 16_000,
       immutable: true,
     },
   },
@@ -154,6 +158,9 @@ const aiDecisionEventSchema = new Schema<AiDecisionEvent>(
     eventType: { type: String, enum: AI_DECISION_EVENT_TYPES, required: true, immutable: true },
     source: { type: String, enum: AI_DECISION_EVENT_SOURCES, required: true, immutable: true },
     actorType: { type: String, enum: AI_DECISION_ACTOR_TYPES, required: true, immutable: true },
+    provider: { type: String, enum: ["googleAds", "metaAds", null], default: null, immutable: true },
+    providerAccountId: { type: String, default: null, immutable: true, trim: true, maxlength: 80 },
+    campaignType: { type: String, default: null, immutable: true, trim: true, maxlength: 80 },
     actorUserIdHash: { type: String, default: null, immutable: true, minlength: 32, maxlength: 32 },
     requestId: { type: String, default: null, immutable: true, trim: true, maxlength: 160 },
     correlationId: { type: String, default: null, immutable: true, trim: true, maxlength: 160 },

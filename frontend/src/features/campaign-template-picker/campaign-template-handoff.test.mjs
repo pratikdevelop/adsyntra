@@ -566,3 +566,77 @@ test("Performance Max search themes remain distinct from keyword targeting in ha
   };
   assert.equal(resolveCampaignTemplate(shortLink, () => JSON.stringify(missingReviewFlag)).kind, "invalid");
 });
+
+test("handoff preserves businessModel and explicit locationOverride without converting service areas into location suggestions", () => {
+  const sampleTemplate = {
+    id: "sample-handoff-preserve",
+    name: "Sample template",
+    description: "Template description",
+    industry: "SAAS",
+    objective: "LEADS",
+    providers: ["googleAds"],
+    googleCampaignType: "SEARCH",
+    googlePerformanceGoal: "CONVERSIONS",
+    metaOptimizationGoal: "LEAD_GENERATION",
+    tags: [],
+    googleHeadlines: ["Headline 1", "Headline 2", "Headline 3"],
+    googleDescriptions: ["Description 1", "Description 2"],
+    metaPrimaryText: "Primary",
+    metaHeadline: "Headline",
+    metaDescription: "Description",
+    creative: {
+      format: "SINGLE_IMAGE",
+      formatLabel: "Single image",
+      aspectRatio: "4:5",
+      googleAspectRatio: "1.91:1",
+      style: "Minimal product focus",
+      layout: "SOFTWARE_WORKFLOW",
+      visualDirection: "Show workflow.",
+      overlayHeadline: "Headline",
+      overlaySupport: "Support",
+      cta: "Learn more",
+      metaCallToAction: "LEARN_MORE",
+      backgroundColor: "#eee",
+      accentColor: "#555",
+      textColor: "#111",
+      imagePrompt: "Prompt",
+    },
+    hierarchy: stored.hierarchy,
+  };
+  const withProfileOnly = prepareTemplateHandoff(
+    sampleTemplate,
+    {
+      profile: {
+        businessName: "Local Gym",
+        businessModel: "physical storefront",
+        location: "Austin, Texas",
+        serviceAreas: ["Austin"],
+      },
+      campaign: {},
+    },
+    { businessName: "Local Gym", businessDescription: "Local gym in Austin", websiteUrl: "" },
+    {
+      personalizeCampaignTemplateStrings: value => value,
+      personalizeCampaignTemplateCopy: value => value,
+      personalizeCampaignTemplateHierarchy: value => value,
+    },
+  );
+  assert.equal(withProfileOnly.handoffPayload.builderParams?.businessModel, "physical storefront");
+  assert.equal(withProfileOnly.handoffPayload.builderParams?.businessDescription, "Local gym in Austin");
+  assert.equal(withProfileOnly.handoffPayload.builderParams?.googleLocationSuggestions, undefined);
+
+  const withOverride = prepareTemplateHandoff(
+    sampleTemplate,
+    {
+      profile: { businessName: "Local Gym", businessModel: "physical storefront" },
+      campaign: { locationOverride: "Round Rock, TX" },
+    },
+    { businessName: "Local Gym", businessDescription: "Local gym in Austin", websiteUrl: "" },
+    {
+      personalizeCampaignTemplateStrings: value => value,
+      personalizeCampaignTemplateCopy: value => value,
+      personalizeCampaignTemplateHierarchy: value => value,
+    },
+  );
+  assert.equal(withOverride.handoffPayload.builderParams?.googleLocationSuggestions, "Round Rock, TX");
+});

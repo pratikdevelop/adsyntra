@@ -67,8 +67,34 @@ function collectCreativeText(value: unknown, texts: string[]): void {
     }
 }
 
+/**
+ * Existing Page-post ads reuse an already-published Facebook post via
+ * object_story_id. Its text is not new creative copy and must not be silently
+ * rewritten by AdSyntra's new-copy claim filter.
+ *
+ * This is intentionally only a syntactic reference check. The campaign route
+ * and Meta creation service still verify Page ownership and supported format.
+ */
+export function isMetaExistingPostCreativeConfiguration(configuration: unknown): boolean {
+    if (!isRecord(configuration)) return false;
+
+    const ad = isRecord(configuration.ad) ? configuration.ad : {};
+    const creative = isRecord(configuration.creative)
+        ? configuration.creative
+        : isRecord(ad.creativeDraft)
+            ? ad.creativeDraft
+            : {};
+
+    const pageId = String(creative.pageId ?? creative.page_id ?? "").trim();
+    const existingPostId = String(creative.existingPostId ?? creative.existing_post_id ?? "").trim();
+    const postMatch = /^(\d+)_(\d+)$/.exec(existingPostId);
+
+    return /^\d+$/.test(pageId) && Boolean(postMatch) && postMatch?.[1] === pageId;
+}
+
 export function hasUnsupportedAdvertisingClaims(configuration: unknown): boolean {
     if (!isRecord(configuration)) return false;
+    if (isMetaExistingPostCreativeConfiguration(configuration)) return false;
     const texts: string[] = [];
     for (const key of CREATIVE_ROOTS) {
         collectCreativeText(configuration[key], texts);

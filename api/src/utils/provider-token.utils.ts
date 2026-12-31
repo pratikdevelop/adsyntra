@@ -154,7 +154,9 @@ const tokenIsValid = isStoredProviderTokenUsable(provider, expiryTime, now);
 
             return newAccessToken;
         } catch (error) {
-            console.error("Google token refresh failed:", error);
+            const safeMessage =
+                error instanceof Error ? error.message.slice(0, 300) : "Unknown error";
+            console.error("Google token refresh failed:", safeMessage);
 
             throw new Error(
                 "Google Ads token refresh failed. Please reconnect Google Ads.",

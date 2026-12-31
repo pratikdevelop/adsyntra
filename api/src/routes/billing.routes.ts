@@ -54,9 +54,17 @@ function queryString(value: unknown): string | null {
 
 function safeErrorMessage(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
-  // Provider error messages are useful for diagnosing missing permissions and
-  // configuration, but never return serialized API payloads or credentials.
-  return error.message.slice(0, 500);
+  if (
+    error instanceof TypeError ||
+    error instanceof RangeError ||
+    error instanceof SyntaxError ||
+    error.name.startsWith("Mongo")
+  ) {
+    return fallback;
+  }
+  return error.message
+    .replace(/(access_token|client_secret|refresh_token)=([^&\s]+)/gi, "$1=[redacted]")
+    .slice(0, 500);
 }
 
 function availabilityForError(error: unknown): BillingAvailability {
@@ -109,10 +117,19 @@ async function getOwnedAccount(
   provider: ProviderKey,
   externalAccountId: string,
 ) {
+  const normalizedMetaId =
+    provider === "metaAds"
+      ? externalAccountId.startsWith("act_")
+        ? externalAccountId
+        : `act_${externalAccountId}`
+      : externalAccountId;
   return AdAccountModel.findOne({
     userId,
     provider,
-    externalAccountId,
+    externalAccountId:
+      provider === "metaAds"
+        ? { $in: [externalAccountId, normalizedMetaId] }
+        : externalAccountId,
   })
     .select("externalAccountId name currency timezone status isSelected")
     .lean()
@@ -441,7 +458,7 @@ router.get("/meta/:accountId/invoices/:invoiceId/download", async (req: Request,
     const account = await getOwnedAccount(userId, "metaAds", accountId);
     if (!account) return res.status(404).json({ success: false, message: "Meta Ads account not found." });
 
-    const file = await downloadMetaBillingInvoice({ userId, accountId, businessId, invoiceId });
+    const file = await downloadMetaBillingInvoice({ userId, accountId: account.externalAccountId, businessId, invoiceId });
     res.setHeader("Content-Type", file.contentType);
     res.setHeader("Content-Disposition", `attachment; filename="${file.filename ?? "invoice.pdf"}"`);
     res.setHeader("Cache-Control", "private, no-store");

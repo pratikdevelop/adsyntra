@@ -1,6 +1,11 @@
 import type {
     GoogleAdsCreationContext,
 } from "../../interfaces/campaign-creation.js";
+import {
+    createGoogleAdsLookupCacheKey,
+    memoizeGoogleAdsLookup,
+    runGoogleAdsApiRequest,
+} from "../../utils/google-ads-api-request-guard.js";
 
 // ==========================================
 // TYPES
@@ -75,56 +80,60 @@ async function searchGoogleAds(
     query: string,
     pageToken?: string,
 ): Promise<GoogleAdsSearchResult> {
-    const url =
-        `https://googleads.googleapis.com/` +
-        `${context.apiVersion}/customers/` +
-        `${context.customerId}/googleAds:search`;
+    if (pageToken && pageToken.length > 10000) {
+        throw new GoogleAdsLookupError(
+            "Invalid Google Ads pagination token.",
+            400,
+        );
+    }
 
-    const body: Record<string, unknown> = { query };
+    const cacheKey = createGoogleAdsLookupCacheKey(
+        context,
+        `gaql:${query}:${pageToken ?? ""}`,
+    );
 
-    if (pageToken) {
-        if (pageToken.length > 10000) {
+    return memoizeGoogleAdsLookup(cacheKey, async () => {
+        const url =
+            `https://googleads.googleapis.com/` +
+            `${context.apiVersion}/customers/` +
+            `${context.customerId}/googleAds:search`;
+
+        const body: Record<string, unknown> = { query };
+        if (pageToken) body.pageToken = pageToken;
+
+        const response = await runGoogleAdsApiRequest(() => fetch(url, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${context.accessToken}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(30000),
+        }));
+
+        const data = await readGoogleResponse(response);
+
+        if (!response.ok) {
+            console.error(
+                "Google Ads lookup search failed:",
+                JSON.stringify(data, null, 2),
+            );
+
             throw new GoogleAdsLookupError(
-                "Invalid Google Ads pagination token.",
-                400,
+                getGoogleErrorMessage(
+                    data,
+                    `Google Ads lookup failed with HTTP ${response.status}.`,
+                ),
+                response.status === 429 ? 429 : 502,
+                data,
             );
         }
 
-        body.pageToken = pageToken;
-    }
-
-    const response = await fetch(url, {
-        method: "POST",
-        headers: {
-            Authorization: `Bearer ${context.accessToken}`,
-            "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(30000),
-    });
-
-    const data = await readGoogleResponse(response);
-
-    if (!response.ok) {
-        console.error(
-            "Google Ads lookup search failed:",
-            JSON.stringify(data, null, 2),
-        );
-
-        throw new GoogleAdsLookupError(
-            getGoogleErrorMessage(
-                data,
-                `Google Ads lookup failed with HTTP ${response.status}.`,
-            ),
-            502,
-            data,
-        );
-    }
-
-    return {
-        rows: Array.isArray(data.results) ? data.results : [],
-        nextPageToken: data.nextPageToken ?? null,
-    };
+        return {
+            rows: Array.isArray(data.results) ? data.results : [],
+            nextPageToken: data.nextPageToken ?? null,
+        };
+    }, /FROM\s+language_constant/i.test(query) ? 24 * 60 * 60_000 : undefined);
 }
 
 // ==========================================
@@ -162,6 +171,12 @@ export async function searchGoogleAdsLocations(
         throw new GoogleAdsLookupError("Locale must be a two-letter language code, such as en.", 400);
     }
 
+    const cacheKey = createGoogleAdsLookupCacheKey(
+        context,
+        `geo-target-suggest:${countryCode}:${locale}:${query.toLocaleLowerCase()}`,
+    );
+
+    return memoizeGoogleAdsLookup(cacheKey, async () => {
     const url =
         "https://googleads.googleapis.com/" +
         `${context.apiVersion}/geoTargetConstants:suggest`;
@@ -177,7 +192,7 @@ export async function searchGoogleAdsLocations(
         requestBody.countryCode = countryCode;
     }
 
-    const response = await fetch(url, {
+    const response = await runGoogleAdsApiRequest(() => fetch(url, {
         method: "POST",
         headers: {
             Authorization: `Bearer ${context.accessToken}`,
@@ -185,7 +200,7 @@ export async function searchGoogleAdsLocations(
         },
         body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(30000),
-    });
+    }));
 
     const data = await readGoogleResponse(response);
 
@@ -197,7 +212,7 @@ export async function searchGoogleAdsLocations(
                 data,
                 `Google location lookup failed with HTTP ${response.status}.`,
             ),
-            502,
+            response.status === 429 ? 429 : 502,
             data,
         );
     }
@@ -253,6 +268,7 @@ export async function searchGoogleAdsLocations(
         count: locations.length,
         locations,
     };
+    }, 30_000);
 }
 // ==========================================
 // 2. GOOGLE ADS LANGUAGE LOOKUP

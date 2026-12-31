@@ -129,6 +129,18 @@ export type CreativeAspectRatio = (typeof CREATIVE_ASPECT_RATIOS)[number];
 
 export type CreativePlatform = (typeof CREATIVE_PLATFORMS)[number];
 
+export const CREATIVE_CAMPAIGN_OBJECTIVES = [
+  "AWARENESS",
+  "TRAFFIC",
+  "ENGAGEMENT",
+  "LEADS",
+  "SALES",
+  "APP_PROMOTION",
+] as const;
+
+export type CreativeCampaignObjective =
+  (typeof CREATIVE_CAMPAIGN_OBJECTIVES)[number];
+
 /**
 
  * Backward-compatible alias.
@@ -165,6 +177,32 @@ export interface CreativeBrandContext {
   websiteUrl?: string;
 
   productHint?: string;
+
+  /** Advertiser-supplied business information used to ground visual generation. */
+  businessDescription?: string;
+
+  industry?: string;
+
+  businessModel?: string;
+
+  targetCustomer?: string;
+
+  differentiator?: string;
+
+  workflow?: string;
+
+  offer?: string;
+
+  keyMessage?: string;
+
+  /** Operational service areas are descriptive context, never campaign targeting. */
+  serviceAreas?: string[];
+
+  /** Public HTTPS image references explicitly selected by the advertiser. */
+  referenceImageUrls?: string[];
+
+  /** Optional brand palette explicitly accepted by the advertiser. */
+  brandColors?: string[];
 }
 
 /**
@@ -335,6 +373,12 @@ export interface MetaCreativePack {
 
 /* -------------------------------------------------------------------------- */
 
+export interface GeneratedGoogleExtension {
+  id: string;
+  extensionType: "CALLOUT";
+  text: string;
+}
+
 export interface GeneratedVariation {
   id: string;
 
@@ -343,6 +387,9 @@ export interface GeneratedVariation {
   name: string;
 
   kind: CreativeKind;
+
+  /** True when the user requested media without generated ad copy. */
+  mediaOnly?: boolean;
 
   prompt: string;
 
@@ -372,9 +419,25 @@ export interface GeneratedVariation {
 
   media?: GeneratedMedia | null;
 
+  /** Still image used by the free browser-based motion-video builder. */
+  motionSourceMedia?: GeneratedMedia | null;
+  /** Distinct campaign-grounded still frames used in order by the local storyboard renderer. */
+  motionSceneMedia?: GeneratedMedia[];
+
+  /** A non-fatal media-stage failure; generated text/copy remains usable. */
+  mediaGenerationError?: {
+    provider: string;
+    code: string;
+    message: string;
+    statusCode?: number;
+  };
+
   googlePack?: GoogleCreativePack;
 
   metaPack?: MetaCreativePack;
+
+  /** Standalone Google Ads extension recommendations for the Asset Library. */
+  googleExtensions?: GeneratedGoogleExtension[];
 
   provider: AiTextProvider;
 
@@ -408,15 +471,26 @@ export interface GenerateCreativeBody {
 
   campaignType?: GoogleCampaignType;
 
+  campaignObjective?: CreativeCampaignObjective;
+
   demandGenFormat?: GoogleDemandGenFormat;
 
   platforms?: CreativePlatform[];
 
   numberOfVariations?: 1 | 2 | 3;
 
+  /** Number of distinct AI copy options requested per supported field. */
+  copyOptionCount?: 4 | 5 | 8 | 10 | 15;
+
   brandContext?: CreativeBrandContext;
 
   textOnly?: boolean;
+
+  /** Generate the requested image/video without ad copy or platform packs. */
+  mediaOnly?: boolean;
+
+  /** Standalone AI Creative Studio may request factual Google Callout suggestions. */
+  includeGoogleExtensions?: boolean;
 
   /** Campaign formats for which AI creatives are requested. */
 
@@ -531,9 +605,9 @@ export interface CreativeAssetGenerationRequest {
 
   requestedCount: number;
 
-  /** Current AI image-generation workflow supports IMAGE only. */
+  /** VIDEO assets are rendered locally from AI-generated storyboard frames. */
 
-  mediaType: "IMAGE";
+  mediaType: "IMAGE" | "VIDEO";
 
   aspectRatio: CreativeAspectRatio;
 }
@@ -557,6 +631,15 @@ export interface GeneratedCreativeAsset {
   name: string;
 
   media: GeneratedMedia;
+
+  /** The expected output kind; VIDEO media is rendered in the browser from these frames. */
+  mediaType?: "IMAGE" | "VIDEO";
+
+  /** Ordered AI-generated still frames for a locally rendered video asset. */
+  motionSceneMedia?: GeneratedMedia[];
+
+  /** Non-fatal local render failure; the still storyboard remains reviewable. */
+  mediaGenerationError?: string;
 
   prompt: string;
 
@@ -675,6 +758,9 @@ export interface GeneratedCapabilityCopy {
   adFormat: string;
 
   texts: GeneratedCapabilityCopyText[];
+
+  /** Optional Google extension suggestions generated only when explicitly requested. */
+  googleExtensions?: GeneratedGoogleExtension[];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -716,6 +802,9 @@ export interface CreativeInstructionSummary {
 /** Legacy generic copy contract retained for existing service callers. */
 
 export interface GeneratedCopy {
+  /** Non-promotional Google callouts based only on supplied creative context. */
+  googleCallouts: string[];
+
   headline: string;
 
   primaryText: string;
@@ -761,6 +850,9 @@ export interface CreativeGenerationResult {
   generatedCount: number;
 
   failedCount: number;
+
+  /** Media failures are separate from successfully generated copy variations. */
+  failedMediaCount: number;
 
   partialSuccess: boolean;
 
@@ -810,6 +902,9 @@ export interface GenerateCreativeResponse {
   generatedCount: number;
 
   failedCount: number;
+
+  /** Media failures are separate from successfully generated copy variations. */
+  failedMediaCount: number;
 
   partialSuccess: boolean;
 

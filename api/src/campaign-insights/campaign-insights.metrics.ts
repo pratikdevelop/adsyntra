@@ -3,18 +3,19 @@ import type { CampaignInsightMetrics, CampaignInsightProvider } from "./campaign
 type JsonRecord = Record<string, unknown>;
 
 const META_CONVERSION_ACTIONS = new Set([
-  "purchase", "omni_purchase", "lead", "lead_grouped", "complete_registration",
-  "contact", "submit_application", "subscribe", "schedule", "start_trial",
+  "purchase", "lead", "complete_registration", "contact", "submit_application",
+  "subscribe", "schedule", "start_trial", "app_install",
 ]);
 const META_NON_CONVERSION_ACTIONS = new Set([
-  "link_click", "outbound_click", "landing_page_view", "page_view",
-  "view_content", "post_engagement", "post_reaction", "comment", "like",
-  "video_view", "thruplay", "onsite_conversion.messaging_conversation_started_7d",
+  "link_click", "outbound_click", "landing_page_view", "page_view", "view_content",
+  "add_to_cart", "add_to_wishlist", "add_payment_info", "initiate_checkout", "search",
+  "post_engagement", "post_reaction", "comment", "like", "video_view", "thruplay",
+  "onsite_conversion.messaging_conversation_started_7d",
 ]);
 const META_OBJECTIVE_ACTIONS: Record<string, Set<string>> = {
-  OUTCOME_SALES: new Set(["purchase", "omni_purchase"]),
-  OUTCOME_LEADS: new Set(["lead", "lead_grouped", "complete_registration", "contact", "submit_application", "schedule"]),
-  OUTCOME_APP_PROMOTION: new Set(["purchase", "omni_purchase", "complete_registration", "start_trial"]),
+  OUTCOME_SALES: new Set(["purchase"]),
+  OUTCOME_LEADS: new Set(["lead", "complete_registration", "contact", "submit_application", "schedule"]),
+  OUTCOME_APP_PROMOTION: new Set(["purchase", "complete_registration", "start_trial", "app_install"]),
 };
 
 function asRecord(value: unknown): JsonRecord {
@@ -51,18 +52,25 @@ function ratio(numerator: number | null, denominator: number | null, multiplier 
 function normalizeMetaActionType(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const raw = value.trim().toLowerCase();
+  // Meta exposes grouped and source-specific aliases for the same event.
+  // Canonicalize grouped aliases so they cannot be added on top of the event.
+  if (raw === "omni_purchase" || raw.endsWith(".omni_purchase") || raw.endsWith("_omni_purchase")) return "purchase";
+  if (raw === "lead_grouped" || raw.endsWith(".lead_grouped") || raw.endsWith("_lead_grouped")) return "lead";
+  if (raw === "omni_app_install" || raw === "mobile_app_install" || raw.endsWith(".omni_app_install")) return "app_install";
   if (META_CONVERSION_ACTIONS.has(raw) || META_NON_CONVERSION_ACTIONS.has(raw)) return raw;
-  // Meta prefixes pixel/app/website events with source namespaces. Only accept
-  // a terminal event token when it is in our explicit supported action set.
-  const tokens = raw.split(/[._]/).filter(Boolean);
-  const terminal = tokens[tokens.length - 1];
-  if (terminal && META_CONVERSION_ACTIONS.has(terminal)) return terminal;
-  if (terminal && META_NON_CONVERSION_ACTIONS.has(terminal)) return terminal;
-  return null;
+
+  // Match the longest explicitly supported event suffix. This preserves
+  // multi-token events such as add_to_cart and initiate_checkout when Meta
+  // prefixes them with pixel/app/website namespaces.
+  const supportedActions = [...META_CONVERSION_ACTIONS, ...META_NON_CONVERSION_ACTIONS]
+    .sort((left, right) => right.length - left.length);
+  return supportedActions.find((action) =>
+    raw.endsWith("." + action) || raw.endsWith("_" + action),
+  ) ?? null;
 }
 
 function sumMetaActions(rows: JsonRecord[], key: string, objective?: string | null): number | null {
-  if (!rows.length) return null;
+  if (!rows.length || objective === null) return null;
   let fieldPresent = false;
   let recognizedAction = false;
   let unknownValue = false;
@@ -71,15 +79,18 @@ function sumMetaActions(rows: JsonRecord[], key: string, objective?: string | nu
   const normalizedObjective = objective?.trim().toUpperCase() ?? "";
   const objectiveActions = normalizedObjective ? META_OBJECTIVE_ACTIONS[normalizedObjective] : undefined;
 
-  // Objectives whose optimization outcome is not a conversion do not provide
-  // a defensible generic CPA/ROAS conversion denominator.
-  if (normalizedObjective && !objectiveActions && /^(OUTCOME_AWARENESS|OUTCOME_ENGAGEMENT|OUTCOME_TRAFFIC|BRAND_AWARENESS|LINK_CLICKS|POST_ENGAGEMENT)$/.test(normalizedObjective)) {
-    return null;
-  }
+  // A supplied but unsupported objective cannot safely select a conversion event.
+  if (normalizedObjective && !objectiveActions) return null;
 
   for (const row of rows) {
-    if (!Array.isArray(row[key])) continue;
+    if (!Array.isArray(row[key])) {
+      // Every daily row must report the requested action field; otherwise a
+      // partial sum could be mistaken for a complete period total.
+      unknownAction = true;
+      continue;
+    }
     fieldPresent = true;
+    const rowTotals = new Map<string, number>();
     for (const item of row[key] as unknown[]) {
       const action = asRecord(item);
       const normalized = normalizeMetaActionType(action.action_type);
@@ -99,9 +110,15 @@ function sumMetaActions(rows: JsonRecord[], key: string, objective?: string | nu
       }
       recognizedAction = true;
       const value = numberOrNull(action.value);
-      if (value === null) unknownValue = true;
-      else total += value;
+      if (value === null) {
+        unknownValue = true;
+        continue;
+      }
+      // Grouped (omni/lead) and source-specific Meta action aliases overlap.
+      // Count one canonical event per day instead of adding duplicate aliases.
+      rowTotals.set(normalized, Math.max(rowTotals.get(normalized) ?? 0, value));
     }
+    for (const value of rowTotals.values()) total += value;
   }
   if (!fieldPresent || unknownAction || unknownValue) return null;
   return recognizedAction ? total : 0;
@@ -112,7 +129,7 @@ export function buildCampaignInsightMetrics(
   rows: JsonRecord[],
   provider: CampaignInsightProvider,
   aggregate: JsonRecord | null = null,
-  objective: string | null = null,
+  objective?: string | null,
 ): CampaignInsightMetrics {
   if (!rows.length) {
     return {

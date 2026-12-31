@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "@clerk/nextjs";
+import { convertMetaCityRadiusUnit, getMetaCityRadiusBounds, getMetaCityRadiusError, type MetaCityDistanceUnit } from "@/features/campaign-builder/meta-location-targeting";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
 
@@ -11,6 +12,62 @@ type MetaRecoveryPagePost = {
   permalinkUrl: string | null;
   createdTime: string | null;
 };
+
+type MetaRecoveryCityBucket = "geo_locations" | "excluded_geo_locations";
+type MetaRecoveryCityTarget = { key: string; radius: string | null; distanceUnit: MetaCityDistanceUnit | null };
+function isRecoveryRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+function readMetaRecoveryCityTargets(targetingText: string): Record<MetaRecoveryCityBucket, MetaRecoveryCityTarget[]> {
+  try {
+    const root: unknown = JSON.parse(targetingText);
+    const readBucket = (bucket: MetaRecoveryCityBucket): MetaRecoveryCityTarget[] => {
+      if (!isRecoveryRecord(root)) return [];
+      const geo = root[bucket];
+      if (!isRecoveryRecord(geo) || !Array.isArray(geo.cities)) return [];
+      return geo.cities.flatMap((value) => {
+        if (!isRecoveryRecord(value) || typeof value.key !== "string") return [];
+        return [{
+          key: value.key,
+          radius: typeof value.radius === "number" || typeof value.radius === "string" ? String(value.radius) : null,
+          distanceUnit: value.distance_unit === "mile" || value.distance_unit === "kilometer" ? value.distance_unit : null,
+        }];
+      });
+    };
+    return { geo_locations: readBucket("geo_locations"), excluded_geo_locations: readBucket("excluded_geo_locations") };
+  } catch {
+    return { geo_locations: [], excluded_geo_locations: [] };
+  }
+}
+function updateMetaRecoveryCityTargetingText(
+  targetingText: string,
+  bucket: MetaRecoveryCityBucket,
+  index: number,
+  patch: { radius?: string | null; distanceUnit?: MetaCityDistanceUnit },
+): string {
+  try {
+    const root: unknown = JSON.parse(targetingText);
+    if (!isRecoveryRecord(root)) return targetingText;
+    const geo = root[bucket];
+    if (!isRecoveryRecord(geo) || !Array.isArray(geo.cities) || !isRecoveryRecord(geo.cities[index])) return targetingText;
+    const city = { ...geo.cities[index] };
+    if (patch.radius !== undefined) {
+      if (patch.radius === null || !patch.radius.trim()) {
+        delete city.radius;
+        delete city.distance_unit;
+      } else {
+        city.radius = Number(patch.radius);
+        city.distance_unit = patch.distanceUnit ?? (city.distance_unit === "mile" ? "mile" : "kilometer");
+      }
+    } else if (patch.distanceUnit !== undefined && city.radius !== undefined) {
+      city.distance_unit = patch.distanceUnit;
+    }
+    geo.cities = geo.cities.map((item, itemIndex) => itemIndex === index ? city : item);
+    return JSON.stringify(root, null, 2);
+  } catch {
+    return targetingText;
+  }
+}
 
 async function requestMetaRecoveryPagePosts(
   getToken: () => Promise<string | null>,
@@ -86,6 +143,10 @@ export default function CampaignRetryPage() {
   const [endTime, setEndTime] = useState("");
   const [billingEvent, setBillingEvent] = useState("");
   const [targetingText, setTargetingText] = useState("{}");
+  const metaRecoveryCityTargets = readMetaRecoveryCityTargets(targetingText);
+  const updateRecoveryCityTarget = (bucket: MetaRecoveryCityBucket, index: number, patch: { radius?: string | null; distanceUnit?: MetaCityDistanceUnit }) => {
+    setTargetingText((current) => updateMetaRecoveryCityTargetingText(current, bucket, index, patch));
+  };
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [creativeName, setCreativeName] = useState("");
   const [pageId, setPageId] = useState("");
@@ -241,6 +302,16 @@ export default function CampaignRetryPage() {
         requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/ad/retry`;
         requestBody = { confirm: true };
       } else if (recovery.failedStep === "Ad Set") {
+        for (const bucket of ["geo_locations", "excluded_geo_locations"] as const) {
+          for (const city of metaRecoveryCityTargets[bucket]) {
+            if (city.radius === null && city.distanceUnit === null) continue;
+            if (city.radius === null || city.distanceUnit === null) {
+              throw new Error((bucket === "geo_locations" ? "Included" : "Excluded") + " city " + city.key + " needs both a radius and distance unit.");
+            }
+            const radiusError = getMetaCityRadiusError(city.radius, city.distanceUnit, (bucket === "geo_locations" ? "Included" : "Excluded") + " city radius");
+            if (radiusError) throw new Error(radiusError + " (city key " + city.key + ").");
+          }
+        }
         let targeting: Record<string, unknown>;
         try {
           const parsed = JSON.parse(targetingText);
@@ -376,6 +447,61 @@ export default function CampaignRetryPage() {
                 {recovery.availableBillingEvents.map(event => <option key={event} value={event}>{event.replace(/_/g, " ")}</option>)}
               </select>
             </label>
+            {(metaRecoveryCityTargets.geo_locations.length > 0 || metaRecoveryCityTargets.excluded_geo_locations.length > 0) && (
+              <section className="rounded-xl border border-blue-200 bg-blue-50/50 p-4">
+                <h3 className="text-sm font-bold text-slate-900">Review city radius targeting</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-600">Meta city targets accept 17–80 km or 10–50 miles. Adjust only the radius/unit below; city keys and all other targeting settings are preserved.</p>
+                {(["geo_locations", "excluded_geo_locations"] as const).map((bucket) => {
+                  const cities = metaRecoveryCityTargets[bucket];
+                  if (!cities.length) return null;
+                  const label = bucket === "geo_locations" ? "Included cities" : "Excluded cities";
+                  return (
+                    <div key={bucket} className="mt-4 space-y-3">
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-600">{label}</p>
+                      {cities.map((city, index) => {
+                        const unit = city.distanceUnit ?? "kilometer";
+                        const bounds = getMetaCityRadiusBounds(unit);
+                        const radiusError = city.radius === null && city.distanceUnit === null
+                          ? null
+                          : city.radius === null
+                            ? "Choose a radius value before saving a distance unit."
+                            : city.distanceUnit === null
+                              ? "Choose kilometers or miles for this saved radius."
+                              : getMetaCityRadiusError(city.radius, city.distanceUnit);
+                        return (
+                          <div key={bucket + ":" + city.key + ":" + index} className="grid gap-2 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_120px_140px] sm:items-end">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-800">{city.key}</p>
+                              <p className="text-[11px] text-slate-500">Meta city location key</p>
+                            </div>
+                            <label className="block text-xs font-semibold text-slate-700">Radius
+                              <input type="number" min={bounds.min} max={bounds.max} step="0.1" value={city.radius ?? ""}
+                                onChange={(event) => updateRecoveryCityTarget(bucket, index, { radius: event.target.value || null, distanceUnit: unit })}
+                                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal" />
+                            </label>
+                            <label className="block text-xs font-semibold text-slate-700">Unit
+                              <select value={unit} disabled={city.radius === null}
+                                onChange={(event) => {
+                                  const nextUnit = event.target.value as MetaCityDistanceUnit;
+                                  updateRecoveryCityTarget(bucket, index, {
+                                    radius: city.radius === null ? null : convertMetaCityRadiusUnit(city.radius, unit, nextUnit),
+                                    distanceUnit: nextUnit,
+                                  });
+                                }}
+                                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm font-normal">
+                                <option value="kilometer">Kilometers</option>
+                                <option value="mile">Miles</option>
+                              </select>
+                            </label>
+                            {radiusError && <p className="sm:col-span-3 text-[11px] text-rose-700">{radiusError}</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </section>
+            )}
             <div className="rounded-xl border border-slate-200 p-4">
               <button type="button" onClick={() => setShowAdvanced(value => !value)} className="text-sm font-semibold text-slate-700">{showAdvanced ? "Hide" : "Show"} advanced targeting settings</button>
               {showAdvanced && <div className="mt-3"><p className="mb-2 text-xs text-slate-500">Edit the saved Meta targeting object only if required. The existing campaign itself will not be recreated.</p><textarea value={targetingText} onChange={e => setTargetingText(e.target.value)} rows={9} spellCheck={false} className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs text-green-200" /></div>}

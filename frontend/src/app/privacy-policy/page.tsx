@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   robots: { index: true, follow: true },
 };
 
-const lastUpdated = "28 December 2026";
+const lastUpdated = "29 December 2026";
 
 export default function PrivacyPolicyPage() {
   return (
@@ -202,16 +202,20 @@ export default function PrivacyPolicyPage() {
           </li>
           <li>
             <strong>AI features:</strong> depending on the feature, the
-            configured model provider may process the business-profile fields,
-            advertiser-provided campaign brief or instructions, limited public
-            website evidence excerpts, creative brief, template facts or
-            aggregated campaign-performance context needed to generate the
-            requested result. AdSyntra does not intentionally send provider
-            access/refresh tokens, API keys, passwords or raw customer/contact
-            lists to text-AI tasks. Gateway checks reject common
+            configured text or image-generation provider may process the
+            business-profile fields, advertiser-provided campaign brief or
+            instructions, limited public website evidence excerpts, creative
+            brief and image-generation prompt, selected product or style
+            details, template facts or aggregated campaign-performance
+            context needed to generate the requested result. AdSyntra does not
+            intentionally include provider access/refresh tokens, API keys, passwords
+            or raw customer/contact lists in AI prompt or task-payload content.
+            Server-side provider credentials used to authenticate outbound
+            requests are supplied only in provider authorization headers and
+            are not included in prompts. Input screening rejects common
             credential fields, token formats and structured contact-list
-            inputs before model calls, and discard responses that contain
-            prohibited credentials or raw contact-list data. These checks
+            inputs before text or image requests. Text-AI responses containing prohibited
+            credentials or raw contact-list data are discarded. These checks
             cannot identify every secret pasted into ordinary text.
             Do not submit passwords, credentials, customer contact lists or
             information you are not authorized to share. The configured model
@@ -288,12 +292,12 @@ export default function PrivacyPolicyPage() {
           application-record retention rules.
         </p>
         <p>
-          Model-provider processing and retention are separate from AdSyntra's
-          application-side caches and telemetry. Provider-side retention,
-          deletion and model-training controls depend on the exact configured
-          provider/model and its applicable terms and settings; AdSyntra does
-          not represent that every provider immediately deletes submitted
-          inputs.
+          Model-provider processing and retention, including image-generation
+          providers, are separate from AdSyntra's application-side caches and
+          telemetry. Provider-side retention, deletion and model-training
+          controls depend on the exact configured provider/model and its
+          applicable terms and settings; AdSyntra does not represent that
+          every provider immediately deletes submitted inputs.
         </p>
       </LegalSection>
 

@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TextField } from "@mui/material";
 import { useAuth } from "@clerk/nextjs";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
+import { createExtensionAsset, createTextAsset, uploadAsset } from "@/lib/asset-library-api";
+import { renderMotionVideo } from "@/lib/motion-video-builder";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -62,6 +64,89 @@ type ConnectionResponse = {
   providers?: Partial<Record<ProviderName, Partial<ConnectionState>>>;
 };
 
+type SavedBusinessProfile = {
+  businessName?: string;
+  websiteUrl?: string;
+  description?: string;
+  businessModel?: string;
+  industry?: { code?: string; label?: string };
+  serviceAreas?: string[];
+  marketingContext?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+  };
+};
+
+type SavedBusinessProfileResponse = {
+  success?: boolean;
+  profile?: SavedBusinessProfile | null;
+  message?: string;
+};
+
+type WebsiteProductCandidate = {
+  type: string;
+  name: string;
+  description: string | null;
+  url: string | null;
+  price: string | null;
+  currency: string | null;
+  brand: string | null;
+  category: string | null;
+};
+
+type WebsiteImageCandidate = {
+  url: string;
+  alt: string | null;
+  source: "OPEN_GRAPH" | "IMAGE" | "STRUCTURED_DATA" | string;
+  pageTitle: string | null;
+};
+
+type WebsiteContextResponse = {
+  success: boolean;
+  websiteUrl: string | null;
+  status: string;
+  pagesAnalyzed: number;
+  siteTitle: string | null;
+  siteDescription: string | null;
+  suggestedProductOrService: string | null;
+  productCandidates: WebsiteProductCandidate[];
+  imageCandidates: WebsiteImageCandidate[];
+  brandColors: string[];
+  limitations: string[];
+  message?: string;
+};
+
+type SavedTemplateFinderContext = {
+  businessName?: string;
+  businessDescription?: string;
+  websiteUrl?: string;
+  personalization?: {
+    productOrService?: string;
+    targetCustomer?: string;
+    differentiator?: string;
+    workflow?: string;
+    offer?: string;
+  };
+};
+
+type SavedTemplateFinderContextResponse = {
+  success?: boolean;
+  context?: SavedTemplateFinderContext | null;
+  message?: string;
+};
+
+type CreativeCampaignObjective =
+  | "AWARENESS"
+  | "TRAFFIC"
+  | "ENGAGEMENT"
+  | "LEADS"
+  | "SALES"
+  | "APP_PROMOTION";
+
+type MetaCreativeFormat = "SINGLE_IMAGE" | "SINGLE_VIDEO" | "CAROUSEL";
+
 type GeneratedMedia = {
   type: "IMAGE" | "VIDEO";
   url: string;
@@ -117,11 +202,18 @@ type MetaCreativePack = {
   validationWarnings?: string[];
 };
 
+type GeneratedGoogleExtension = {
+  id: string;
+  extensionType: "CALLOUT";
+  text: string;
+};
+
 type CreativeVariation = {
   id: string;
   generationId?: string;
   name: string;
   kind: "IMAGE" | "VIDEO";
+  mediaOnly?: boolean;
   prompt: string;
   headline: string;
   primaryText: string;
@@ -134,8 +226,17 @@ type CreativeVariation = {
   previewLabel: string;
   generatedAt: string;
   media?: GeneratedMedia | null;
+  motionSourceMedia?: GeneratedMedia | null;
+  motionSceneMedia?: GeneratedMedia[];
+  mediaGenerationError?: {
+    provider: string;
+    code: string;
+    message: string;
+    statusCode?: number;
+  };
   googlePack?: GoogleCreativePack;
   metaPack?: MetaCreativePack;
+  googleExtensions?: GeneratedGoogleExtension[];
   brandIdentity?: CreativeBrandIdentity;
   provider: "groq" | "openai";
   imageProvider?: string;
@@ -152,6 +253,9 @@ type GeneratedCreativeAsset = {
   assetIndex: number;
   name: string;
   media: GeneratedMedia;
+  mediaType?: "IMAGE" | "VIDEO";
+  motionSceneMedia?: GeneratedMedia[];
+  mediaGenerationError?: string;
   prompt: string;
   generatedAt: string;
 };
@@ -170,6 +274,7 @@ type GeneratedCapabilityCopy = {
   campaignType: string;
   adFormat: string;
   texts: GeneratedCapabilityText[];
+  googleExtensions?: GeneratedGoogleExtension[];
 };
 
 type GenerateCreativeResponse = {
@@ -198,6 +303,7 @@ type GenerateCreativeResponse = {
   requestedCount?: number;
   generatedCount?: number;
   failedCount?: number;
+  failedMediaCount?: number;
   partialSuccess?: boolean;
   errors?: Array<{
     variationIndex?: number;
@@ -292,6 +398,151 @@ function formatCta(value: string): string {
   return value.replaceAll("_", " ");
 }
 
+function sanitizeAssetFileName(value: string, extension: string): string {
+  const safeName = value
+    .normalize("NFKC")
+    .replace(/[\\/:*?"<>|\u0000-\u001F]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/[. ]+$/g, "")
+    .trim()
+    .slice(0, 120);
+
+  return `${safeName || "ai-creative"}.${extension}`;
+}
+
+async function generatedMediaToFile(
+  mediaUrl: string,
+  name: string,
+  fallbackMimeType?: string,
+): Promise<File> {
+  // fetch supports data URLs and same-origin blob URLs. Remote URLs require
+  // the media host to permit browser CORS access.
+  const response = await fetch(mediaUrl);
+  if (!response.ok) {
+    throw new Error("Unable to read generated media. Please regenerate or retry.");
+  }
+
+  const blob = await response.blob();
+  const declaredMimeType = blob.type || fallbackMimeType || "image/png";
+  const mimeType = declaredMimeType.split(";")[0]?.trim().toLowerCase();
+  if (!mimeType) {
+    throw new Error("The generated media has an invalid MIME type.");
+  }
+  const extensionByMimeType: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "video/mp4": "mp4",
+    "video/quicktime": "mov",
+    "video/webm": "webm",
+  };
+  const extension = extensionByMimeType[mimeType.toLowerCase()];
+  if (!extension) {
+    throw new Error(`Unsupported generated media type: ${mimeType}`);
+  }
+
+  return new File([blob], sanitizeAssetFileName(name, extension), {
+    type: mimeType,
+  });
+}
+
+
+function toMotionVideoAspectRatio(
+  ratio: CreativeAspectRatio,
+): "16:9" | "9:16" | "1:1" | "4:5" {
+  return ratio === "16:9" || ratio === "9:16" || ratio === "1:1" || ratio === "4:5"
+    ? ratio
+    : "16:9";
+}
+
+async function renderVariationMotionVideo(
+  variation: CreativeVariation,
+  durationSeconds: 10 | 15 | 20 = 10,
+  audioContext?: AudioContext,
+  includeBackgroundMusic = true,
+): Promise<CreativeVariation> {
+  const source = variation.motionSourceMedia;
+  const sceneMedia = (variation.motionSceneMedia ?? [])
+    .filter((item) => Boolean(item?.url) && !item.isPlaceholder)
+    .slice(0, 3);
+  const imageUrls = sceneMedia.length
+    ? sceneMedia.map((item) => item.url)
+    : source?.url && !source.isPlaceholder
+      ? [source.url]
+      : [];
+  if (imageUrls.length === 0) {
+    throw new Error("The campaign-matched storyboard images are missing. Regenerate the source scenes or upload a real product image.");
+  }
+
+  const media = await renderMotionVideo({
+    imageUrl: imageUrls[0],
+    imageUrls,
+    aspectRatio: toMotionVideoAspectRatio(variation.aspectRatio),
+    headline: variation.headline,
+    callToAction: variation.callToAction,
+    durationSeconds,
+    showTextOverlay: !variation.mediaOnly,
+    includeBackgroundMusic,
+    audioContext,
+  });
+  const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
+    (warning) => !warning.toLowerCase().includes("no generated video is attached"),
+  );
+
+  return {
+    ...variation,
+    media,
+    mediaGenerationError: undefined,
+    metaPack: variation.metaPack
+      ? { ...variation.metaPack, validationWarnings }
+      : variation.metaPack,
+  };
+}
+
+function buildWebsiteCreativeBrief(input: {
+  research: WebsiteContextResponse;
+  businessName: string;
+  websiteUrl: string;
+  productHint: string;
+  businessDescription: string;
+  industry: string;
+  targetAudience: string;
+  differentiator: string;
+  campaignObjective: CreativeCampaignObjective | "";
+  creativeStyle: string;
+  creativeKind: "IMAGE" | "VIDEO";
+  offerDetails: string;
+  keyMessage: string;
+  selectedWebsiteImageCount: number;
+}): string {
+  const products = input.research.productCandidates
+    .slice(0, 3)
+    .map((item) => [item.name, item.description, item.category ? `Category: ${item.category}` : ""]
+      .filter(Boolean).join(" — "));
+  const product = input.productHint.trim() || input.research.suggestedProductOrService || products[0] || "the business's main offering";
+  const sections = [
+    `Create a ${input.creativeKind === "VIDEO" ? "short-form advertising video concept" : "high-quality advertising image"} for ${input.businessName.trim() || input.research.siteTitle || "this business"}.`,
+    `Website: ${input.websiteUrl}. Use the website analysis below as the source of truth for the brand and what is actually being sold.`,
+    `Product or service to feature: ${product}.`,
+    products.length > 1 ? `Other verified website offerings: ${products.slice(1).join("; ")}.` : "",
+    input.businessDescription.trim() || input.research.siteDescription
+      ? `Business context: ${input.businessDescription.trim() || input.research.siteDescription}.` : "",
+    input.industry.trim() ? `Industry: ${input.industry}.` : "",
+    input.targetAudience.trim() ? `Intended audience: ${input.targetAudience}.` : "",
+    input.differentiator.trim() ? `Distinctive value: ${input.differentiator}.` : "",
+    input.campaignObjective ? `Campaign objective: ${input.campaignObjective.replace(/_/g, " ").toLowerCase()}.` : "",
+    input.keyMessage.trim() ? `Main message to communicate: ${input.keyMessage}.` : "",
+    input.offerDetails.trim() ? `Advertiser-provided offer (use exactly as written): ${input.offerDetails}.` : "",
+    `Visual direction: ${input.creativeStyle}. Match the real product/service, brand character and visual language shown on the website. Make the featured offering immediately recognizable, with a clear focal point and an intentional ad-ready composition.`,
+    input.selectedWebsiteImageCount > 0
+      ? `Use the ${input.selectedWebsiteImageCount} selected website image(s) as visual references. Preserve the real product's appearance; do not substitute an unrelated stock product.`
+      : "Do not use unrelated generic stock imagery; depict the actual offering described by the website evidence.",
+    "Keep the design polished, legible at the selected ad placement, and focused on one clear message. Do not invent product features, prices, discounts, guarantees, ratings, certifications or results. Avoid fabricated logos, UI, badges and unsupported claims.",
+  ].filter(Boolean);
+  return sections.join("\n\n").slice(0, 2000);
+}
+
 function Page() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
@@ -307,7 +558,30 @@ function Page() {
   const [businessName, setBusinessName] = useState("");
   const [productHint, setProductHint] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [businessDescription, setBusinessDescription] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [businessModel, setBusinessModel] = useState("");
+  const [targetAudience, setTargetAudience] = useState("");
+  const [differentiator, setDifferentiator] = useState("");
+  const [customerWorkflow, setCustomerWorkflow] = useState("");
+  const [offerDetails, setOfferDetails] = useState("");
+  const [keyMessage, setKeyMessage] = useState("");
+  const [serviceAreas, setServiceAreas] = useState<string[]>([]);
+  const [campaignObjective, setCampaignObjective] = useState<CreativeCampaignObjective | "">("");
+  const [savedBusinessContextNotice, setSavedBusinessContextNotice] = useState("");
+  const [websiteResearchLoading, setWebsiteResearchLoading] = useState(false);
+  const [websiteResearchError, setWebsiteResearchError] = useState("");
+  const [websiteResearch, setWebsiteResearch] = useState<WebsiteContextResponse | null>(null);
+  const websiteGeneratedCreativePromptRef = useRef("");
+  const creativePromptManuallyEditedRef = useRef(false);
+  const [selectedReferenceImageUrls, setSelectedReferenceImageUrls] = useState<string[]>([]);
+  const [useDiscoveredBrandColors, setUseDiscoveredBrandColors] = useState(false);
+  const [metaCreativeFormat, setMetaCreativeFormat] = useState<MetaCreativeFormat>("SINGLE_IMAGE");
+  const [metaCarouselCardCount, setMetaCarouselCardCount] = useState(3);
+  const manualBusinessContextEditsRef = useRef<Set<string>>(new Set());
+  const businessContextHydratedRef = useRef(false);
   const [creativeStyle, setCreativeStyle] = useState("Premium lifestyle");
+  const [creativeKind, setCreativeKind] = useState<"IMAGE" | "VIDEO">("IMAGE");
   const [creativeAspectRatio, setCreativeAspectRatio] =
     useState<CreativeAspectRatio>("1:1");
   const [googleCreativeAspectRatio, setGoogleCreativeAspectRatio] =
@@ -319,7 +593,11 @@ function Page() {
   const [generatePmaxLogoConcepts, setGeneratePmaxLogoConcepts] =
     useState(false);
   const [numberOfVariations, setNumberOfVariations] = useState<1 | 2 | 3>(2);
+  const [copyOptionCount, setCopyOptionCount] = useState<4 | 5 | 8 | 10 | 15>(5);
+  const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
+  const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
   const [textOnly, setTextOnly] = useState(false);
+  const [mediaOnly, setMediaOnly] = useState(false);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
@@ -332,6 +610,7 @@ function Page() {
     requestedCount?: number;
     generatedCount?: number;
     failedCount?: number;
+    failedMediaCount?: number;
   } | null>(null);
 
   const [creativeVariations, setCreativeVariations] = useState<CreativeVariation[]>([]);
@@ -342,11 +621,287 @@ function Page() {
     useState<CreativeBrandIdentity | null>(null);
   const [assetErrors, setAssetErrors] = useState<NonNullable<GenerateCreativeResponse["assetErrors"]>>([]);
   const [selectedCreativeId, setSelectedCreativeId] = useState<string | null>(null);
+  const [savingAsset, setSavingAsset] = useState(false);
+  const [renderingMotionIds, setRenderingMotionIds] = useState<string[]>([]);
+  const assetSaveLockRef = useRef(false);
+  const motionAudioContextRef = useRef<AudioContext | null>(null);
+  const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
+  const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
+  const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
+  const [savedVariationExtensionIds, setSavedVariationExtensionIds] = useState<string[]>([]);
+  const [savedCapabilityExtensionIds, setSavedCapabilityExtensionIds] = useState<string[]>([]);
+  const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
+  const [assetSaveMessage, setAssetSaveMessage] = useState("");
 
   const selectedVariation = useMemo(
     () => creativeVariations.find((item) => item.id === selectedCreativeId) ?? null,
     [creativeVariations, selectedCreativeId],
   );
+
+  const saveSelectedVariationToAssets = async () => {
+    if (!selectedVariation || assetSaveLockRef.current || savedVariationIds.includes(selectedVariation.id)) {
+      return;
+    }
+
+    assetSaveLockRef.current = true;
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      if (typeof getToken !== "function") {
+        throw new Error("Authentication is not ready. Please sign in again.");
+      }
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+
+      const variationGenerationId =
+        selectedVariation.generationId || generationMeta?.generationId || selectedVariation.id;
+      const mediaUrl = selectedVariation.media?.url || selectedVariation.url;
+      const hasSaveableMedia = Boolean(mediaUrl && !selectedVariation.media?.isPlaceholder);
+      const copySections = [
+        selectedVariation.headline.trim()
+          ? `Headline:\n${selectedVariation.headline.trim()}`
+          : "",
+        selectedVariation.primaryText.trim()
+          ? `Primary text:\n${selectedVariation.primaryText.trim()}`
+          : "",
+        selectedVariation.callToAction.trim()
+          ? `Call to action:\n${selectedVariation.callToAction.trim()}`
+          : "",
+        ...(selectedVariation.googlePack
+          ? [
+              selectedVariation.googlePack.headlines.length
+                ? `Google headlines:\n${selectedVariation.googlePack.headlines.join("\n")}`
+                : "",
+              selectedVariation.googlePack.longHeadlines.length
+                ? `Google long headlines:\n${selectedVariation.googlePack.longHeadlines.join("\n")}`
+                : "",
+              selectedVariation.googlePack.descriptions.length
+                ? `Google descriptions:\n${selectedVariation.googlePack.descriptions.join("\n")}`
+                : "",
+            ]
+          : []),
+        ...(selectedVariation.metaPack
+          ? [
+              selectedVariation.metaPack.primaryTexts.length
+                ? `Meta primary texts:\n${selectedVariation.metaPack.primaryTexts.join("\n")}`
+                : "",
+              selectedVariation.metaPack.headlines.length
+                ? `Meta headlines:\n${selectedVariation.metaPack.headlines.join("\n")}`
+                : "",
+              selectedVariation.metaPack.descriptions.length
+                ? `Meta descriptions:\n${selectedVariation.metaPack.descriptions.join("\n")}`
+                : "",
+            ]
+          : []),
+        ...generatedCapabilityCopies.flatMap((copy) =>
+          copy.texts
+            .map((item) => item.text.trim())
+            .filter(Boolean)
+            .map((value) => `${copy.platform} · ${copy.adFormat} copy:\n${value}`),
+        ),
+      ].filter(Boolean);
+
+      const textContent = copySections.join("\n\n").trim();
+      const googleExtensions = selectedVariation.googleExtensions ?? [];
+      if (!hasSaveableMedia && !textContent && googleExtensions.length === 0) {
+        throw new Error("This variation has no media or copy to save.");
+      }
+
+      const saveErrors: string[] = [];
+      const savedParts: string[] = [];
+
+      // Save media independently. A codec MIME parameter must not prevent copy from saving.
+      const needsMediaSave =
+        hasSaveableMedia && !savedVariationMediaIds.includes(selectedVariation.id);
+      let mediaSaved = !needsMediaSave;
+      if (needsMediaSave && mediaUrl) {
+        try {
+          const file = await generatedMediaToFile(
+            mediaUrl,
+            selectedVariation.name,
+            selectedVariation.media?.mimeType,
+          );
+          await uploadAsset(token, {
+            name: selectedVariation.name,
+            kind: selectedVariation.kind === "VIDEO" ? "VIDEO" : "IMAGE",
+            file,
+            origin: "AI_STUDIO",
+            prompt: selectedVariation.prompt,
+            platformTargets: selectedVariation.mediaOnly ? [] : selectedPlatforms,
+            idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:media`,
+          });
+          mediaSaved = true;
+          savedParts.push(selectedVariation.kind === "VIDEO" ? "Video" : "Image");
+          setSavedVariationMediaIds((current) =>
+            current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+          );
+        } catch (error) {
+          saveErrors.push(
+            `Media upload failed: ${error instanceof Error ? error.message : "Unable to upload media."}`,
+          );
+        }
+      }
+
+      // Copy is its own Asset Library record, so continue even when media upload failed.
+      const needsCopySave = Boolean(textContent) && !savedVariationCopyIds.includes(selectedVariation.id);
+      let copySaved = !needsCopySave;
+      if (needsCopySave) {
+        try {
+          await createTextAsset(token, {
+            name: `${selectedVariation.name} - Creative Copy`,
+            textContent,
+            origin: "AI_STUDIO",
+            prompt: selectedVariation.prompt,
+            platformTargets: selectedPlatforms,
+            googlePack: selectedVariation.googlePack ?? null,
+            idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:copy`,
+          });
+          copySaved = true;
+          savedParts.push("Ad copy");
+          setSavedVariationCopyIds((current) =>
+            current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+          );
+        } catch (error) {
+          saveErrors.push(
+            `Copy save failed: ${error instanceof Error ? error.message : "Unable to save creative copy."}`,
+          );
+        }
+      }
+
+      // Each callout is independent too; a single failure must not stop the remaining saves.
+      const savedExtensionIds = new Set(savedVariationExtensionIds);
+      for (const [index, extension] of googleExtensions.entries()) {
+        if (savedExtensionIds.has(extension.id)) continue;
+        try {
+          await createExtensionAsset(token, {
+            name: `${selectedVariation.name} - Google Callout ${index + 1}`,
+            providerExtension: {
+              extensionType: "CALLOUT",
+              text: extension.text,
+              linkText: null,
+              description1: null,
+              description2: null,
+              header: null,
+              values: [],
+              phoneNumber: null,
+              promotionTarget: null,
+              promotionCode: null,
+              discountType: null,
+              discountValue: null,
+              occasion: null,
+              currencyCode: null,
+              priceAmount: null,
+              priceQualifier: null,
+              businessName: null,
+              headline: null,
+              description: null,
+              privacyPolicyUrl: null,
+              finalUrl: null,
+              fieldNames: [],
+            },
+            origin: "AI_STUDIO",
+            prompt: selectedVariation.prompt,
+            platformTargets: ["googleAds"],
+            idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:${extension.id}:extension`,
+          });
+          savedExtensionIds.add(extension.id);
+          setSavedVariationExtensionIds((current) =>
+            current.includes(extension.id) ? current : [...current, extension.id],
+          );
+        } catch (error) {
+          saveErrors.push(
+            `Google Callout ${index + 1} failed: ${error instanceof Error ? error.message : "Unable to save extension."}`,
+          );
+        }
+      }
+
+      const extensionsSaved = googleExtensions.every((extension) =>
+        savedExtensionIds.has(extension.id),
+      );
+      if (mediaSaved && copySaved && extensionsSaved) {
+        setSavedVariationIds((current) =>
+          current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+        );
+        setAssetSaveMessage(
+          selectedVariation.mediaOnly
+            ? (selectedVariation.kind === "VIDEO" ? "Video saved to your Asset Library." : "Image saved to your Asset Library.")
+            : googleExtensions.length
+              ? "Video/media, creative copy and Google Callout extensions saved to your Asset Library."
+              : "Video/media and all available creative copy saved to your Asset Library.",
+        );
+      } else {
+        const savedSummary = savedParts.length
+          ? `Saved: ${savedParts.join(", ")}. `
+          : "";
+        setAssetSaveMessage(
+          `${savedSummary}Some items could not be saved. ${saveErrors.join(" ")} Retry Save to Assets to save the remaining items.`,
+        );
+      }
+    } catch (error) {
+      setAssetSaveMessage(
+        error instanceof Error ? error.message : "Unable to save this creative.",
+      );
+    } finally {
+      assetSaveLockRef.current = false;
+      setSavingAsset(false);
+    }
+  };
+
+  const saveGeneratedAssetToAssets = async (asset: GeneratedCreativeAsset) => {
+    if (
+      assetSaveLockRef.current ||
+      savedGeneratedAssetIds.includes(asset.id) ||
+      asset.media.isPlaceholder ||
+      !asset.media.url ||
+      (asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO")
+    ) {
+      return;
+    }
+
+    assetSaveLockRef.current = true;
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      if (typeof getToken !== "function") {
+        throw new Error("Authentication is not ready. Please sign in again.");
+      }
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+
+      const file = await generatedMediaToFile(
+        asset.media.url,
+        asset.name,
+        asset.media.mimeType,
+      );
+      const isLogo = asset.role === "LOGO" ||
+        asset.role === "SQUARE_LOGO" ||
+        asset.role === "LANDSCAPE_LOGO";
+
+      await uploadAsset(token, {
+        name: asset.name,
+        kind: isLogo ? "LOGO" : asset.mediaType === "VIDEO" ? "VIDEO" : asset.media.type,
+        file,
+        origin: "AI_STUDIO",
+        prompt: asset.prompt,
+        platformTargets: selectedPlatforms,
+        idempotencyKey: `ai-studio:${asset.generationId}:${asset.id}:media`,
+      });
+
+      setSavedGeneratedAssetIds((current) =>
+        current.includes(asset.id) ? current : [...current, asset.id],
+      );
+      setAssetSaveMessage(`"${asset.name}" saved to your Asset Library.`);
+    } catch (error) {
+      setAssetSaveMessage(
+        error instanceof Error ? error.message : "Unable to save this asset.",
+      );
+    } finally {
+      assetSaveLockRef.current = false;
+      setSavingAsset(false);
+    }
+  };
 
   /* ------------------------------------------------------------------------ */
   /* Load connected providers                                                 */
@@ -418,6 +973,122 @@ function Page() {
   }, [getToken, isLoaded, isSignedIn]);
 
   /* ------------------------------------------------------------------------ */
+  /* Load the authenticated business profile and saved Template Finder brief  */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      setSavedBusinessContextNotice("Sign in to load your saved business details.");
+      return;
+    }
+    if (businessContextHydratedRef.current) return;
+
+    let cancelled = false;
+    const loadSavedBusinessContext = async () => {
+      const profileRequest = fetch("/api/onboarding/business-profile", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as SavedBusinessProfileResponse | null;
+        if (!response.ok || !payload) {
+          throw new Error(payload?.message || "Unable to load your saved business profile.");
+        }
+        return payload.profile ?? null;
+      });
+
+      const templateContextRequest = fetch("/api/campaign-templates/context", {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      }).then(async (response) => {
+        const payload = await response.json().catch(() => null) as SavedTemplateFinderContextResponse | null;
+        if (!response.ok || !payload?.success) {
+          throw new Error(payload?.message || "Unable to load saved campaign context.");
+        }
+        return payload.context ?? null;
+      });
+
+      const [profileResult, templateContextResult] = await Promise.allSettled([
+        profileRequest,
+        templateContextRequest,
+      ]);
+      if (cancelled) return;
+
+      const profile = profileResult.status === "fulfilled" ? profileResult.value : null;
+      const templateContext = templateContextResult.status === "fulfilled"
+        ? templateContextResult.value
+        : null;
+
+      if (!profile && !templateContext) {
+        const messages = [
+          profileResult.status === "rejected" && profileResult.reason instanceof Error
+            ? profileResult.reason.message
+            : "",
+          templateContextResult.status === "rejected" && templateContextResult.reason instanceof Error
+            ? templateContextResult.reason.message
+            : "",
+        ].filter(Boolean);
+        setSavedBusinessContextNotice(
+          messages.length
+            ? "Saved business details could not be loaded. You can still fill the fields manually."
+            : "No saved business details found yet. Add the business facts below before generating.",
+        );
+        businessContextHydratedRef.current = true;
+        return;
+      }
+
+      const personalization = templateContext?.personalization;
+      const values: Record<string, string> = {
+        businessName: templateContext?.businessName || profile?.businessName || "",
+        productHint: personalization?.productOrService || profile?.marketingContext?.productOrService || "",
+        websiteUrl: templateContext?.websiteUrl || profile?.websiteUrl || "",
+        businessDescription: templateContext?.businessDescription || profile?.description || "",
+        targetAudience: personalization?.targetCustomer || profile?.marketingContext?.targetCustomer || "",
+        differentiator: personalization?.differentiator || profile?.marketingContext?.differentiator || "",
+        customerWorkflow: personalization?.workflow || profile?.marketingContext?.workflow || "",
+        offerDetails: personalization?.offer || "",
+        industry: profile?.industry?.label || profile?.industry?.code || "",
+        businessModel: profile?.businessModel || "",
+      };
+      const setters: Record<string, (value: string) => void> = {
+        businessName: setBusinessName,
+        productHint: setProductHint,
+        websiteUrl: setWebsiteUrl,
+        businessDescription: setBusinessDescription,
+        targetAudience: setTargetAudience,
+        differentiator: setDifferentiator,
+        customerWorkflow: setCustomerWorkflow,
+        offerDetails: setOfferDetails,
+        industry: setIndustry,
+        businessModel: setBusinessModel,
+      };
+      for (const [field, value] of Object.entries(values)) {
+        if (value.trim() && !manualBusinessContextEditsRef.current.has(field)) {
+          setters[field]?.(value);
+        }
+      }
+      const areas = Array.isArray(profile?.serviceAreas)
+        ? profile.serviceAreas.map((area) => area.trim()).filter(Boolean).slice(0, 8)
+        : [];
+      if (areas.length) setServiceAreas(areas);
+      setSavedBusinessContextNotice(
+        "Saved business profile and campaign details are included in the AI brief. Review or edit them before generating.",
+      );
+      businessContextHydratedRef.current = true;
+    };
+
+    void loadSavedBusinessContext().catch(() => {
+      if (!cancelled) {
+        businessContextHydratedRef.current = true;
+        setSavedBusinessContextNotice("Saved business details could not be loaded. You can still fill the fields manually.");
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoaded, isSignedIn]);
+
+  /* ------------------------------------------------------------------------ */
   /* Provider selection                                                       */
   /* ------------------------------------------------------------------------ */
 
@@ -434,8 +1105,83 @@ function Page() {
   };
 
   /* ------------------------------------------------------------------------ */
-  /* Generate creatives                                                       */
+  /* Website-grounded business context                                        */
   /* ------------------------------------------------------------------------ */
+
+  const analyzeBusinessWebsite = async () => {
+    setWebsiteResearchError("");
+    setWebsiteResearch(null);
+    setSelectedReferenceImageUrls([]);
+    setUseDiscoveredBrandColors(false);
+
+    if (!isLoaded || !isSignedIn) {
+      setWebsiteResearchError("Please sign in before analyzing a website.");
+      return;
+    }
+    if (!websiteUrl.trim() || !isValidHttpUrl(websiteUrl)) {
+      setWebsiteResearchError("Enter a valid HTTP or HTTPS website URL first.");
+      return;
+    }
+
+    try {
+      setWebsiteResearchLoading(true);
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get authentication token.");
+      const response = await fetch(`${API_BASE_URL}/api/ai-creative/website-context`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ websiteUrl: websiteUrl.trim() }),
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => null) as WebsiteContextResponse | null;
+      if (!response.ok || !payload?.success) {
+        throw new Error(payload?.message || `Website analysis failed (HTTP ${response.status}).`);
+      }
+      setWebsiteResearch(payload);
+      if (
+        !creativePromptManuallyEditedRef.current ||
+        !creativePrompt.trim() ||
+        creativePrompt.trim() === websiteGeneratedCreativePromptRef.current
+      ) {
+        const generatedBrief = buildWebsiteCreativeBrief({
+          research: payload,
+          businessName,
+          websiteUrl: websiteUrl.trim(),
+          productHint,
+          businessDescription,
+          industry,
+          targetAudience,
+          differentiator,
+          campaignObjective,
+          creativeStyle,
+          creativeKind,
+          offerDetails,
+          keyMessage,
+          selectedWebsiteImageCount: selectedReferenceImageUrls.length,
+        });
+        setCreativePrompt(generatedBrief);
+        websiteGeneratedCreativePromptRef.current = generatedBrief;
+        creativePromptManuallyEditedRef.current = false;
+      }
+    } catch (error) {
+      setWebsiteResearchError(error instanceof Error ? error.message : "Website analysis failed.");
+    } finally {
+      setWebsiteResearchLoading(false);
+    }
+  };
+
+  const applyWebsiteFindings = () => {
+    if (!websiteResearch) return;
+    if (!productHint.trim() && websiteResearch.suggestedProductOrService) {
+      setProductHint(websiteResearch.suggestedProductOrService.slice(0, 300));
+    }
+    if (!businessDescription.trim() && websiteResearch.siteDescription) {
+      setBusinessDescription(websiteResearch.siteDescription.slice(0, 800));
+    }
+  };
 
   const generateCreativeVariations = async () => {
     const prompt = creativePrompt.trim();
@@ -464,7 +1210,7 @@ function Page() {
       return;
     }
 
-    if (selectedPlatforms.length === 0) {
+    if (!mediaOnly && selectedPlatforms.length === 0) {
       setGenerationError("Connect and select at least one advertising platform.");
       return;
     }
@@ -472,6 +1218,21 @@ function Page() {
     if (websiteUrl.trim() && !isValidHttpUrl(websiteUrl)) {
       setGenerationError("Enter a valid HTTP or HTTPS website URL.");
       return;
+    }
+
+    // Prime Web Audio during the Generate click before asynchronous media generation begins.
+    if (creativeKind === "VIDEO" && includeVideoAudio && !motionAudioContextRef.current) {
+      if (typeof AudioContext === "undefined") {
+        setGenerationError("This browser does not support background audio in generated videos. Choose No audio or use a current browser.");
+        return;
+      }
+      try {
+        motionAudioContextRef.current = new AudioContext();
+        void motionAudioContextRef.current.resume().catch(() => undefined);
+      } catch (error) {
+        setGenerationError(error instanceof Error ? error.message : "Unable to initialize video audio.");
+        return;
+      }
     }
 
     try {
@@ -493,7 +1254,7 @@ function Page() {
         capabilityId: string;
         requirementId: string;
         requestedCount: number;
-        mediaType: "IMAGE";
+        mediaType: "IMAGE" | "VIDEO";
         aspectRatio: CreativeAspectRatio;
       }> = [];
       const addTarget = (
@@ -508,8 +1269,32 @@ function Page() {
         requestedCount: number,
         aspectRatio: CreativeAspectRatio,
       ) => assetRequests.push({ capabilityId, requirementId, requestedCount, mediaType: "IMAGE", aspectRatio });
+      const addVideoRequest = (
+        capabilityId: string,
+        requirementId: string,
+        aspectRatio: CreativeAspectRatio,
+      ) => assetRequests.push({ capabilityId, requirementId, requestedCount: 1, mediaType: "VIDEO", aspectRatio });
 
-      if (selectedPlatforms.includes("googleAds")) {
+      if (!mediaOnly && creativeKind === "VIDEO" && selectedPlatforms.includes("googleAds")) {
+        if (googleCampaignType === "PERFORMANCE_MAX") {
+          const capabilityId = "google-performance-max-video-assets";
+          addTarget(capabilityId, "googleAds", "PERFORMANCE_MAX", "VIDEO_ASSETS");
+          addVideoRequest(capabilityId, "google-pmax-horizontal-video", "16:9");
+          addVideoRequest(capabilityId, "google-pmax-square-video", "1:1");
+          addVideoRequest(capabilityId, "google-pmax-vertical-video", "9:16");
+        } else if (
+          googleCampaignType === "DEMAND_GEN" &&
+          googleDemandGenFormat === "VIDEO_RESPONSIVE"
+        ) {
+          const capabilityId = "google-demand-gen-video-responsive";
+          addTarget(capabilityId, "googleAds", "DEMAND_GEN", "VIDEO_RESPONSIVE");
+          addVideoRequest(capabilityId, "google-demand-gen-horizontal-video", "16:9");
+          addVideoRequest(capabilityId, "google-demand-gen-square-video", "1:1");
+          addVideoRequest(capabilityId, "google-demand-gen-vertical-video", "4:5");
+        }
+      }
+
+      if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "SEARCH") {
           addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH");
         } else if (googleCampaignType === "DISPLAY") {
@@ -551,16 +1336,39 @@ function Page() {
         }
       }
 
-      // Standalone Meta generation uses the currently tested single-image path.
-      if (selectedPlatforms.includes("metaAds")) {
-        const capabilityId = "meta-single-image";
-        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE");
+      if (
+        !mediaOnly &&
+        creativeKind === "VIDEO" &&
+        selectedPlatforms.includes("metaAds")
+      ) {
+        const capabilityId = "meta-single-video";
+        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_VIDEO");
+        const allowedVideoRatios: CreativeAspectRatio[] = ["1:1", "4:5", "9:16", "16:9"];
+        const videoRatio = allowedVideoRatios.includes(creativeAspectRatio)
+          ? creativeAspectRatio
+          : "9:16";
+        addVideoRequest(capabilityId, "meta-single-video-asset", videoRatio);
+      }
+
+      // Standalone Meta generation routes Single Image and Carousel through
+      // the same backend allowlist used by campaign-aware creative assets.
+      if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds")) {
+        const isCarousel = metaCreativeFormat === "CAROUSEL";
+        const capabilityId = isCarousel ? "meta-carousel" : "meta-single-image";
+        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", isCarousel ? "CAROUSEL" : "SINGLE_IMAGE");
         if (!textOnly) {
-          const allowedMetaRatios: CreativeAspectRatio[] = ["1:1", "4:5", "1.91:1", "9:16"];
+          const allowedMetaRatios: CreativeAspectRatio[] = isCarousel
+            ? ["1:1", "4:5"]
+            : ["1:1", "4:5", "1.91:1", "9:16"];
           const metaRatio = allowedMetaRatios.includes(creativeAspectRatio)
             ? creativeAspectRatio
             : "1:1";
-          addImageRequest(capabilityId, "meta-single-primary-image", 1, metaRatio);
+          addImageRequest(
+            capabilityId,
+            isCarousel ? "meta-carousel-card-images" : "meta-single-primary-image",
+            isCarousel ? metaCarouselCardCount : 1,
+            metaRatio,
+          );
         }
       }
 
@@ -573,19 +1381,36 @@ function Page() {
 
       const requestBody = {
         prompt,
-        creativeKind: "IMAGE" as const,
+        creativeKind,
+        includeGoogleExtensions: !mediaOnly,
+        mediaOnly,
         creativeStyle,
         aspectRatio: creativeAspectRatio,
         googleAspectRatio: googleNeedsVisual ? googleCreativeAspectRatio : creativeAspectRatio,
         campaignType: googleCampaignType,
+        campaignObjective: campaignObjective || undefined,
         demandGenFormat: googleDemandGenFormat,
-        platforms: selectedPlatforms,
+        platforms: mediaOnly ? [] : selectedPlatforms,
         numberOfVariations,
+        copyOptionCount: mediaOnly ? undefined : copyOptionCount,
         textOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
           productHint: productHint.trim() || undefined,
           websiteUrl: websiteUrl.trim() || undefined,
+          businessDescription: businessDescription.trim() || undefined,
+          industry: industry.trim() || undefined,
+          businessModel: businessModel.trim() || undefined,
+          targetCustomer: targetAudience.trim() || undefined,
+          differentiator: differentiator.trim() || undefined,
+          workflow: customerWorkflow.trim() || undefined,
+          offer: offerDetails.trim() || undefined,
+          keyMessage: keyMessage.trim() || undefined,
+          serviceAreas: serviceAreas.length ? serviceAreas : undefined,
+          referenceImageUrls: selectedReferenceImageUrls.length ? selectedReferenceImageUrls : undefined,
+          brandColors: useDiscoveredBrandColors && websiteResearch?.brandColors.length
+            ? websiteResearch.brandColors.slice(0, 6)
+            : undefined,
         },
         creativeTargets,
         assetRequests,
@@ -639,6 +1464,47 @@ function Page() {
               typeof item.media.url === "string",
           )
         : [];
+
+      // Browser recording is resource-intensive. Render video assets one at a
+      // time rather than starting several canvas/MediaRecorder pipelines at once.
+      const readyAssets: GeneratedCreativeAsset[] = [];
+      for (const asset of validAssets) {
+        if (asset.mediaType !== "VIDEO") {
+          readyAssets.push(asset);
+          continue;
+        }
+        const frames = (asset.motionSceneMedia ?? [])
+          .filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder)
+          .slice(0, 3);
+        if (frames.length === 0) {
+          readyAssets.push({
+            ...asset,
+            mediaGenerationError: asset.mediaGenerationError || "No production storyboard frames were returned for this video asset.",
+          });
+          continue;
+        }
+        try {
+          const media = await renderMotionVideo({
+            imageUrl: frames[0].url,
+            imageUrls: frames.map((frame) => frame.url),
+            aspectRatio: toMotionVideoAspectRatio(asset.media.aspectRatio),
+            headline: "",
+            callToAction: "",
+            durationSeconds: videoDurationSeconds,
+            showTextOverlay: false,
+            includeBackgroundMusic: includeVideoAudio,
+            audioContext: motionAudioContextRef.current ?? undefined,
+          });
+          readyAssets.push({ ...asset, media });
+        } catch (error) {
+          readyAssets.push({
+            ...asset,
+            mediaGenerationError: error instanceof Error
+              ? error.message.slice(0, 450)
+              : "The local video renderer could not assemble this storyboard.",
+          });
+        }
+      }
       const validCapabilityCopies = Array.isArray(data.generatedCapabilityCopies)
         ? data.generatedCapabilityCopies.filter(
             (item) =>
@@ -653,9 +1519,41 @@ function Page() {
         throw new Error("AI generation completed without creative copy, variations, or campaign assets.");
       }
 
-      setCreativeVariations(validVariations);
-      setSelectedCreativeId(validVariations[0]?.id ?? null);
-      setGeneratedAssets(validAssets);
+      let readyVariations = validVariations;
+      if (creativeKind === "VIDEO") {
+        setGenerationNotice("Campaign-matched storyboard frames ready. Assembling the multi-scene video preview in your browser...");
+        readyVariations = await Promise.all(validVariations.map(async (variation) => {
+          const hasUsableStoryboard = (variation.motionSceneMedia ?? [])
+            .some((scene) => Boolean(scene?.url) && !scene.isPlaceholder);
+          const hasUsableLegacySource = Boolean(
+            variation.motionSourceMedia?.url && !variation.motionSourceMedia.isPlaceholder,
+          );
+          if (!hasUsableStoryboard && !hasUsableLegacySource) {
+            return variation;
+          }
+          try {
+            return await renderVariationMotionVideo(
+              variation,
+              videoDurationSeconds,
+              motionAudioContextRef.current ?? undefined,
+              includeVideoAudio,
+            );
+          } catch (error) {
+            return {
+              ...variation,
+              mediaGenerationError: {
+                provider: "motion-video-builder",
+                code: "MOTION_VIDEO_RENDER_FAILED",
+                message: error instanceof Error ? error.message.slice(0, 450) : "Motion-video rendering failed.",
+              },
+            };
+          }
+        }));
+      }
+
+      setCreativeVariations(readyVariations);
+      setSelectedCreativeId(readyVariations[0]?.id ?? null);
+      setGeneratedAssets(readyAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
       setBrandIdentity(data.brandIdentity ?? null);
       setAssetErrors(Array.isArray(data.assetErrors) ? data.assetErrors : []);
@@ -665,14 +1563,27 @@ function Page() {
         imageProvider: data.imageProvider,
         generatedAt: data.generatedAt,
         requestedCount: data.requestedCount ?? numberOfVariations,
-        generatedCount: data.generatedCount ?? validVariations.length,
+        generatedCount: data.generatedCount ?? readyVariations.length,
         failedCount: data.failedCount ?? 0,
+        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type !== "VIDEO").length,
       });
 
-      setGenerationNotice(
-        data.message ||
-          `Generated ${validVariations.length} variation(s), ${validAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`,
-      );
+      const baseNotice = data.message ||
+        `Generated ${readyVariations.length} variation(s), ${readyAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
+      if (mediaOnly) {
+        setGenerationNotice(creativeKind === "VIDEO"
+          ? "Generated " + readyVariations.length + " video asset(s) without ad copy." + (includeVideoAudio ? " An original instrumental soundtrack is included." : "")
+          : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
+      } else if (creativeKind === "VIDEO") {
+        const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
+        setGenerationNotice(
+          readyVideoCount
+            ? `${baseNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from campaign-matched storyboard frames; no text-to-video API was used.`
+            : `${baseNotice} The copy is ready, but no video finished rendering. Review the storyboard frames and retry.`,
+        );
+      } else {
+        setGenerationNotice(baseNotice);
+      }
 
       if (data.errors?.length) {
         setGenerationError(
@@ -690,10 +1601,37 @@ function Page() {
         error instanceof Error ? error.message : "AI creative generation failed.",
       );
     } finally {
+      const audioContext = motionAudioContextRef.current;
+      motionAudioContextRef.current = null;
+      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       setIsGenerating(false);
     }
   };
 
+
+  const retryMotionVideo = async (variation: CreativeVariation) => {
+    if (renderingMotionIds.includes(variation.id)) return;
+    setRenderingMotionIds((current) => [...current, variation.id]);
+    let audioContext: AudioContext | undefined;
+    try {
+      if (includeVideoAudio) {
+        if (typeof AudioContext === "undefined") throw new Error("This browser does not support video background audio.");
+        audioContext = new AudioContext();
+        await audioContext.resume();
+      }
+      const updated = await renderVariationMotionVideo(variation, videoDurationSeconds, audioContext, includeVideoAudio);
+      setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
+      setGenerationNotice(includeVideoAudio ? "Multi-scene campaign video rendered with its instrumental soundtrack. Preview and save it to your Asset Library." : "Multi-scene campaign video rendered without audio. Preview and save it to your Asset Library.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Motion-video rendering failed."; 
+      setCreativeVariations((current) => current.map((item) => item.id === variation.id
+        ? { ...item, mediaGenerationError: { provider: "motion-video-builder", code: "MOTION_VIDEO_RENDER_FAILED", message: message.slice(0, 450) } }
+        : item));
+    } finally {
+      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
+      setRenderingMotionIds((current) => current.filter((id) => id !== variation.id));
+    }
+  };
   /* ------------------------------------------------------------------------ */
   /* UI                                                                       */
   /* ------------------------------------------------------------------------ */
@@ -705,22 +1643,23 @@ function Page() {
           <p className="text-sm font-semibold text-violet-700">Creative workspace</p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">AI Creative Studio</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
-            Generate advertising copy and image concepts, review the results, and prepare
-            platform-specific creative packs. Campaign and Asset Library integration will
-            be connected after this standalone workspace is complete.
+            Generate advertising copy, image concepts and short motion-video concepts, review the results,
+            and prepare platform-specific creative packs.
           </p>
         </header>
 
         <AiProcessingDisclosure compact />
 
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
-          <strong>Standalone mode:</strong> Generated media is currently a temporary preview.
-          This page does not save assets to the Asset Library or attach them to campaign drafts.
-          Those workflows will be integrated in the next phase.
+          <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.
+          Saving adds reusable items to the Asset Library; it does not attach them to a campaign or publish ads.
+          Motion videos are rendered locally in your browser from three campaign-matched storyboard frames. No text-to-video API is used; the browser records MP4 when supported and WebM otherwise.
         </div>
 
-        {/* Provider connections */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        {!mediaOnly && (
+          <>
+            {/* Provider connections */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-bold text-slate-900">Advertising platforms</h2>
@@ -772,7 +1711,9 @@ function Page() {
               );
             })}
           </div>
-        </section>
+            </section>
+          </>
+        )}
 
         {/* Creative brief */}
         <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -789,7 +1730,10 @@ function Page() {
                 minRows={5}
                 maxRows={10}
                 value={creativePrompt}
-                onChange={(event) => setCreativePrompt(event.target.value)}
+                onChange={(event) => {
+                  creativePromptManuallyEditedRef.current = true;
+                  setCreativePrompt(event.target.value);
+                }}
                 placeholder="Example: Create a premium summer campaign visual for a sustainable clothing collection…"
                 size="small"
                 fullWidth
@@ -800,7 +1744,10 @@ function Page() {
               <TextField
                 label="Business / brand name"
                 value={businessName}
-                onChange={(event) => setBusinessName(event.target.value)}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("businessName");
+                  setBusinessName(event.target.value);
+                }}
                 placeholder="Enter your business name"
                 size="small"
                 fullWidth
@@ -811,8 +1758,95 @@ function Page() {
               <TextField
                 label="Product or service"
                 value={productHint}
-                onChange={(event) => setProductHint(event.target.value)}
-                placeholder="What are you advertising?"
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("productHint");
+                  setProductHint(event.target.value);
+                }}
+                placeholder="What exactly are you advertising?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Business description"
+                multiline
+                minRows={2}
+                maxRows={4}
+                value={businessDescription}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("businessDescription");
+                  setBusinessDescription(event.target.value);
+                }}
+                placeholder="What does the business do, and what products or services does it provide?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 800 }}
+              />
+
+              <TextField
+                label="Target customer / audience"
+                value={targetAudience}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("targetAudience");
+                  setTargetAudience(event.target.value);
+                }}
+                placeholder="Who should this campaign speak to?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Key differentiator"
+                value={differentiator}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("differentiator");
+                  setDifferentiator(event.target.value);
+                }}
+                placeholder="What makes the product or service different?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Customer workflow"
+                value={customerWorkflow}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("customerWorkflow");
+                  setCustomerWorkflow(event.target.value);
+                }}
+                placeholder="How does a customer buy, book or enquire?"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Offer / promotion (optional)"
+                value={offerDetails}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("offerDetails");
+                  setOfferDetails(event.target.value);
+                }}
+                placeholder="Only enter a real offer that you want advertised"
+                size="small"
+                fullWidth
+                sx={MUI_FIELD_SX}
+                inputProps={{ maxLength: 300 }}
+              />
+
+              <TextField
+                label="Key campaign message (optional)"
+                value={keyMessage}
+                onChange={(event) => setKeyMessage(event.target.value)}
+                placeholder="What should the viewer remember?"
                 size="small"
                 fullWidth
                 sx={MUI_FIELD_SX}
@@ -822,7 +1856,16 @@ function Page() {
               <TextField
                 label="Business website / final URL"
                 value={websiteUrl}
-                onChange={(event) => setWebsiteUrl(event.target.value)}
+                onChange={(event) => {
+                  manualBusinessContextEditsRef.current.add("websiteUrl");
+                  if (event.target.value.trim() !== websiteUrl.trim()) {
+                    setWebsiteResearch(null);
+                    setSelectedReferenceImageUrls([]);
+                    setUseDiscoveredBrandColors(false);
+                    setWebsiteResearchError("");
+                  }
+                  setWebsiteUrl(event.target.value);
+                }}
                 placeholder="https://yourwebsite.com"
                 size="small"
                 fullWidth
@@ -830,9 +1873,167 @@ function Page() {
                 inputProps={{ maxLength: 2048 }}
                 helperText="Optional, but required before using the generated pack in a real campaign."
               />
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={analyzeBusinessWebsite}
+                  disabled={websiteResearchLoading || !websiteUrl.trim()}
+                  className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 transition hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {websiteResearchLoading ? "Analyzing website…" : "Analyze website"}
+                </button>
+                <span className="text-[11px] text-slate-500">
+                  Finds public product details, site images and brand-color suggestions.
+                </span>
+              </div>
+              {websiteResearchError && (
+                <p role="alert" className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {websiteResearchError}
+                </p>
+              )}
+              {websiteResearch && (
+                <div className="mt-3 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900">Website findings</p>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {websiteResearch.pagesAnalyzed} page(s) analyzed · {websiteResearch.status.toLowerCase().replace(/_/g, " ")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={applyWebsiteFindings}
+                      className="rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Use findings in empty fields
+                    </button>
+                  </div>
+                  {websiteResearch.siteTitle && (
+                    <p className="mt-2 text-xs font-medium text-slate-800">{websiteResearch.siteTitle}</p>
+                  )}
+                  {websiteResearch.siteDescription && (
+                    <p className="mt-1 text-xs leading-5 text-slate-600">{websiteResearch.siteDescription}</p>
+                  )}
+                  {websiteResearch.productCandidates.length > 0 && (
+                    <div className="mt-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Products and services discovered</p>
+                      <div className="mt-1 space-y-2">
+                        {websiteResearch.productCandidates.slice(0, 6).map((item, index) => (
+                          <div key={item.url || `${item.type}-${item.name}-${index}`} className="rounded-lg bg-slate-50 px-2.5 py-2">
+                            <p className="text-xs font-semibold text-slate-800">{item.name}</p>
+                            {item.description && <p className="mt-0.5 text-[11px] leading-4 text-slate-600">{item.description}</p>}
+                            {(item.price || item.brand || item.category) && (
+                              <p className="mt-1 text-[10px] text-slate-500">
+                                {[item.price ? `${item.price} ${item.currency || ""}`.trim() : "", item.brand || "", item.category || ""].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  <div className="mt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Use actual website images as references</p>
+                      <span className="text-[10px] text-slate-500">{selectedReferenceImageUrls.length}/3 selected</span>
+                    </div>
+                    {websiteResearch.imageCandidates.length > 0 ? (
+                      <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                        {websiteResearch.imageCandidates.slice(0, 18).map((candidate) => {
+                          const selected = selectedReferenceImageUrls.includes(candidate.url);
+                          const sourceLabel = candidate.source === "STRUCTURED_DATA" ? "Product data" : candidate.source === "OPEN_GRAPH" ? "Website preview" : "Page image";
+                          return (
+                            <label key={candidate.url} className={`cursor-pointer overflow-hidden rounded-lg border ${selected ? "border-sky-500 ring-1 ring-sky-300" : "border-slate-200"}`}>
+                              <img
+                                src={candidate.url}
+                                alt={candidate.alt || candidate.pageTitle || "Website image candidate"}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="h-24 w-full bg-slate-100 object-cover"
+                              />
+                              <span className="flex items-start gap-2 p-2">
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  onChange={(event) => {
+                                    if (event.currentTarget.checked) {
+                                      if (selectedReferenceImageUrls.length >= 3) {
+                                        setWebsiteResearchError("Select up to 3 reference images.");
+                                        return;
+                                      }
+                                      setWebsiteResearchError("");
+                                      setSelectedReferenceImageUrls((current) => [...current, candidate.url]);
+                                    } else {
+                                      setSelectedReferenceImageUrls((current) => current.filter((url) => url !== candidate.url));
+                                    }
+                                  }}
+                                  className="mt-0.5"
+                                />
+                                <span className="min-w-0">
+                                  <span className="block text-[10px] font-medium text-slate-700">{candidate.alt || candidate.pageTitle || "Website image"}</span>
+                                  <span className="mt-0.5 block text-[9px] text-slate-500">{sourceLabel}</span>
+                                </span>
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs text-slate-500">No public HTTPS product or brand images were found in the pages that could be analyzed.</p>
+                    )}
+                  </div>
+                  {websiteResearch.brandColors.length > 0 && (
+                    <div className="mt-3">
+                      <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={useDiscoveredBrandColors}
+                          onChange={(event) => setUseDiscoveredBrandColors(event.currentTarget.checked)}
+                        />
+                        Use discovered brand colors in generated creatives
+                      </label>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {websiteResearch.brandColors.map((color) => (
+                          <span key={color} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-2 py-1 text-[10px] text-slate-600">
+                            <span className="h-3 w-3 rounded-full border border-black/10" style={{ backgroundColor: /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(color) ? color : "#FFFFFF" }} />
+                            {color}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {websiteResearch.limitations.length > 0 && (
+                    <p className="mt-3 text-[10px] leading-4 text-slate-500">{websiteResearch.limitations.slice(0, 2).join(" ")}</p>
+                  )}
+                </div>
+              )}
+              {savedBusinessContextNotice && (
+                <p className="rounded-lg bg-slate-50 px-3 py-2 text-[10px] leading-4 text-slate-600">
+                  {savedBusinessContextNotice}
+                  {industry ? ` Industry: ${industry}.` : ""}
+                  {businessModel ? ` Business model: ${businessModel.toLowerCase().replace(/_/g, " ")}.` : ""}
+                </p>
+              )}
             </div>
 
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={LABEL_CLASS}>Campaign objective</label>
+                <select
+                  value={campaignObjective}
+                  onChange={(event) => setCampaignObjective(event.target.value as CreativeCampaignObjective | "")}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Not specified</option>
+                  <option value="AWARENESS">Brand awareness</option>
+                  <option value="TRAFFIC">Website traffic</option>
+                  <option value="ENGAGEMENT">Engagement</option>
+                  <option value="LEADS">Leads / enquiries</option>
+                  <option value="SALES">Sales / purchases</option>
+                  <option value="APP_PROMOTION">App promotion</option>
+                </select>
+              </div>
+
               <div>
                 <label className={LABEL_CLASS}>Visual style</label>
                 <select
@@ -852,6 +2053,7 @@ function Page() {
                 <label className={LABEL_CLASS}>Number of variations</label>
                 <select
                   value={numberOfVariations}
+                  disabled={creativeKind === "VIDEO"}
                   onChange={(event) =>
                     setNumberOfVariations(Number(event.target.value) as 1 | 2 | 3)
                   }
@@ -861,10 +2063,69 @@ function Page() {
                   <option value={2}>2 variations</option>
                   <option value={3}>3 variations</option>
                 </select>
+                {creativeKind === "VIDEO" && (
+                  <p className="mt-1 text-[10px] leading-4 text-amber-700">
+                    Builds a multi-shot motion graphic from a generated image, with cinematic camera movement, animated text and soundtrack. It is not a generated live-action scene.
+                  </p>
+                )}
               </div>
 
+              {!mediaOnly && (
               <div>
-                <label className={LABEL_CLASS}>Image aspect ratio</label>
+                <label className={LABEL_CLASS}>Copy options per field</label>
+                <select
+                  value={copyOptionCount}
+                  onChange={(event) =>
+                    setCopyOptionCount(Number(event.target.value) as 4 | 5 | 8 | 10 | 15)
+                  }
+                  className={INPUT_CLASS}
+                >
+                  <option value={4}>4 options</option>
+                  <option value={5}>5 options (recommended)</option>
+                  <option value={8}>8 options</option>
+                  <option value={10}>10 options</option>
+                  <option value={15}>15 options</option>
+                </select>
+                <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                  The selected count is capped by the campaign format. Google Search supports up to 15 headlines and 4 descriptions; Meta fields are capped at 5.
+                </p>
+              </div>
+              )}
+
+              {creativeKind === "VIDEO" && (
+                <div>
+                  <label className={LABEL_CLASS}>Video duration</label>
+                  <select
+                    value={videoDurationSeconds}
+                    onChange={(event) => setVideoDurationSeconds(Number(event.target.value) as 10 | 15 | 20)}
+                    className={INPUT_CLASS}
+                  >
+                    <option value={10}>10 seconds</option>
+                    <option value={15}>15 seconds</option>
+                    <option value={20}>20 seconds</option>
+                  </select>
+                  <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                    The rendered video is at least 10 seconds. Longer options create a slower motion sequence.
+                  </p>
+                  <div className="mt-3">
+                    <label className={LABEL_CLASS}>Video background audio</label>
+                    <select
+                      value={includeVideoAudio ? "MUSIC" : "NONE"}
+                      onChange={(event) => setIncludeVideoAudio(event.target.value === "MUSIC")}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="MUSIC">Soft instrumental soundtrack</option>
+                      <option value="NONE">No audio</option>
+                    </select>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Adds an audible instrumental soundtrack to the exported video. Voice narration is not included.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className={LABEL_CLASS}>{creativeKind === "VIDEO" ? "Video aspect ratio" : "Image aspect ratio"}</label>
                 <select
                   value={creativeAspectRatio}
                   onChange={(event) =>
@@ -873,28 +2134,107 @@ function Page() {
                   disabled={textOnly}
                   className={INPUT_CLASS}
                 >
-                  <option value="1:1">Square · 1:1</option>
-                  <option value="4:5">Portrait feed · 4:5</option>
-                  <option value="9:16">Stories / Reels · 9:16</option>
-                  <option value="16:9">Landscape · 16:9</option>
-                  <option value="1.91:1">Landscape · 1.91:1</option>
+                  {(creativeKind === "VIDEO"
+                    ? (["16:9", "9:16", "1:1", "4:5"] as CreativeAspectRatio[])
+                    : (["1:1", "4:5", "9:16", "16:9", "1.91:1"] as CreativeAspectRatio[])
+                  ).map((ratio) => (
+                    <option key={ratio} value={ratio}>
+                      {ratio === "1:1" ? "Square" : ratio === "4:5" ? "Portrait feed" : ratio === "9:16" ? "Stories / Reels" : "Landscape"} · {ratio}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
                 <label className={LABEL_CLASS}>Generation mode</label>
                 <select
-                  value={textOnly ? "TEXT" : "IMAGE"}
-                  onChange={(event) => setTextOnly(event.target.value === "TEXT")}
+                  value={textOnly ? "TEXT" : mediaOnly ? (creativeKind === "VIDEO" ? "VIDEO_ONLY" : "IMAGE_ONLY") : creativeKind}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "TEXT") {
+                      setTextOnly(true);
+                      setMediaOnly(false);
+                      setCreativeKind("IMAGE");
+                      return;
+                    }
+                    const nextKind = value === "VIDEO" || value === "VIDEO_ONLY" ? "VIDEO" : "IMAGE";
+                    setTextOnly(false);
+                    setMediaOnly(value === "IMAGE_ONLY" || value === "VIDEO_ONLY");
+                    setCreativeKind(nextKind);
+                    if (selectedPlatforms.includes("metaAds")) {
+                      setMetaCreativeFormat(nextKind === "VIDEO" ? "SINGLE_VIDEO" : "SINGLE_IMAGE");
+                    }
+                    if (nextKind === "VIDEO") {
+                      setNumberOfVariations(1);
+                      if (!["16:9", "9:16", "1:1", "4:5"].includes(creativeAspectRatio)) {
+                        setCreativeAspectRatio("16:9");
+                      }
+                    }
+                  }}
                   className={INPUT_CLASS}
                 >
                   <option value="IMAGE">Copy + image</option>
+                  <option value="IMAGE_ONLY">Image only</option>
+                  <option value="VIDEO">Copy + Motion video (free)</option>
+                  <option value="VIDEO_ONLY">Video only</option>
                   <option value="TEXT">Copy only</option>
                 </select>
+                {mediaOnly && (
+                  <p className="mt-1 text-[10px] leading-4 text-emerald-700">
+                    Only the media file is generated. No ad copy or platform-specific pack is created.
+                  </p>
+                )}
               </div>
             </div>
 
-            {selectedPlatforms.includes("googleAds") && (
+            {!mediaOnly && selectedPlatforms.includes("metaAds") && (
+              <div className="mt-5 space-y-3 rounded-xl border border-fuchsia-100 bg-fuchsia-50/50 p-4">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Meta Ads creative format</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {creativeKind === "VIDEO"
+                      ? "A single Meta video asset will be generated as a business-specific storyboard."
+                      : "Choose a single image or create a set of carousel card images for a Meta ad."}
+                  </p>
+                </div>
+                {creativeKind === "VIDEO" ? (
+                  <p className="rounded-lg border border-fuchsia-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                    Meta format: Single video
+                  </p>
+                ) : (
+                  <div>
+                    <label className={LABEL_CLASS}>Meta format</label>
+                    <select
+                      value={metaCreativeFormat === "SINGLE_VIDEO" ? "SINGLE_IMAGE" : metaCreativeFormat}
+                      onChange={(event) => setMetaCreativeFormat(event.target.value as MetaCreativeFormat)}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="SINGLE_IMAGE">Single image</option>
+                      <option value="CAROUSEL">Carousel (2–10 cards)</option>
+                    </select>
+                  </div>
+                )}
+                {creativeKind === "IMAGE" && metaCreativeFormat === "CAROUSEL" && (
+                  <div>
+                    <label className={LABEL_CLASS}>Carousel card count</label>
+                    <select
+                      value={metaCarouselCardCount}
+                      onChange={(event) => setMetaCarouselCardCount(Number(event.target.value))}
+                      className={INPUT_CLASS}
+                    >
+                      {Array.from({ length: 9 }, (_, index) => index + 2).map((count) => (
+                        <option key={count} value={count}>{count} cards</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Each card is generated as a separate image asset. Review and save them individually before building the live carousel.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!mediaOnly && selectedPlatforms.includes("googleAds") && (
               <div className="mt-5 space-y-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Google Ads output</h3>
@@ -1057,6 +2397,7 @@ function Page() {
                 {creativeVariations.map((variation) => {
                   const selected = selectedCreativeId === variation.id;
                   const mediaUrl = variation.media?.url || variation.url;
+                  const isVideo = variation.kind === "VIDEO";
                   const isPlaceholder = variation.media?.isPlaceholder === true;
 
                   return (
@@ -1071,12 +2412,21 @@ function Page() {
                       }`}
                     >
                       <div className={`${getAspectClass(variation.aspectRatio)} relative overflow-hidden bg-slate-100`}>
-                        {mediaUrl ? (
+                        {mediaUrl && !isVideo ? (
                           <img
                             src={mediaUrl}
                             alt={variation.name}
                             className="h-full w-full object-cover"
                           />
+                        ) : isVideo && variation.media?.url ? (
+                          <video src={variation.media.url} muted loop autoPlay playsInline preload="metadata" className="h-full w-full object-cover" />
+                        ) : isVideo && variation.motionSourceMedia?.url ? (
+                          <div className="relative h-full w-full">
+                            <img src={variation.motionSourceMedia.url} alt={`${variation.name} motion source`} className="h-full w-full object-cover" />
+                            <span className="absolute bottom-2 left-2 rounded-full bg-slate-950/80 px-2 py-1 text-[10px] font-semibold text-white">
+                              {variation.mediaGenerationError ? "Motion render needs attention" : "Building motion video"}
+                            </span>
+                          </div>
                         ) : (
                           <div className="flex h-full min-h-40 items-center justify-center p-5 text-center text-xs text-slate-500">
                             Text-only creative · No image generated
@@ -1093,6 +2443,11 @@ function Page() {
                         <p className="mt-1 text-[10px] text-slate-500">
                           {variation.styleLabel} · {variation.aspectRatio}
                         </p>
+                        {variation.mediaGenerationError && (
+                          <p className="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">
+                            Motion video needs attention. Copy remains ready to save.
+                          </p>
+                        )}
                         <p className="mt-2 line-clamp-2 text-[11px] leading-4 text-slate-600">
                           {variation.headline}
                         </p>
@@ -1109,9 +2464,10 @@ function Page() {
             {generationMeta && (
               <div className="mt-5 grid gap-2 rounded-xl bg-slate-50 p-3 text-[11px] text-slate-600 sm:grid-cols-2">
                 <p><strong>Text model:</strong> {generationMeta.model || "Not reported"}</p>
-                <p><strong>Image provider:</strong> {generationMeta.imageProvider || "Not reported"}</p>
+                <p><strong>Media provider:</strong> {generationMeta.imageProvider || "Not reported"}</p>
                 <p><strong>Generated:</strong> {generationMeta.generatedCount ?? creativeVariations.length} / {generationMeta.requestedCount ?? creativeVariations.length}</p>
-                <p><strong>Failed:</strong> {generationMeta.failedCount ?? 0}</p>
+                <p><strong>Failed variations:</strong> {generationMeta.failedCount ?? 0}</p>
+                <p><strong>Failed video renders:</strong> {generationMeta.failedMediaCount ?? 0}</p>
                 {generationMeta.generationId && (
                   <p className="break-all sm:col-span-2"><strong>Generation ID:</strong> {generationMeta.generationId}</p>
                 )}
@@ -1125,7 +2481,7 @@ function Page() {
             <div>
               <h2 className="font-bold text-slate-900">Campaign-format media previews</h2>
               <p className="mt-1 text-xs leading-5 text-slate-500">
-                These are temporary generated assets grouped by the requested platform capability. This standalone page does not save or attach them.
+                Save individual generated media concepts to your Asset Library. Saving does not attach them to a campaign.
               </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1135,7 +2491,11 @@ function Page() {
                   <article key={asset.id} className="overflow-hidden rounded-xl border border-slate-200">
                     <div className="flex aspect-[4/3] items-center justify-center bg-slate-50 p-3">
                       {asset.media.url ? (
-                        <img src={asset.media.url} alt={asset.name} className="max-h-full max-w-full object-contain" />
+                        asset.media.type === "VIDEO" ? (
+                          <video src={asset.media.url} controls playsInline className="max-h-full max-w-full" />
+                        ) : (
+                          <img src={asset.media.url} alt={asset.name} className="max-h-full max-w-full object-contain" />
+                        )
                       ) : (
                         <span className="text-xs text-slate-500">Preview unavailable</span>
                       )}
@@ -1152,6 +2512,36 @@ function Page() {
                       {asset.media.isPlaceholder && (
                         <p className="text-[10px] font-semibold text-amber-700">Development placeholder — not for production use</p>
                       )}
+                      {asset.mediaGenerationError && (
+                        <p className="rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">{asset.mediaGenerationError} This item cannot be saved as a video until rendering succeeds.</p>
+                      )}
+                      {asset.mediaType === "VIDEO" && asset.media.type === "VIDEO" && (
+                        <p className="text-[10px] text-slate-500">AI storyboard animation · locally rendered video</p>
+                      )}
+                      {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
+                        <p className="text-[10px] leading-4 text-amber-700">Google Ads requires this video to be uploaded to YouTube before it can be selected as a YouTube video asset.</p>
+                      ) : null}
+                      {asset.capabilityId === "meta-single-video" && (
+                        <p className="text-[10px] leading-4 text-slate-500">Save this video to the Asset Library, then upload it to the selected Meta Ad Account during campaign review. Provider live creation remains separately gated.</p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void saveGeneratedAssetToAssets(asset)}
+                        disabled={
+                          savingAsset ||
+                          savedGeneratedAssetIds.includes(asset.id) ||
+                          asset.media.isPlaceholder ||
+                          !asset.media.url ||
+                          (asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO")
+                        }
+                        className="mt-3 w-full rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savedGeneratedAssetIds.includes(asset.id)
+                          ? "Saved to Assets"
+                          : savingAsset
+                            ? "Saving..."
+                            : "Save to Assets"}
+                      </button>
                     </div>
                   </article>
                 );
@@ -1189,6 +2579,33 @@ function Page() {
                     </div>
                   ))}
                 </div>
+                {!!copy.googleExtensions?.length && (
+                  <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-3">
+                    <p className="text-xs font-bold text-slate-800">
+                      Google Callout extensions ({copy.googleExtensions.length})
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {copy.googleExtensions.map((extension) => (
+                        <span key={extension.id} className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs text-slate-800">
+                          {extension.text} · {extension.text.length}/25
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void saveCapabilityExtensionsToAssets(copy)}
+                      disabled={
+                        savingAsset ||
+                        copy.googleExtensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))
+                      }
+                      className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {copy.googleExtensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))
+                        ? "Saved to Assets"
+                        : savingAsset ? "Saving..." : "Save Callouts to Assets"}
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
             {assetErrors.length > 0 && (
@@ -1218,28 +2635,84 @@ function Page() {
                   </p>
                 )}
               </div>
-              <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
-                {selectedVariation.status || "GENERATED"}
-              </span>
+              <div className="flex flex-col items-end gap-2">
+                <span className="rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-700">
+                  {selectedVariation.status || "GENERATED"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void saveSelectedVariationToAssets()}
+                  disabled={
+                    savingAsset ||
+                    savedVariationIds.includes(selectedVariation.id)
+                  }
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {savedVariationIds.includes(selectedVariation.id)
+                    ? "Saved to Assets"
+                    : savingAsset
+                      ? "Saving..."
+                      : "Save to Assets"}
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-5 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <div>
                 {selectedVariation.media?.url || selectedVariation.url ? (
                   <div className={`${getAspectClass(selectedVariation.aspectRatio)} overflow-hidden rounded-xl bg-slate-100`}>
-                    <img
-                      src={selectedVariation.media?.url || selectedVariation.url}
-                      alt={selectedVariation.name}
-                      className="h-full w-full object-contain"
-                    />
+                    {selectedVariation.kind === "VIDEO" ? (
+                      <video
+                        src={selectedVariation.media?.url || selectedVariation.url}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <img
+                        src={selectedVariation.media?.url || selectedVariation.url}
+                        alt={selectedVariation.name}
+                        className="h-full w-full object-contain"
+                      />
+                    )}
+                  </div>
+                ) : selectedVariation.kind === "VIDEO" && selectedVariation.motionSourceMedia?.url ? (
+                  <div>
+                    <div className={`${getAspectClass(selectedVariation.aspectRatio)} overflow-hidden rounded-xl bg-slate-100`}>
+                      <img src={selectedVariation.motionSourceMedia.url} alt={`${selectedVariation.name} source image`} className="h-full w-full object-cover" />
+                    </div>
+                    <p className="mt-2 text-xs font-medium text-slate-600">Source image for the motion-video builder</p>
+                    {selectedVariation.mediaGenerationError && (
+                      <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                        {selectedVariation.mediaGenerationError.provider}: {selectedVariation.mediaGenerationError.message}
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void retryMotionVideo(selectedVariation)}
+                      disabled={renderingMotionIds.includes(selectedVariation.id)}
+                      className="mt-3 rounded-lg border border-violet-200 px-4 py-2 text-xs font-semibold text-violet-700 hover:bg-violet-50 disabled:opacity-50"
+                    >
+                      {renderingMotionIds.includes(selectedVariation.id) ? "Rendering motion video..." : "Retry motion video"}
+                    </button>
+                    <p className="mt-2 text-xs text-slate-500">Your generated copy is preserved and can still be saved.</p>
                   </div>
                 ) : (
-                  <div className="flex min-h-60 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No image generated. This variation contains copy only.
+                  <div className="flex min-h-60 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    {selectedVariation.mediaGenerationError ? (
+                      <>
+                        <strong className="text-amber-800">Motion video unavailable</strong>
+                        <span className="mt-2 max-w-md text-xs leading-5">{selectedVariation.mediaGenerationError.provider}: {selectedVariation.mediaGenerationError.message}</span>
+                        <span className="mt-2 text-xs font-semibold text-emerald-700">Your generated copy is preserved and can still be saved.</span>
+                      </>
+                    ) : (
+                      "No media generated. This variation contains copy only."
+                    )}
                   </div>
                 )}
                 <p className="mt-2 text-[11px] text-slate-500">
-                  {getRatioDimensions(selectedVariation.media)}
+                  {getRatioDimensions(selectedVariation.media || selectedVariation.motionSourceMedia)}
                   {selectedVariation.media?.fileSizeBytes
                     ? ` · ${(selectedVariation.media.fileSizeBytes / 1024 / 1024).toFixed(2)} MB`
                     : ""}
@@ -1251,6 +2724,7 @@ function Page() {
                 )}
               </div>
 
+              {!selectedVariation.mediaOnly && (
               <div className="space-y-4">
                 <div className="rounded-xl bg-slate-50 p-4">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Main headline</p>
@@ -1272,10 +2746,17 @@ function Page() {
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
+            {assetSaveMessage && (
+              <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800">
+                {assetSaveMessage}
+              </p>
+            )}
+
             {/* Google Ads pack */}
-            {selectedPlatforms.includes("googleAds") && selectedVariation.googlePack && (
+            {!selectedVariation.mediaOnly && selectedPlatforms.includes("googleAds") && selectedVariation.googlePack && (
               <div className="space-y-4 rounded-xl border border-blue-200 p-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-blue-700">Google Ads creative pack</p>
@@ -1320,6 +2801,24 @@ function Page() {
                           <p className="text-xs text-slate-800">{description}</p>
                           <p className="mt-1 text-[10px] text-slate-500">{description.length}/90 characters</p>
                         </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {!!selectedVariation.googleExtensions?.length && (
+                  <div className="rounded-lg border border-blue-100 bg-blue-50/50 p-3">
+                    <p className="text-xs font-bold text-slate-800">
+                      Google Ads Callout extensions ({selectedVariation.googleExtensions.length})
+                    </p>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      These are separate Asset Library extension records. They are included when you use the Save to Assets action above.
+                    </p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {selectedVariation.googleExtensions.map((extension) => (
+                        <span key={extension.id} className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800">
+                          {extension.text} · {extension.text.length}/25
+                        </span>
                       ))}
                     </div>
                   </div>
@@ -1384,7 +2883,7 @@ function Page() {
             )}
 
             {/* Meta Ads pack */}
-            {selectedPlatforms.includes("metaAds") && selectedVariation.metaPack && (
+            {!selectedVariation.mediaOnly && selectedPlatforms.includes("metaAds") && selectedVariation.metaPack && (
               <div className="space-y-4 rounded-xl border border-fuchsia-200 p-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-700">Meta Ads creative pack</p>
@@ -1432,8 +2931,13 @@ function Page() {
               </div>
             )}
 
+            {assetSaveMessage && (
+              <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800" role="status">
+                {assetSaveMessage}
+              </p>
+            )}
             <div className="rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-              <strong>Standalone review only:</strong> This page currently generates and previews creative concepts. It does not save them to the Asset Library, attach them to a campaign, or publish ads. Those integrations will be implemented after the standalone studio is verified.
+              <strong>Standalone review only:</strong> Saving adds reusable media and copy to your Asset Library. It does not attach assets to a campaign or publish ads.
             </div>
           </section>
         )}

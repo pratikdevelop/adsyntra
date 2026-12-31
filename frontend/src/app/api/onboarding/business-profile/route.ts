@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
+import { getServerApiBaseUrl } from "@/lib/api-base-url";
 
 export async function GET() {
   try {
@@ -20,7 +21,7 @@ export async function GET() {
       );
     }
 
-    const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
+    const backendUrl = getServerApiBaseUrl();
     const response = await axios.get(`${backendUrl}/api/onboarding/business-profile`, {
       headers: { Authorization: `Bearer ${token}` },
       timeout: 15000,
@@ -66,8 +67,16 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "Request body must be valid JSON." },
+        { status: 400 },
+      );
+    }
+    const backendUrl = getServerApiBaseUrl();
     const response = await axios.patch(
       `${backendUrl}/api/onboarding/business-profile`,
       body,
@@ -117,8 +126,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, message: "Request body must be valid JSON." },
+        { status: 400 },
+      );
+    }
+    const backendUrl = getServerApiBaseUrl();
     const response = await axios.post(
       `${backendUrl}/api/onboarding/business-profile`,
       body,

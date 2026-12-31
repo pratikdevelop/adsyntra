@@ -124,3 +124,82 @@ test("Meta conversion actions are checked against supported campaign objectives"
   assert.equal(trafficObjective.conversions, null);
   assert.equal(trafficObjective.conversionValue, null);
 });
+
+test("Meta conversion aliases are canonicalized instead of double-counted", () => {
+  const metrics = buildCampaignInsightMetrics([
+    {
+      spend: "50",
+      impressions: "2000",
+      clicks: "80",
+      actions: [
+        { action_type: "purchase", value: "3" },
+        { action_type: "omni_purchase", value: "3" },
+        { action_type: "offsite_conversion.fb_pixel_purchase", value: "3" },
+        { action_type: "offsite_conversion.fb_pixel_add_to_cart", value: "12" },
+      ],
+      action_values: [
+        { action_type: "purchase", value: "300" },
+        { action_type: "omni_purchase", value: "300" },
+        { action_type: "offsite_conversion.fb_pixel_purchase", value: "300" },
+      ],
+    },
+  ], "metaAds", null, "OUTCOME_SALES");
+
+  assert.equal(metrics.conversions, 3);
+  assert.equal(metrics.conversionValue, 300);
+});
+
+test("Meta requires complete action fields across all daily rows", () => {
+  const metrics = buildCampaignInsightMetrics([
+    {
+      spend: "20", impressions: "1000", clicks: "30",
+      actions: [{ action_type: "purchase", value: "2" }],
+      action_values: [{ action_type: "purchase", value: "200" }],
+    },
+    {
+      spend: "30", impressions: "1500", clicks: "45",
+      // Missing action and action_values fields must not be interpreted as zero.
+    },
+  ], "metaAds", null, "OUTCOME_SALES");
+
+  assert.equal(metrics.conversions, null);
+  assert.equal(metrics.conversionValue, null);
+  assert.equal(metrics.cpa, null);
+  assert.equal(metrics.roas, null);
+});
+
+test("Meta withholds conversion totals for unknown objectives but keeps explicit zero for supported objectives", () => {
+  const unknownObjective = buildCampaignInsightMetrics([
+    {
+      spend: "20", impressions: "1000", clicks: "30",
+      actions: [{ action_type: "purchase", value: "2" }],
+      action_values: [{ action_type: "purchase", value: "200" }],
+    },
+  ], "metaAds", null, "OUTCOME_CUSTOM");
+
+  const explicitZero = buildCampaignInsightMetrics([
+    {
+      spend: "20", impressions: "1000", clicks: "30",
+      actions: [{ action_type: "link_click", value: "30" }],
+      action_values: [],
+    },
+  ], "metaAds", null, "OUTCOME_SALES");
+
+  assert.equal(unknownObjective.conversions, null);
+  assert.equal(unknownObjective.conversionValue, null);
+  assert.equal(explicitZero.conversions, 0);
+  assert.equal(explicitZero.conversionValue, 0);
+});
+
+test("Meta app-promotion objective recognizes app-install events", () => {
+  const metrics = buildCampaignInsightMetrics([
+    {
+      spend: "40", impressions: "1500", clicks: "50",
+      actions: [{ action_type: "mobile_app_install", value: "5" }],
+      action_values: [{ action_type: "mobile_app_install", value: "0" }],
+    },
+  ], "metaAds", null, "OUTCOME_APP_PROMOTION");
+
+  assert.equal(metrics.conversions, 5);
+  assert.equal(metrics.conversionValue, 0);
+});

@@ -212,9 +212,9 @@ function collectEvidenceReferences(value: unknown, path = "$", refs: Array<{ id:
   if (!isRecord(value)) return refs;
 
   for (const [key, child] of Object.entries(value)) {
-    if (key === "evidenceIds" && Array.isArray(child)) {
+    if ((key === "evidenceIds" || key.endsWith("EvidenceIds")) && Array.isArray(child)) {
       child.forEach((id, index) => {
-        if (typeof id === "string") refs.push({ id, path: `${path}.evidenceIds[${index}]` });
+        if (typeof id === "string") refs.push({ id, path: `${path}.${key}[${index}]` });
       });
     } else {
       collectEvidenceReferences(child, `${path}.${key}`, refs);
@@ -633,7 +633,12 @@ export function upgradeAiCampaignBlueprint(value: unknown): AiCampaignBlueprint 
     throw new AiCampaignSetupValidationError("A saved AI campaign blueprint must be an object.");
   }
   const blueprint = structuredClone(value) as unknown as AiCampaignBlueprint;
-  blueprint.schemaVersion = "1.1.0";
+  blueprint.schemaVersion = "1.2.0";
+  const strategy = blueprint.strategy as AiCampaignBlueprint["strategy"] & { primaryGoalRationale?: string; primaryGoalEvidenceIds?: string[] };
+  if (typeof strategy.primaryGoalRationale !== "string" || !strategy.primaryGoalRationale.trim()) {
+    strategy.primaryGoalRationale = "This saved draft predates evidence-linked objective explanations. Review the existing objective against the current business goals before use.";
+  }
+  if (!Array.isArray(strategy.primaryGoalEvidenceIds)) strategy.primaryGoalEvidenceIds = [];
   const messaging = blueprint.messaging as AiCampaignBlueprint["messaging"] & { longHeadlines?: string[] };
   messaging.longHeadlines = Array.isArray(messaging.longHeadlines) ? messaging.longHeadlines : [];
 
@@ -681,7 +686,7 @@ export function validateAiCampaignBlueprint(
   const schemaIssues: AiCampaignSetupValidationIssue[] = [];
   validateSchemaNode(value, AI_CAMPAIGN_BLUEPRINT_V1_SCHEMA as JsonSchemaNode, "$", schemaIssues);
   if (schemaIssues.length) {
-    throw new AiCampaignSetupValidationError("AI campaign blueprint does not match schema version 1.1.0.", schemaIssues);
+    throw new AiCampaignSetupValidationError("AI campaign blueprint does not match schema version 1.2.0.", schemaIssues);
   }
   if (!isRecord(value)) {
     throw new AiCampaignSetupValidationError("AI campaign blueprint must be an object.");
@@ -698,9 +703,30 @@ export function validateAiCampaignBlueprint(
   if (normalizedUrl(blueprint.businessProfile.websiteUrl) !== normalizedUrl(context.intake.websiteUrl)) {
     businessIssues.push({ path: "$.businessProfile.websiteUrl", message: "The AI output must preserve the website URL supplied by the user, or null when no website was supplied." });
   }
-  const expectedPrimaryGoal = context.intake.primaryGoal ?? "UNKNOWN";
-  if (blueprint.strategy.primaryGoal !== expectedPrimaryGoal) {
-    businessIssues.push({ path: "$.strategy.primaryGoal", message: "The AI output must preserve the user's selected campaign goal, or use UNKNOWN when no goal was selected." });
+  const legacyObjectiveWithoutEvidence = blueprint.strategy.primaryGoalEvidenceIds.length === 0
+    && blueprint.strategy.primaryGoalRationale.startsWith("This saved draft predates evidence-linked objective explanations.");
+  if (context.intake.primaryGoal) {
+    if (blueprint.strategy.primaryGoal !== context.intake.primaryGoal) {
+      businessIssues.push({ path: "$.strategy.primaryGoal", message: "The AI output must preserve the explicitly selected campaign goal." });
+    }
+    if (!blueprint.strategy.primaryGoalRationale.trim()) {
+      businessIssues.push({ path: "$.strategy.primaryGoalRationale", message: "Explain that the advertiser-selected objective was preserved." });
+    }
+    if (blueprint.strategy.primaryGoalEvidenceIds.length > 0) {
+      businessIssues.push({ path: "$.strategy.primaryGoalEvidenceIds", message: "An advertiser-selected objective must not be represented as an AI-inferred recommendation; leave objective evidence IDs empty." });
+    }
+  } else if (blueprint.strategy.primaryGoal === "UNKNOWN") {
+    if (!blueprint.strategy.primaryGoalRationale.trim()) {
+      businessIssues.push({ path: "$.strategy.primaryGoalRationale", message: "Explain why the available evidence is insufficient to recommend a business objective." });
+    }
+  } else if (!legacyObjectiveWithoutEvidence) {
+    const rationale = blueprint.strategy.primaryGoalRationale.trim();
+    if (rationale.length < 24) {
+      businessIssues.push({ path: "$.strategy.primaryGoalRationale", message: "An AI-recommended objective needs a specific, evidence-based explanation." });
+    }
+    if (!blueprint.strategy.primaryGoalEvidenceIds.length) {
+      businessIssues.push({ path: "$.strategy.primaryGoalEvidenceIds", message: "An AI-recommended objective must cite at least one trusted Business Profile or website evidence source." });
+    }
   }
   if (blueprint.status !== blueprint.review.readiness) {
     businessIssues.push({ path: "$.review.readiness", message: "Blueprint status and review readiness must agree." });
@@ -717,6 +743,24 @@ export function validateAiCampaignBlueprint(
   }
 
   const trustedSourceMap = new Map(context.trustedEvidenceSources.map((source) => [source.id, source]));
+  if (!context.intake.primaryGoal && blueprint.strategy.primaryGoal !== "UNKNOWN" && !legacyObjectiveWithoutEvidence) {
+    const citedObjectiveSources = blueprint.strategy.primaryGoalEvidenceIds
+      .map((id) => trustedSourceMap.get(id))
+      .filter((source): source is AiCampaignSetupEvidenceSource => Boolean(source));
+    const hasTrustedWebsiteEvidence = citedObjectiveSources.some((source) =>
+      source.trustLevel !== "LOW" && (
+        source.kind.startsWith("WEBSITE_") || source.kind === "STRUCTURED_DATA" || source.kind === "PUBLIC_SEARCH_RESULT"
+      ),
+    );
+    const hasTrustedProfileEvidence = Boolean(context.hasSubstantiveBusinessContext)
+      && citedObjectiveSources.some((source) => source.kind === "USER_INPUT" && source.trustLevel !== "LOW");
+    if (!hasTrustedWebsiteEvidence && !hasTrustedProfileEvidence) {
+      businessIssues.push({
+        path: "$.strategy.primaryGoalEvidenceIds",
+        message: "The recommended business objective must be grounded in substantive Business Profile or website evidence with at least medium trust.",
+      });
+    }
+  }
   const modelSourceIds = new Set<string>();
   for (const [index, source] of blueprint.research.sources.entries()) {
     if (modelSourceIds.has(source.id)) {

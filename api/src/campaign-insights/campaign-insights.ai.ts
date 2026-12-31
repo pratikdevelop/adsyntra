@@ -667,12 +667,58 @@ function hasMismatchedCurrency(explanation: string, currency: string | null): bo
   return symbols.some((symbol) => !allowed.includes(symbol));
 }
 
+const METRIC_CLAIM_PATTERNS: Array<{ metric: CampaignInsightMetricName; pattern: RegExp }> = [
+  { metric: "ctr", pattern: /\b(?:ctr|click[- ]through rate)\b/i },
+  { metric: "cpa", pattern: /\b(?:cpa|cost per (?:conversion|acquisition))\b/i },
+  { metric: "roas", pattern: /\b(?:roas|return on ad spend)\b/i },
+  { metric: "cpc", pattern: /\b(?:cpc|cost per click)\b/i },
+  { metric: "cpm", pattern: /\b(?:cpm|cost per mille)\b/i },
+  { metric: "conversions", pattern: /\bconversions?\b/i },
+  { metric: "conversionValue", pattern: /\bconversion value\b/i },
+  { metric: "clicks", pattern: /\bclicks?\b/i },
+  { metric: "impressions", pattern: /\bimpressions?\b/i },
+  { metric: "spend", pattern: /\bspend\b/i },
+];
+
+function evidenceSupportsMetricClaim(
+  text: string,
+  evidence: CampaignInsightEvidenceReference[],
+): boolean {
+  const mentions = METRIC_CLAIM_PATTERNS.filter(({ pattern }) => pattern.test(text));
+  if (mentions.length === 0) return true;
+
+  const positiveMovement = /\b(improved|improvement|higher|increased|rose|risen|grew|growth|is up|was up)\b/i.test(text);
+  const negativeMovement = /\b(worsened|worse|lower|decreased|declined|dropped|fell|is down|was down)\b/i.test(text);
+  if (!positiveMovement && !negativeMovement) {
+    return mentions.every(({ metric }) => evidence.some((item) => evidenceMetric(item) === metric));
+  }
+  if (positiveMovement && negativeMovement) return false;
+
+  return mentions.every(({ metric }) => {
+    const matching = evidence.filter((item) => evidenceMetric(item) === metric);
+    if (matching.length === 0) return false;
+    const inverseMetrics: CampaignInsightMetricName[] = ["cpa", "cpc", "cpm"];
+    const favorableChange = matching.some((item) => {
+      const change = evidenceTrend(item);
+      if (change === null || change === 0) return false;
+      return inverseMetrics.includes(metric) ? change < 0 : change > 0;
+    });
+    const unfavorableChange = matching.some((item) => {
+      const change = evidenceTrend(item);
+      if (change === null || change === 0) return false;
+      return inverseMetrics.includes(metric) ? change > 0 : change < 0;
+    });
+    return positiveMovement ? favorableChange && !unfavorableChange : unfavorableChange && !favorableChange;
+  });
+}
+
 function safeEvidenceBackedCopy(
   text: string,
   evidence: CampaignInsightEvidenceReference[],
   currency: string | null,
 ): boolean {
   if (hasMismatchedCurrency(text, currency)) return false;
+  if (!evidenceSupportsMetricClaim(text, evidence)) return false;
   const allowedNumbers = new Set(evidence.flatMap((item) => [
     ...numericValues(item.label),
     ...numericValues(item.detail),
@@ -680,6 +726,39 @@ function safeEvidenceBackedCopy(
   return numericValues(text).every((number) =>
     [...allowedNumbers].some((allowed) => Math.abs(allowed - number) < 0.000001),
   );
+}
+
+function normalizeEvidenceSubject(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+}
+
+function evidenceSupportsNamedEntities(
+  text: string,
+  evidence: CampaignInsightEvidenceReference[],
+  analysis: EnrichedCampaignInsightAnalysis,
+): boolean {
+  const normalizedText = " " + normalizeEvidenceSubject(text) + " ";
+  const citedIds = evidence.map((item) => item.id);
+  const subjects: Array<{ label: string; evidencePrefix: string }> = [];
+
+  if (analysis.hierarchy) {
+    for (const row of [...analysis.hierarchy.adSets, ...analysis.hierarchy.ads, ...analysis.hierarchy.assetGroups]) {
+      subjects.push({ label: row.name, evidencePrefix: "entity:" + row.level + ":" + row.id + ":" });
+    }
+  }
+  if (analysis.segments) {
+    for (const [category, breakdown] of Object.entries(analysis.segments)) {
+      for (const row of breakdown.rows) {
+        subjects.push({ label: row.label, evidencePrefix: "segment:" + category + ":" + row.id + ":" });
+      }
+    }
+  }
+
+  return subjects.every(({ label, evidencePrefix }) => {
+    const normalizedLabel = normalizeEvidenceSubject(label);
+    if (normalizedLabel.length < 3 || !normalizedText.includes(" " + normalizedLabel + " ")) return true;
+    return citedIds.some((id) => id.startsWith(evidencePrefix));
+  });
 }
 
 function evidenceMetric(reference: CampaignInsightEvidenceReference): CampaignInsightMetricName | null {
@@ -809,6 +888,7 @@ export function validateCampaignInsightNarrative(
   const rawOverallAssessment = boundedText(rawDeep.overallAssessment, 900);
   const overallAssessment = rawOverallAssessment
     && safeEvidenceBackedCopy(rawOverallAssessment, evidenceCatalog, analysis.current.period.currency)
+    && evidenceSupportsNamedEntities(rawOverallAssessment, evidenceCatalog, analysis)
     ? rawOverallAssessment
     : buildDeterministicExecutiveSummary(analysis);
 
@@ -824,6 +904,7 @@ export function validateCampaignInsightNarrative(
       if (
         !title || !interpretation || !evidence
         || !safeEvidenceBackedCopy(title + " " + interpretation, evidence, analysis.current.period.currency)
+        || !evidenceSupportsNamedEntities(title + " " + interpretation, evidence, analysis)
         || !["positive", "negative", "mixed", "neutral"].includes(String(direction))
         || !evidenceDirectionSupports(direction as CampaignInsightDeepAnalysis["keyDrivers"][number]["direction"], evidence)
         || !["moderate", "low"].includes(String(confidence))
@@ -852,6 +933,7 @@ export function validateCampaignInsightNarrative(
       if (
         !title || !hypothesis || !alternativeExplanations || !verificationSteps || !evidence
         || !safeEvidenceBackedCopy(hypothesisCopy, evidence, analysis.current.period.currency)
+        || !evidenceSupportsNamedEntities(hypothesisCopy, evidence, analysis)
         || !["moderate", "low"].includes(String(confidence))
       ) continue;
       hypotheses.push({
@@ -891,6 +973,7 @@ export function validateCampaignInsightNarrative(
         || typeof category !== "string" || !allowedCategories.includes(category)
         || !title || !rationale || !actionSteps || !expectedOutcome || !validationPlan || !prerequisites || !evidence
         || !safeEvidenceBackedCopy(recommendationCopy, evidence, analysis.current.period.currency)
+        || !evidenceSupportsNamedEntities(recommendationCopy, evidence, analysis)
         || !recommendationEvidenceMatchesCategory(category as CampaignInsightAiRecommendation["category"], evidence)
         || !["high", "medium", "low"].includes(String(priority))
         || !["high", "medium", "low"].includes(String(risk))
@@ -1348,9 +1431,15 @@ export async function generateCampaignInsightNarrative(
           "Do not speculate about data provenance. Focus on interpreting the supplied campaign performance dataset and its measurable limitations.",
         ].join(" "),
         user: promptContext,
-        maxTokens: 2_200,
+        // gpt-oss models count hidden reasoning against the completion budget, so the budget
+        // leaves room for the JSON document and reasoning is kept low (same as blueprint generation).
+        maxTokens: 3_200,
+        maxTokenField: "max_completion_tokens",
         timeoutMs: 30_000,
         temperature: 0,
+        ...(getAiTextModel().startsWith("openai/gpt-oss-")
+          ? { reasoning: { format: "hidden", effort: "low" } }
+          : {}),
         responseFormat: {
           type: "json_schema",
           json_schema: {

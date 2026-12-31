@@ -539,11 +539,15 @@ async function getOptionalOnboardingRunId(
   return onboardingRunId;
 }
 
-async function requestMetaJson<T>(url: URL): Promise<T> {
+async function requestMetaJson<T>(
+  url: URL,
+  accessToken?: string,
+): Promise<T> {
   const response = await fetch(url, {
     method: "GET",
     headers: {
       Accept: "application/json",
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
     signal: AbortSignal.timeout(30_000),
   });
@@ -977,9 +981,8 @@ async function fetchGrantedMetaPermissions(
   const url = new URL(
     `https://graph.facebook.com/${config.graphApiVersion}/me/permissions`,
   );
-  url.searchParams.set("access_token", accessToken);
 
-  const result = await requestMetaJson<MetaPermissionsResponse>(url);
+  const result = await requestMetaJson<MetaPermissionsResponse>(url, accessToken);
 
   return (result.data ?? [])
     .filter(
@@ -1023,14 +1026,13 @@ async function fetchAllMetaAdAccounts(
     );
 
     url.searchParams.set("limit", "100");
-    url.searchParams.set("access_token", accessToken);
 
     if (after) {
       url.searchParams.set("after", after);
     }
 
     const page =
-      await requestMetaJson<MetaAdAccountsResponse>(url);
+      await requestMetaJson<MetaAdAccountsResponse>(url, accessToken);
 
     const pageAccounts = Array.isArray(page.data) ? page.data : [];
 
@@ -1189,7 +1191,14 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
 
       if (onboardingRunId) {
-        await markOnboardingProviderDiscovered(userId, onboardingRunId, "meta");
+        try {
+          await markOnboardingProviderDiscovered(userId, onboardingRunId, "meta");
+        } catch (progressError) {
+          console.error(
+            "Meta ad accounts saved, but onboarding discovery state update failed:",
+            progressError,
+          );
+        }
       }
 
       return res.redirect(
@@ -1268,10 +1277,7 @@ router.get("/meta/accounts", async (req, res) => {
     console.error("Meta ad account discovery error:", error);
 
     return res.status(500).json({
-      message:
-        error instanceof Error
-          ? error.message
-          : "Meta ad account discovery failed.",
+      message: "Meta ad account discovery failed.",
     });
   }
 });

@@ -74,6 +74,9 @@ router.post("/", async (req: Request, res: Response) => {
       eventType: eventType as AiDecisionEventType,
       source: source as AiDecisionEventSource,
       actorType: eventType === "SUGGESTION_SHOWN" ? "AI" : "USER",
+      provider: body.provider === "googleAds" || body.provider === "metaAds" ? body.provider : null,
+      providerAccountId: typeof body.providerAccountId === "string" ? body.providerAccountId : null,
+      campaignType: typeof body.campaignType === "string" ? body.campaignType : null,
       idempotencyKey,
       requestId: typeof body.requestId === "string" ? body.requestId : null,
       correlationId: typeof body.correlationId === "string" ? body.correlationId : null,
@@ -102,8 +105,8 @@ router.post("/", async (req: Request, res: Response) => {
             const change = asRecord(item);
             return {
               fieldPath: typeof change.fieldPath === "string" ? change.fieldPath : "",
-              beforeValue: change.beforeValue as string | number | boolean | null,
-              afterValue: change.afterValue as string | number | boolean | null,
+              beforeValue: change.beforeValue,
+              afterValue: change.afterValue,
             };
           })
         : [],

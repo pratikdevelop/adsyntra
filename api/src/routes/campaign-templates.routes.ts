@@ -27,6 +27,11 @@ import {
 import {
   assistCampaignTemplateKeywords,
 } from "../campaign-templates/campaign-template-keyword-assistance.service.js";
+import {
+  CampaignTemplateCustomValidationError,
+  generateAiCustomCampaignTemplate,
+  validateCampaignTemplateCustomRequest,
+} from "../campaign-templates/campaign-template-custom.service.js";
 
 const router = Router();
 
@@ -39,6 +44,10 @@ const personalizationSuggestionsLimiter = createPerUserAiLimiter({
 const keywordAssistanceLimiter = createPerUserAiLimiter({
   limit: 10,
   message: "Too many AI keyword requests. Please wait a moment and try again.",
+});
+const customTemplateLimiter = createPerUserAiLimiter({
+  limit: 10,
+  message: "Too many custom AI template requests. Please wait a moment and try again.",
 });
 function readOptionalQueryString(
   value: unknown,
@@ -157,6 +166,7 @@ router.get("/", async (req: Request, res: Response) => {
     const objectiveValue = readOptionalQueryString(req.query.objective, "objective");
     const search = readOptionalQueryString(req.query.q, "q");
     const providerValue = readOptionalQueryString(req.query.provider, "provider");
+    const browseAllValue = readOptionalQueryString(req.query.browseAll, "browseAll");
 
     if (objectiveValue && !isCampaignTemplateObjective(objectiveValue)) {
       return res.status(400).json({
@@ -170,6 +180,12 @@ router.get("/", async (req: Request, res: Response) => {
         message: "provider must be googleAds or metaAds.",
       });
     }
+    if (browseAllValue !== undefined && !["1", "true", "0", "false"].includes(browseAllValue.toLowerCase())) {
+      return res.status(400).json({
+        success: false,
+        message: "browseAll must be 1, true, 0, or false.",
+      });
+    }
 
     const objective = objectiveValue && isCampaignTemplateObjective(objectiveValue)
       ? objectiveValue
@@ -177,6 +193,7 @@ router.get("/", async (req: Request, res: Response) => {
     const provider = providerValue && isCampaignTemplateProvider(providerValue)
       ? providerValue
       : undefined;
+    const browseAll = browseAllValue ? ["1", "true"].includes(browseAllValue.toLowerCase()) : false;
 
     const data = await searchCampaignTemplatesWithRecommendations({
       businessDescription,
@@ -191,6 +208,7 @@ router.get("/", async (req: Request, res: Response) => {
       ...(objective ? { objective } : {}),
       ...(search !== undefined ? { query: search } : {}),
       ...(provider ? { provider } : {}),
+      ...(browseAll ? { browseAll: true } : {}),
     }, { userId });
 
     res.setHeader("Cache-Control", "private, no-store");
@@ -361,6 +379,90 @@ router.post(
       return res.status(502).json({
         success: false,
         message: "Unable to generate AI keyword suggestions right now.",
+      });
+    }
+  },
+);
+
+router.post(
+  "/custom-template",
+  customTemplateLimiter,
+  async (req: Request, res: Response) => {
+    const { userId } = getAuth(req);
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required.",
+      });
+    }
+
+    let input;
+    try {
+      input = validateCampaignTemplateCustomRequest(req.body);
+    } catch (error) {
+      if (error instanceof CampaignTemplateCustomValidationError) {
+        return res.status(400).json({
+          success: false,
+          message: error.message,
+        });
+      }
+      throw error;
+    }
+
+    if (!isAiModelConfigured()) {
+      return res.status(503).json({
+        success: false,
+        message: "Custom AI template generation is temporarily unavailable.",
+      });
+    }
+
+    try {
+      const profile = await BusinessProfileModel.findOne({ clerkUserId: userId })
+        .select("industry businessModel currency")
+        .lean()
+        .exec();
+
+      const data = await generateAiCustomCampaignTemplate(input, {
+        ownerUserId: userId,
+        profileIndustry: profile?.industry?.label ?? profile?.industry?.code ?? null,
+        profileBusinessModel: profile?.businessModel ?? null,
+        profileCurrency: profile?.currency ?? null,
+      });
+
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      if (error instanceof CampaignTemplateCustomValidationError) {
+        console.error("[Campaign Templates] AI custom template failed validation:", error.message);
+        return res.status(502).json({
+          success: false,
+          message: "The generated AI template could not be safely validated. Please try again.",
+        });
+      }
+
+      if (isAiModelTimeout(error)) {
+        return res.status(504).json({
+          success: false,
+          message: "Generating your custom AI template took too long. Please try again.",
+        });
+      }
+      if (error instanceof AiModelError) {
+        const statusCode = error.statusCode === 429 ? 429 : 502;
+        return res.status(statusCode).json({
+          success: false,
+          message: statusCode === 429
+            ? "You have reached today's shared AI usage limit. Try again tomorrow or pick a catalog template."
+            : "Custom AI template generation is temporarily unavailable.",
+        });
+      }
+
+      console.error("[Campaign Templates] Custom AI template generation failed:", error);
+      return res.status(502).json({
+        success: false,
+        message: "Unable to generate a custom AI template right now.",
       });
     }
   },

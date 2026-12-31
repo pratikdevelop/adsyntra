@@ -56,6 +56,15 @@ test("builds a provider-specific Search draft without inventing budget or accoun
   assert.deepEqual(search.resourceHierarchy, [
     "Google Ads Customer", "Campaign", "Ad Group", "Ad / Criteria",
   ]);
+  const sharedObjective = fieldByPath(search, "adSyntra.businessObjective");
+  assert.equal(sharedObjective.value, "SALES");
+  assert.equal(sharedObjective.requiresConfirmation, true);
+  assert.deepEqual(sharedObjective.evidenceIds, []);
+  assert.match(sharedObjective.note ?? "", /AdSyntra shared business outcome/);
+  const googleObjective = fieldByPath(search, "adSyntra.providerObjective");
+  assert.equal(googleObjective.value, "SALES");
+  assert.equal(googleObjective.requiresConfirmation, true);
+  assert.match(googleObjective.note ?? "", /Google Ads does not expose one universal Campaign objective field/);
   assert.equal(fieldByPath(search, "budget.amount").requirement, "ADVERTISER_REQUIRED");
   assert.equal(fieldByPath(search, "budget.amount").value, null);
   assert.equal(fieldByPath(search, "budget.currencyCode").requirement, "ACCOUNT_LOOKUP_REQUIRED");
@@ -165,6 +174,65 @@ test("resolves selected-account resources for preview-only campaign types withou
   assert.equal(bound.status, "PREVIEW_ONLY");
   assert.equal(bound.providerMutationAllowed, false);
   assert.equal(bound.readiness.canCreateCampaign, false);
+});
+
+test("maps Meta Single Video to its own provider media field only when its live gate is enabled", () => {
+  const previous = process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+  process.env.META_VIDEO_LIVE_CREATION_ENABLED = "true";
+  try {
+    const blueprint = fixture();
+    blueprint.providerRecommendations.metaAds = {
+      ...blueprint.providerRecommendations.metaAds,
+      recommended: true,
+      objective: "OUTCOME_TRAFFIC",
+      destination: "WEBSITE",
+      optimizationIntent: "LINK_CLICKS",
+      creativeApproach: "SINGLE_VIDEO",
+      rationale: "A product demonstration video is a suitable traffic creative.",
+    };
+    const meta = buildAiProviderCampaignDrafts(
+      blueprint,
+      resolveBlueprintCampaignCapabilities(blueprint, bothProviders),
+    ).providers.metaAds;
+    assert.equal(meta.liveCreateScope, "GUARDED_META_FORMAT");
+    assert.equal(fieldByPath(meta, "ads[0].creative.format").value, "SINGLE_VIDEO");
+    assert.equal(fieldByPath(meta, "ads[0].creative.video").requirement, "ACCOUNT_LOOKUP_REQUIRED");
+    assert.equal(fieldByPath(meta, "ads[0].creative.video").required, true);
+    assert.equal(meta.fields.some((item) => item.path === "ads[0].creative.image"), false);
+    assert.equal(meta.providerMutationAllowed, false);
+    assert.equal(meta.readiness.canCreateCampaign, false);
+  } finally {
+    if (previous === undefined) delete process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+    else process.env.META_VIDEO_LIVE_CREATION_ENABLED = previous;
+  }
+});
+
+test("keeps Meta Single Video blocked when its default-off live gate is disabled", () => {
+  const previous = process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+  process.env.META_VIDEO_LIVE_CREATION_ENABLED = "false";
+  try {
+    const blueprint = fixture();
+    blueprint.providerRecommendations.metaAds = {
+      ...blueprint.providerRecommendations.metaAds,
+      recommended: true,
+      objective: "OUTCOME_TRAFFIC",
+      destination: "WEBSITE",
+      optimizationIntent: "LINK_CLICKS",
+      creativeApproach: "SINGLE_VIDEO",
+      rationale: "A product demonstration video is a suitable traffic creative.",
+    };
+    const meta = buildAiProviderCampaignDrafts(
+      blueprint,
+      resolveBlueprintCampaignCapabilities(blueprint, bothProviders),
+    ).providers.metaAds;
+    assert.equal(meta.liveCreateScope, "NOT_ENABLED");
+    assert.equal(fieldByPath(meta, "ads[0].creative.format").requirement, "UNSUPPORTED");
+    assert.equal(meta.providerMutationAllowed, false);
+    assert.equal(meta.readiness.canCreateCampaign, false);
+  } finally {
+    if (previous === undefined) delete process.env.META_VIDEO_LIVE_CREATION_ENABLED;
+    else process.env.META_VIDEO_LIVE_CREATION_ENABLED = previous;
+  }
 });
 
 test("allows users to change a resource field only to options returned by the selected account", () => {
@@ -418,6 +486,7 @@ test("section recommendations preserve advertiser copy, account binding, and unr
 
 test("Search keyword recommendations use Phrase match and preserve advertiser-entered keywords", () => {
   const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "WEBSITE_TRAFFIC";
   blueprint.providerRecommendations.googleAds = {
     ...blueprint.providerRecommendations.googleAds,
     recommended: true,
@@ -1462,4 +1531,32 @@ test("does not create provider draft fields for a provider the user did not sele
   assert.equal(result.providers.metaAds.status, "NOT_SELECTED");
   assert.equal(result.providers.metaAds.fields.length, 5);
   assert.equal(result.providers.googleAds.status, "NOT_RECOMMENDED");
+});
+
+test("Meta draft exposes the objective and conversion focus mapped from the shared business objective", () => {
+  const blueprint = fixture();
+  blueprint.strategy.primaryGoal = "LEADS";
+  blueprint.strategy.primaryGoalRationale = "The website offers a direct lead capture form and service enquiry path.";
+  blueprint.strategy.primaryGoalEvidenceIds = ["user-1"];
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_SALES",
+    destination: "INSTANT_FORM",
+    optimizationIntent: "CONVERSIONS",
+    creativeApproach: "SINGLE_IMAGE",
+    rationale: "The shared business goal is lead generation.",
+  };
+
+  const resolution = resolveBlueprintCampaignCapabilities(blueprint, bothProviders);
+  const meta = buildAiProviderCampaignDrafts(blueprint, resolution).providers.metaAds;
+  const objective = fieldByPath(meta, "campaign.objective");
+  const optimization = fieldByPath(meta, "adSets[0].optimizationGoal");
+  assert.equal(objective.value, "OUTCOME_LEADS");
+  assert.deepEqual(objective.evidenceIds, ["user-1"]);
+  assert.match(objective.note ?? "", /direct lead capture form and service enquiry path/);
+  assert.equal(objective.requiresConfirmation, true);
+  assert.equal(optimization.value, "LEAD_GENERATION");
+  assert.equal(optimization.requiresConfirmation, true);
+  assert.match(optimization.note ?? "", /separate from the Meta campaign objective/);
 });

@@ -15,6 +15,8 @@ export interface GoogleCampaignBudgetContext {
   amountMicros: number | null;
   explicitlyShared: boolean | null;
   referenceCount: number | null;
+  hasRecommendedBudget?: boolean | null;
+  recommendedBudgetAmountMicros?: number | null;
 }
 
 export interface CampaignBudgetGuidanceScope {
@@ -63,7 +65,7 @@ export interface CampaignBudgetGuidance {
   advisoryOnly: true;
 }
 
-const GOOGLE_BUDGET_ENDPOINT = "Google Ads API GoogleAdsService.Search (campaign budget and Recommendation resources)";
+const GOOGLE_BUDGET_ENDPOINT = "Google Ads API GoogleAdsService.Search (Campaign and CampaignBudget resources)";
 const ALLOWED_BUDGET_RECOMMENDATION_TYPES = new Set([
   "CAMPAIGN_BUDGET",
   "FORECASTING_CAMPAIGN_BUDGET",
@@ -87,22 +89,22 @@ function scopeFields(scope?: CampaignBudgetGuidanceScope) {
 export function buildGoogleCampaignBudgetLookupQuery(campaignId: string): string {
   if (!/^\d+$/.test(campaignId)) throw new Error("A numeric Google Ads campaign ID is required.");
   return [
-    "SELECT campaign.campaign_budget, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count, customer.currency_code",
+    "SELECT campaign.id, campaign.status, campaign.campaign_budget",
     "FROM campaign",
     "WHERE campaign.id = " + campaignId + " AND campaign.status != 'REMOVED'",
     "LIMIT 1",
   ].join(" ");
 }
 
-export function buildGoogleCampaignBudgetRecommendationQuery(budgetResourceName: string): string {
+export function buildGoogleCampaignBudgetResourceQuery(budgetResourceName: string): string {
   if (!/^customers\/\d+\/campaignBudgets\/\d+$/.test(budgetResourceName)) {
     throw new Error("A valid Google Ads campaign budget resource name is required.");
   }
   return [
-    "SELECT recommendation.resource_name, recommendation.type, recommendation.campaign_budget, recommendation.dismissed, recommendation.campaign_budget_recommendation.current_budget_amount_micros, recommendation.campaign_budget_recommendation.recommended_budget_amount_micros, recommendation.campaign_budget_recommendation.budget_options.budget_amount_micros",
-    "FROM recommendation",
-    "WHERE recommendation.campaign_budget = '" + budgetResourceName + "'",
-    "LIMIT 100",
+    "SELECT campaign_budget.resource_name, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count, campaign_budget.has_recommended_budget, campaign_budget.recommended_budget_amount_micros, customer.currency_code",
+    "FROM campaign_budget",
+    "WHERE campaign_budget.resource_name = '" + budgetResourceName + "'",
+    "LIMIT 1",
   ].join(" ");
 }
 
@@ -163,48 +165,71 @@ export function buildGoogleCampaignBudgetGuidance(input: {
   if (currentBudgetMicros === null) {
     return withheld("The current provider budget amount is missing or invalid.");
   }
-  if (input.recommendations.length !== 1) {
-    return withheld(input.recommendations.length === 0
-      ? "Google Ads has not returned an eligible, active campaign-budget recommendation for this campaign."
-      : "Google Ads returned multiple budget recommendations for the same budget. The report withholds an ambiguous range.");
+  if (input.recommendations.length > 1) {
+    return withheld("Google Ads returned multiple budget recommendations for the same budget. The report withholds an ambiguous proposal.");
   }
 
-  const recommendation = input.recommendations[0];
-  if (!ALLOWED_BUDGET_RECOMMENDATION_TYPES.has(recommendation.type)) {
+  const recommendation = input.recommendations[0] ?? null;
+  if (recommendation && !ALLOWED_BUDGET_RECOMMENDATION_TYPES.has(recommendation.type)) {
     return withheld("The provider recommendation type is not supported for campaign budget guidance.");
   }
-  const recommendedCurrentMicros = positiveFinite(recommendation.currentBudgetAmountMicros);
-  const recommendedMicros = positiveFinite(recommendation.recommendedBudgetAmountMicros);
+  if (input.budget.hasRecommendedBudget === false && !recommendation) {
+    return withheld("Google Ads reports that no recommended budget is available for this campaign budget.");
+  }
+  const recommendedCurrentMicros = recommendation
+    ? positiveFinite(recommendation.currentBudgetAmountMicros)
+    : currentBudgetMicros;
+  const recommendedMicros = positiveFinite(input.budget.recommendedBudgetAmountMicros)
+    ?? (recommendation ? positiveFinite(recommendation.recommendedBudgetAmountMicros) : null);
   if (
     recommendedCurrentMicros === null
     || recommendedMicros === null
     || Math.abs(recommendedCurrentMicros - currentBudgetMicros) > 1
     || recommendedMicros <= currentBudgetMicros
+    || (input.budget.hasRecommendedBudget !== true && !recommendation)
   ) {
-    return withheld("The provider recommendation is missing a valid increase or no longer matches the current campaign budget. Refresh before considering budget guidance.");
+    return withheld("Google Ads has not returned a current, usable recommended daily budget above the campaign's existing amount. Refresh before considering a change.");
   }
 
   const options = [...new Set(
-    recommendation.budgetOptions
+    (recommendation?.budgetOptions ?? [])
       .map((option) => positiveFinite(option.budgetAmountMicros))
       .filter((value): value is number => value !== null),
   )].sort((a, b) => a - b);
-  if (options.length < 2 || recommendedMicros < options[0] || recommendedMicros > options[options.length - 1]) {
-    return withheld("Google Ads did not return at least two valid budget options containing its recommended amount. A range cannot be grounded in provider options.");
+  if (recommendation && options.length < 2) {
+    return withheld("Google Ads returned an incomplete budget option set. The report will not infer a range from partial options.");
   }
-
+  const minOption = options[0];
+  const maxOption = options.at(-1);
+  if (
+    recommendation
+    && minOption !== undefined
+    && maxOption !== undefined
+    && (recommendedMicros < minOption || recommendedMicros > maxOption)
+  ) {
+    return withheld("Google Ads' recommended amount falls outside its returned budget options. Refresh before considering a change.");
+  }
   const microsToCurrency = (value: number) => value / 1_000_000;
-  const range = {
-    minDailyAmount: microsToCurrency(options[0]),
-    maxDailyAmount: microsToCurrency(options[options.length - 1]),
-  };
+  const range = options.length >= 2
+    && minOption !== undefined
+    && maxOption !== undefined
+    && recommendedMicros >= minOption
+    && recommendedMicros <= maxOption
+    ? {
+        minDailyAmount: microsToCurrency(minOption),
+        maxDailyAmount: microsToCurrency(maxOption),
+      }
+    : null;
+  const hasProviderRange = range !== null;
   const currentDailyAmount = microsToCurrency(currentBudgetMicros);
   const recommendedDailyAmount = microsToCurrency(recommendedMicros);
   if (
-    !Number.isFinite(range.minDailyAmount)
-    || !Number.isFinite(range.maxDailyAmount)
-    || range.minDailyAmount <= 0
-    || range.maxDailyAmount <= range.minDailyAmount
+    (range !== null && (
+      !Number.isFinite(range.minDailyAmount)
+      || !Number.isFinite(range.maxDailyAmount)
+      || range.minDailyAmount <= 0
+      || range.maxDailyAmount <= range.minDailyAmount
+    ))
     || !Number.isFinite(currentDailyAmount)
     || !Number.isFinite(recommendedDailyAmount)
   ) {
@@ -224,7 +249,7 @@ export function buildGoogleCampaignBudgetGuidance(input: {
     range,
     currentDailyAmount,
     recommendedDailyAmount,
-    recommendationType: recommendation.type,
+    recommendationType: recommendation?.type ?? null,
     evidence: {
       sourceEndpoint: GOOGLE_BUDGET_ENDPOINT,
       fetchedAt: input.fetchedAt,
@@ -235,16 +260,19 @@ export function buildGoogleCampaignBudgetGuidance(input: {
     },
     proposedAction: {
       type: "review_campaign",
-      description: "Review the provider budget options in Google Ads. Do not apply a budget change until the current campaign and budget are revalidated and the advertiser explicitly approves it.",
+      description: "Review the Google-provided daily budget recommendation. Apply only after the current campaign and non-shared budget are revalidated and the advertiser explicitly approves the exact amount.",
     },
     limitations: [
+      ...(hasProviderRange ? [] : ["Google Ads returned an exact recommended daily amount but did not provide a multi-option budget range."]),
       "Google's underlying forecast sample and confidence score are not exposed in this report.",
       "Provider budget options are estimates, not guaranteed performance outcomes.",
       "This is scoped to a verified non-shared daily campaign budget and does not change the campaign.",
     ],
     sourceEndpoint: GOOGLE_BUDGET_ENDPOINT,
     fetchedAt: input.fetchedAt,
-    reason: "This daily budget range comes from active Google Ads campaign-budget recommendation options. It is advisory only and has not changed the campaign budget.",
+    reason: hasProviderRange
+      ? "This daily budget range comes from active Google Ads campaign-budget recommendation options. It is advisory only and has not changed the campaign budget."
+      : "Google Ads returned a provider-native recommended daily budget amount. A multi-option range was not available; the exact provider amount is shown for review only.",
     advisoryOnly: true,
   };
 }

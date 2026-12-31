@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
 
 
@@ -28,9 +27,10 @@ export async function GET(request: Request) {
 
 
 
-        return NextResponse.json({
-            token, userId
-        });
+        return NextResponse.json(
+            { token, userId },
+            { headers: { "Cache-Control": "private, no-store" } }
+        );
     } catch (error) {
 
         console.error("Token Fetch API Failed:", error);
@@ -38,12 +38,9 @@ export async function GET(request: Request) {
         return NextResponse.json(
             {
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Internal server error",
+                message: "Internal server error",
             },
-            { status: 500 }
+            { status: 500, headers: { "Cache-Control": "private, no-store" } }
         );
     }
 }

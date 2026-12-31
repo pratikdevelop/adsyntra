@@ -9,8 +9,21 @@ const providers: Provider[] = ["googleAds", "metaAds"];
 const EMPTY_STRING_LIST: string[] = [];
 export function resolveSavedGoogleKeywordPrefill(executableValue: unknown, themeValue: unknown): string[] {
   const normalize = (value: unknown): string[] => {
-    const values = Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\n,]/) : [];
-    return values.map((item) => String(item).trim()).filter(Boolean);
+    const values = Array.isArray(value)
+      ? value
+      : typeof value === "string"
+        ? value.split(/[\r\n,;]+/)
+        : value && typeof value === "object"
+          ? [value]
+          : [];
+    return values.flatMap((item) => {
+      if (typeof item === "string") return item.trim() ? [item.trim()] : [];
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const record = item as Record<string, unknown>;
+      const candidate = [record.keyword, record.text, record.name, record.value, record.phrase]
+        .find((entry) => typeof entry === "string" && entry.trim());
+      return typeof candidate === "string" ? [candidate.trim()] : [];
+    });
   };
   const executable = normalize(executableValue);
   const source = executable.length ? executable : normalize(themeValue);
@@ -73,6 +86,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
   const parseList = (value: string) => value.split(/[\r\n,]+/).map(item => item.trim()).filter(Boolean);
   const metaList = (name: string) => meta ? parseList(field(name)) : EMPTY_STRING_LIST;
   const businessName = field("businessName").trim();
+  const businessDescription = field("businessDescription").trim();
   const websiteUrl = field("websiteUrl").trim();
   const templateName = start.kind === "manual" ? "" : field("templateName").trim() || "Campaign template";
   const pmax = campaign?.googleAds?.assetGroups?.[0];
@@ -110,13 +124,21 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
         metaOptimizationGoal === "APP_INSTALLS" ? "APP" : "WEBSITE");
   const ratios = ["1:1", "4:5", "9:16", "16:9", "1.91:1"] as const;
   return {
-    templateName, businessName, websiteUrl, objective,
+    templateName, businessName, businessDescription, websiteUrl, objective,
+    productOrService: field("productOrService").trim(),
+    targetCustomer: field("targetCustomer").trim(),
+    differentiator: field("differentiator").trim(),
+    websiteLandingPageUrl: field("websiteLandingPageUrl").trim(),
     campaignName: field("campaignName").trim() || [templateName, businessName].filter(Boolean).join(" - "),
     googleObjective: google ? objective : "",
     googleDraftAccountId: googleField("googleDraftAccountId"),
     googleLocationSuggestions: googleField("googleLocationSuggestions"),
+    googleExcludedLocationSuggestions: googleField("googleExcludedLocationSuggestions"),
+    googleKeywordThemeSuggestions: googleField("googleKeywordThemeSuggestions"),
     googleAudienceSuggestions: googleField("googleAudienceSuggestions"),
     googleLanguageSuggestions: googleField("googleLanguageSuggestions"),
+    googleNegativeKeywordThemeSuggestions: googleField("googleNegativeKeywordThemeSuggestions"),
+    googleDisplayLongHeadline: googleField("googleDisplayLongHeadline"),
     googleCampaignType: oneOf(googleField("googleCampaignType"),
       ["SEARCH", "DISPLAY", "DEMAND_GEN", "APP", "PERFORMANCE_MAX", "SHOPPING", "HOTEL"], "SEARCH"),
     googleDemandGenFormat: oneOf(googleField("googleDemandGenFormat"),
@@ -160,7 +182,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     pmaxLongHeadline: googleField("pmaxLongHeadline"),
     pmaxDescriptions: googleField("pmaxDescriptions"),
     pmaxSearchThemes: googleField("pmaxSearchThemes"),
-    googleBusinessName: google ? businessName : "",
+    googleBusinessName: google ? (googleField("googleBusinessName") || businessName) : "",
     googleUrl: google ? websiteUrl : "",
     pmax,
     metaAdSetName: campaign?.metaAds?.adSets[0]?.name ?? metaField("metaAdSetName"),
@@ -169,6 +191,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     metaExcludedLocationSuggestions: metaField("metaExcludedLocationSuggestions"),
     metaAudienceSuggestions: metaField("metaAudienceSuggestions"),
     metaLanguageSuggestions: metaField("metaLanguageSuggestions"),
+    metaCallToActionSuggestions: meta ? parseList(field("metaCallToActionSuggestions")) : EMPTY_STRING_LIST,
     metaBudgetLevel: metaField("metaBudgetLevel") === "AD_SET" ? "AD_SET" : "CAMPAIGN",
     metaBudgetMode: metaField("metaBudgetMode") === "LIFETIME" ? "LIFETIME" : "DAILY",
     metaDailyBudget: metaField("metaDailyBudget"),
@@ -213,7 +236,7 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
     metaPreviewOnlyCreativeFormats,
     metaCallToAction: oneOf(metaField("metaCallToAction"),
       ["SHOP_NOW", "LEARN_MORE", "GET_QUOTE", "SIGN_UP", "INSTALL_MOBILE_APP", "CONTACT_US", "DOWNLOAD", "SUBSCRIBE", "APPLY_NOW"], app ? "INSTALL_MOBILE_APP" : "LEARN_MORE"),
-    metaUrl: meta ? websiteUrl : "",
+    metaUrl: meta ? (metaField("metaUrl") || websiteUrl) : "",
     metaPrimaryText: metaField("metaPrimaryText"),
     metaHeadline: metaField("metaHeadline"),
     metaDescription: metaField("metaDescription"),

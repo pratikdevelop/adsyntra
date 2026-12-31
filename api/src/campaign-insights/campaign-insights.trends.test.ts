@@ -88,3 +88,28 @@ test("explains zero-suppressed Google daily rows only when the aggregate confirm
   );
   assert.equal(getCampaignInsightDailyCoverageNote("googleAds", 1, true), null);
 });
+
+test("applies the Meta campaign objective consistently to daily trend metrics", () => {
+  const points = buildCampaignInsightTrend([
+    {
+      date_start: "2026-12-01",
+      date_stop: "2026-12-01",
+      spend: "20",
+      impressions: "1000",
+      clicks: "40",
+      actions: [
+        { action_type: "purchase", value: "2" },
+        { action_type: "lead", value: "3" },
+      ],
+      action_values: [
+        { action_type: "purchase", value: "200" },
+        { action_type: "lead", value: "90" },
+      ],
+    },
+  ], "metaAds", "2026-12-01", "2026-12-01", false, "OUTCOME_SALES");
+
+  assert.equal(points[0]?.metrics.conversions, null);
+  assert.equal(points[0]?.metrics.conversionValue, null);
+  assert.equal(points[0]?.metrics.cpa, null);
+  assert.equal(points[0]?.metrics.roas, null);
+});

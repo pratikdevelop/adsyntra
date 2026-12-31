@@ -67,6 +67,7 @@ export function buildCampaignInsightTrend(
   since: string,
   until: string,
   zeroFillMissingGoogleDays = false,
+  objective?: string | null,
 ): CampaignInsightTrendPoint[] {
   if (!validDate(since) || !validDate(until) || since > until) return [];
 
@@ -97,7 +98,7 @@ export function buildCampaignInsightTrend(
           conversionsValue: "0",
         },
       }], "googleAds")
-      : buildCampaignInsightMetrics(dailyRows, provider, aggregate);
+      : buildCampaignInsightMetrics(dailyRows, provider, aggregate, objective);
     points.push({ date: cursor, metrics });
     cursor = addDays(cursor, 1);
   }

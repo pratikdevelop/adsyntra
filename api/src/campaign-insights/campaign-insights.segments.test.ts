@@ -24,7 +24,7 @@ function googleMetrics(input: {
 function source(
   dimension: string,
   rows: Array<{ key: string; label: string; row: Record<string, unknown> }>,
-  status: "available" | "unsupported" | "error" = "available",
+  status: "available" | "unsupported" | "not_applicable" | "unavailable" | "error" = "available",
 ): CampaignInsightSegmentSource {
   return { dimension, endpoint: "Google Ads API test fixture", status, rows };
 }
@@ -139,6 +139,38 @@ test("reports unsupported provider dimensions explicitly", () => {
 
   assert.equal(result.keyword.status, "unsupported");
   assert.equal(result.keyword.rows.length, 0);
+});
+
+test("reports not-applicable dimensions without marking the report incomplete", () => {
+  const current = emptySources();
+  current.keyword = [source("keyword", [], "not_applicable")];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics(),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(result.keyword.status, "not_applicable");
+  assert.equal(result.keyword.partial, false);
+});
+
+test("reports unavailable applicable dimensions and reduces segment coverage", () => {
+  const current = emptySources();
+  current.device = [source("device", [], "unavailable")];
+  current.device[0]!.limitation = "Account context is unavailable.";
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: googleMetrics(),
+    currentSources: current,
+    previousSources: emptySources(),
+  });
+
+  assert.equal(result.device.status, "unavailable");
+  assert.equal(result.device.partial, true);
+  assert.ok(result.device.limitations.includes("Account context is unavailable."));
 });
 
 test("falls back to impressions when Performance Max placement rows do not expose clicks or conversions", () => {
@@ -314,4 +346,43 @@ test("defaults to withholding segment efficiency metrics until attribution compa
   assert.equal(result.placement.rows[0]?.previousMetrics.cpa, null);
   assert.equal(result.placement.rows[0]?.previousMetrics.roas, null);
   assert.equal(result.placement.outliers.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
+});
+
+test("applies the campaign objective when normalizing Meta segment conversion events", () => {
+  const current = emptySources();
+  current.placement = [source("placement", [{
+    key: "lead-only-placement",
+    label: "Lead-only placement",
+    row: {
+      spend: "40",
+      impressions: "2000",
+      clicks: "80",
+      inline_link_clicks: "60",
+      actions: [{ action_type: "lead", value: "4" }],
+      action_values: [{ action_type: "lead", value: "200" }],
+    },
+  }])];
+
+  const result = buildCampaignInsightSegmentAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      {
+        spend: "100",
+        impressions: "5000",
+        clicks: "200",
+        inline_link_clicks: "150",
+        actions: [{ action_type: "purchase", value: "10" }],
+        action_values: [{ action_type: "purchase", value: "800" }],
+      },
+    ], "metaAds", null, "OUTCOME_SALES"),
+    currentSources: current,
+    previousSources: emptySources(),
+    conversionMetricsComparable: true,
+  });
+
+  assert.equal(result.placement.rows[0]?.metrics.conversions, null);
+  assert.equal(result.placement.rows[0]?.metrics.conversionValue, null);
+  assert.equal(result.placement.rows[0]?.metrics.cpa, null);
+  assert.equal(result.placement.rows[0]?.metrics.roas, null);
 });

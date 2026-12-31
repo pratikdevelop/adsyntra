@@ -1,4 +1,6 @@
-import type { AiTaskId } from "./ai-task-registry.js";
+import type { AiTaskId, EXTERNAL_AI_TASK_DATA_CONTRACTS } from "./ai-task-registry.js";
+
+export type AiGovernanceTaskId = AiTaskId | keyof typeof EXTERNAL_AI_TASK_DATA_CONTRACTS;
 
 const FORBIDDEN_KEY_EXACT = new Set([
   "accesstoken",
@@ -46,8 +48,8 @@ const SECRET_VALUE_PATTERNS = [
 ];
 
 export class AiInputPolicyViolation extends Error {
-  constructor(readonly taskId: AiTaskId, readonly reason: "prohibited_field" | "secret_like_value") {
-    super("This AI request includes credentials or personal customer data that must not be sent to an AI provider. Remove that information and try again.");
+  constructor(readonly taskId: AiGovernanceTaskId, readonly reason: "prohibited_field" | "secret_like_value") {
+    super("This AI prompt or task payload includes credentials or raw customer/contact data that must not be included. Remove that information and try again.");
     this.name = "AiInputPolicyViolation";
   }
 }
@@ -63,7 +65,7 @@ function normalizeKey(value: string): string {
   return value.replace(/[^a-z0-9]/gi, "").toLowerCase();
 }
 
-function inspectString(value: string, taskId: AiTaskId): void {
+function inspectString(value: string, taskId: AiGovernanceTaskId): void {
   if (SECRET_VALUE_PATTERNS.some((pattern) => pattern.test(value))) {
     throw new AiInputPolicyViolation(taskId, "secret_like_value");
   }
@@ -83,7 +85,7 @@ function inspectString(value: string, taskId: AiTaskId): void {
   }
 }
 
-function inspectValue(value: unknown, taskId: AiTaskId, depth = 0): void {
+function inspectValue(value: unknown, taskId: AiGovernanceTaskId, depth = 0): void {
   if (depth > 24) throw new AiInputPolicyViolation(taskId, "prohibited_field");
   if (value === null || value === undefined) return;
   if (typeof value === "string") {
@@ -116,7 +118,7 @@ function inspectValue(value: unknown, taskId: AiTaskId, depth = 0): void {
  * formats; callers must still minimize inputs using the registered task
  * contract because arbitrary secrets embedded in prose cannot be detected.
  */
-export function assertAiTaskInputCompliant(taskId: AiTaskId, userContent: unknown): void {
+export function assertAiTaskInputCompliant(taskId: AiGovernanceTaskId, userContent: unknown): void {
   inspectValue(userContent, taskId);
 }
 /** Checks model output before it is returned or reused in a repair prompt. */

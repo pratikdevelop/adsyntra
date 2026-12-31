@@ -247,3 +247,34 @@ test("defaults to withholding hierarchy efficiency metrics until attribution com
   assert.equal(result.adSets[0]?.metrics.roas, null);
   assert.equal(result.recommendations.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
 });
+
+test("applies the campaign objective when normalizing Meta hierarchy conversion events", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: campaignMetrics(),
+    currentAdSetRows: [
+      {
+        adset_id: "lead-only-set",
+        adset_name: "Lead-only set",
+        spend: "40",
+        impressions: "2000",
+        clicks: "80",
+        inline_link_clicks: "60",
+        actions: [{ action_type: "lead", value: "4" }],
+        action_values: [{ action_type: "lead", value: "200" }],
+      },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+    conversionMetricsComparable: true,
+  });
+
+  assert.equal(result.adSets[0]?.metrics.conversions, null);
+  assert.equal(result.adSets[0]?.metrics.conversionValue, null);
+  assert.equal(result.adSets[0]?.metrics.cpa, null);
+  assert.equal(result.adSets[0]?.metrics.roas, null);
+});

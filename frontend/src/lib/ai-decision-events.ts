@@ -27,7 +27,16 @@ export type AiDecisionEventType =
   | "FUNNEL_ABANDONED";
 
 export type AiDecisionValue = "ACCEPTED" | "EDITED" | "REJECTED" | "DISMISSED";
-export type AiDecisionPrimitive = string | number | boolean | null;
+export type AiDecisionJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | AiDecisionJsonValue[]
+  | { [key: string]: AiDecisionJsonValue };
+
+/** @deprecated Use AiDecisionJsonValue for patch/revision values. */
+export type AiDecisionPrimitive = AiDecisionJsonValue;
 
 export interface AiDecisionEventPayload {
   draftId: string;
@@ -37,6 +46,9 @@ export interface AiDecisionEventPayload {
   idempotencyKey: string;
   requestId?: string;
   correlationId?: string;
+  provider?: "googleAds" | "metaAds";
+  providerAccountId?: string;
+  campaignType?: string;
   taskId?: string;
   promptId?: string;
   promptVersion?: string;
@@ -53,8 +65,8 @@ export interface AiDecisionEventPayload {
   evidenceRefs?: string[];
   changes?: Array<{
     fieldPath: string;
-    beforeValue: AiDecisionPrimitive;
-    afterValue: AiDecisionPrimitive;
+    beforeValue: AiDecisionJsonValue;
+    afterValue: AiDecisionJsonValue;
   }>;
   expectedParentRevisionId?: string | null;
 }

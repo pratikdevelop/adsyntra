@@ -41,7 +41,17 @@ export type CampaignTemplateIndustry =
 
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
-export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY" | "GENERAL_FALLBACK";
+export type CampaignTemplateVerticalId =
+  | "APPAREL_FASHION"
+  | "ECOMMERCE_GENERAL"
+  | "LOCAL_SERVICES"
+  | "HEALTHCARE"
+  | "BEAUTY_FITNESS"
+  | "EDUCATION"
+  | "REAL_ESTATE"
+  | "SAAS"
+  | "HOSPITALITY"
+  | "GENERAL_FALLBACK";
 export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
 
 export interface CampaignTemplateMessageAngle {
@@ -162,6 +172,37 @@ export interface CampaignTemplateMarketingPlaybook {
   }>;
   /** Explicit mapping for every bracket token used in active playbook content. */
   placeholderInputs?: CampaignTemplatePlaceholderInput[];
+  /** Actionable advertiser summary: when this template is the strongest fit. */
+  bestFor?: string[];
+  /** Actionable boundaries: when to pick a different workflow or objective. */
+  avoidIf?: string[];
+  /** Concrete items the advertiser must supply or verify before going live. */
+  mustCustomize?: string[];
+  /** Optional Google Search / PMax sitelink and callout copy starters. */
+  googleAssetsStarter?: {
+    sitelinks: Array<{ text: string; description?: string }>;
+    callouts: string[];
+  };
+  /** Optional Meta Feed short-hook and long-form primary text variations. */
+  metaCopyVariants?: Array<{
+    label: string;
+    primaryText: string;
+    headline: string;
+    angle: string;
+  }>;
+  /** Creative production specifications per ratio (no invented asset IDs). */
+  aspectRatioBriefs?: Array<{
+    ratio: "1:1" | "4:5" | "9:16" | "1.91:1";
+    placements: string;
+    guidance: string;
+  }>;
+  /** Safe, currency-aware starter bidding & daily budget guidance. */
+  budgetAndBiddingStarter?: {
+    googleBidding: string;
+    metaBidStrategy: string;
+    budgetNote: string;
+    policyNote?: string;
+  };
   measurement: {
     primaryOutcome: string;
     supportingMetrics: string[];

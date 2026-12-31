@@ -544,6 +544,7 @@ export async function uploadAsset(
     origin?: AssetOrigin;
     prompt?: string;
     platformTargets?: AssetProvider[];
+    idempotencyKey?: string;
   },
 ): Promise<AssetMutationResponse> {
   if (!input.file) {
@@ -558,6 +559,10 @@ export async function uploadAsset(
   form.append("name", input.name);
   form.append("kind", input.kind);
   form.append("origin", input.origin ?? "MANUAL");
+
+  if (input.idempotencyKey) {
+    form.append("idempotencyKey", input.idempotencyKey);
+  }
 
   if (input.prompt) {
     form.append("prompt", input.prompt);
@@ -599,6 +604,7 @@ export async function createTextAsset(
     prompt?: string;
     platformTargets?: AssetProvider[];
     googlePack?: GoogleCreativePack | null;
+    idempotencyKey?: string;
   },
 ): Promise<AssetMutationResponse> {
   const client = createClient(token);
@@ -610,6 +616,7 @@ export async function createTextAsset(
     prompt: input.prompt,
     platformTargets: input.platformTargets ?? [],
     googlePack: input.googlePack ?? null,
+    idempotencyKey: input.idempotencyKey,
   };
 
   try {
@@ -618,6 +625,39 @@ export async function createTextAsset(
       body,
     );
 
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/**
+ * Create a standalone Google Ads extension asset (for example, a Callout).
+ */
+export async function createExtensionAsset(
+  token: string,
+  input: {
+    name: string;
+    providerExtension: ProviderExtensionContent;
+    origin?: AssetOrigin;
+    prompt?: string;
+    platformTargets?: AssetProvider[];
+    idempotencyKey?: string;
+  },
+): Promise<AssetMutationResponse> {
+  const client = createClient(token);
+  try {
+    const { data } = await client.post<AssetMutationResponse>(
+      "/api/assets/extension",
+      {
+        name: input.name,
+        providerExtension: input.providerExtension,
+        origin: input.origin ?? "MANUAL",
+        prompt: input.prompt,
+        platformTargets: input.platformTargets ?? ["googleAds"],
+        idempotencyKey: input.idempotencyKey,
+      },
+    );
     return data;
   } catch (error) {
     throw toApiError(error);

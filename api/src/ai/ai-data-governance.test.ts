@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listAiTaskDefinitions } from "./ai-task-registry.js";
+import {
+  EXTERNAL_AI_TASK_DATA_CONTRACTS,
+  listAiTaskDefinitions,
+} from "./ai-task-registry.js";
 import {
   AiInputPolicyViolation,
   AiOutputPolicyViolation,
@@ -86,6 +89,38 @@ test("each registered AI task declares permitted inputs, exclusions and retentio
     assert.equal(task.dataContract.outputRetention, "caller_managed");
     assert.equal(task.dataContract.gatewayUsageMetadataRetentionDays, 30);
   }
+});
+
+
+test("image generation declares provider-side input and output retention", () => {
+  const contract = EXTERNAL_AI_TASK_DATA_CONTRACTS["ai-creative.image"];
+  assert.equal(contract.modality, "image");
+  assert.equal(contract.inputRetention, "provider_terms");
+  assert.equal(contract.outputRetention, "caller_managed");
+  assert.equal(contract.applicationPromptLogging, "metadata_only");
+  assert.ok(contract.allowedInputData.length > 0);
+  assert.ok(contract.excludedInputData.length >= 4);
+});
+
+test("image-generation prompts use the common credential and contact-list guard", () => {
+  assert.doesNotThrow(() => assertAiTaskInputCompliant("ai-creative.image", {
+    prompt: "Create a clean product image for a home decor collection.",
+    model: "configured-image-model",
+    aspectRatio: "1:1",
+  }));
+  assert.throws(
+    () => assertAiTaskInputCompliant("ai-creative.image", {
+      prompt: "Create an image. Authorization: Bearer example.example.example",
+    }),
+    AiInputPolicyViolation,
+  );
+  assert.throws(
+    () => assertAiTaskInputCompliant("ai-creative.image", {
+      prompt: "Create an image.",
+      rawCustomerList: [{ email: "person@example.invalid" }],
+    }),
+    AiInputPolicyViolation,
+  );
 });
 
 test("rejects a free-text dump containing multiple contact emails", () => {

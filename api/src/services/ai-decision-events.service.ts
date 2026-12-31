@@ -18,7 +18,18 @@ import { getAiTaskDefinition, type AiTaskId } from "../ai/ai-task-registry.js";
 import { getAiTextModel } from "../ai/ai-model.adapter.js";
 import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
 
-type PrimitiveRevisionValue = string | number | boolean | null;
+type RevisionJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | RevisionJsonValue[]
+  | { [key: string]: RevisionJsonValue };
+
+const MAX_REVISION_VALUE_LENGTH = 16_000;
+const MAX_REVISION_JSON_DEPTH = 8;
+const MAX_REVISION_ARRAY_ITEMS = 200;
+const MAX_REVISION_OBJECT_KEYS = 100;
 
 export interface AiDecisionEventInput {
   ownerUserId: string;
@@ -27,6 +38,9 @@ export interface AiDecisionEventInput {
   eventType: AiDecisionEventType;
   source: AiDecisionEventSource;
   actorType: AiDecisionActorType;
+  provider?: "googleAds" | "metaAds" | null;
+  providerAccountId?: string | null;
+  campaignType?: string | null;
   idempotencyKey?: string;
   workspaceId?: string | null;
   requestId?: string | null;
@@ -47,8 +61,8 @@ export interface AiDecisionEventInput {
   evidenceRefs?: string[];
   changes?: Array<{
     fieldPath: string;
-    beforeValue: PrimitiveRevisionValue;
-    afterValue: PrimitiveRevisionValue;
+    beforeValue: unknown;
+    afterValue: unknown;
   }>;
   expectedParentRevisionId?: string | null;
 }
@@ -93,12 +107,14 @@ const defaultRepository: AiDecisionEventRepository = {
   },
   findByIdempotencyKey: (ownerUserIdHash, idempotencyKey) =>
     AiDecisionEventModel.findOne({ ownerUserIdHash, idempotencyKey }).lean().exec(),
-  list: (ownerUserIdHash, draftId, draftType, limit) =>
-    AiDecisionEventModel.find({ ownerUserIdHash, draftId, draftType })
-      .sort({ createdAt: 1, eventId: 1 })
+  list: async (ownerUserIdHash, draftId, draftType, limit) => {
+    const latest = await AiDecisionEventModel.find({ ownerUserIdHash, draftId, draftType })
+      .sort({ createdAt: -1, eventId: -1 })
       .limit(limit)
       .lean()
-      .exec(),
+      .exec();
+    return latest.reverse();
+  },
 };
 
 function boundedText(value: unknown, maxLength: number, field: string): string | null {
@@ -119,11 +135,57 @@ function boundedNumber(value: unknown, min: number, max: number, field: string):
   return value;
 }
 
-function isPrimitive(value: unknown): value is PrimitiveRevisionValue {
-  return value === null
-    || typeof value === "string"
-    || typeof value === "boolean"
-    || (typeof value === "number" && Number.isFinite(value));
+function isPlainRevisionObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function isRevisionJsonValue(
+  value: unknown,
+  depth = 0,
+): value is RevisionJsonValue {
+  if (depth > MAX_REVISION_JSON_DEPTH) return false;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) {
+    return value.length <= MAX_REVISION_ARRAY_ITEMS
+      && value.every((item) => isRevisionJsonValue(item, depth + 1));
+  }
+  if (!isPlainRevisionObject(value)) return false;
+  const entries = Object.entries(value);
+  return entries.length <= MAX_REVISION_OBJECT_KEYS
+    && entries.every(([key, item]) =>
+      key.length > 0
+      && key.length <= 120
+      && key !== "__proto__"
+      && key !== "constructor"
+      && isRevisionJsonValue(item, depth + 1),
+    );
+}
+
+function serializeRevisionValue(value: unknown, field: string): string {
+  if (!isRevisionJsonValue(value)) {
+    throw new AiDecisionEventValidationError(
+      field + " must be a JSON value with bounded arrays, objects and nesting.",
+    );
+  }
+  let serialized: string;
+  try {
+    const encoded = JSON.stringify(value);
+    if (typeof encoded !== "string") {
+      throw new Error("JSON serialization did not return a string.");
+    }
+    serialized = encoded;
+  } catch {
+    throw new AiDecisionEventValidationError(field + " could not be serialized safely.");
+  }
+  if (serialized.length > MAX_REVISION_VALUE_LENGTH) {
+    throw new AiDecisionEventValidationError(
+      field + " exceeds the " + MAX_REVISION_VALUE_LENGTH + "-character storage limit.",
+    );
+  }
+  return serialized;
 }
 
 function serializeChange(
@@ -132,18 +194,12 @@ function serializeChange(
   if (!AI_DECISION_FIELD_PATHS.includes(change.fieldPath as AiDecisionFieldPath)) {
     throw new AiDecisionEventValidationError("A draft revision contains a field outside the approved field-path allowlist.");
   }
-  if (!isPrimitive(change.beforeValue) || !isPrimitive(change.afterValue)) {
-    throw new AiDecisionEventValidationError("Revision values must be strings, finite numbers, booleans or null.");
-  }
-  const beforeValueJson = JSON.stringify(change.beforeValue);
-  const afterValueJson = JSON.stringify(change.afterValue);
-  if ((beforeValueJson?.length ?? 0) > 1_200 || (afterValueJson?.length ?? 0) > 1_200) {
-    throw new AiDecisionEventValidationError("A field-level revision value exceeds the 1,200-character limit.");
-  }
+  const beforeValueJson = serializeRevisionValue(change.beforeValue, "beforeValue");
+  const afterValueJson = serializeRevisionValue(change.afterValue, "afterValue");
   return {
     fieldPath: change.fieldPath as AiDecisionFieldPath,
-    beforeValueJson: beforeValueJson ?? "null",
-    afterValueJson: afterValueJson ?? "null",
+    beforeValueJson,
+    afterValueJson,
   };
 }
 
@@ -279,6 +335,9 @@ export async function appendAiDecisionEvent(
     eventType: input.eventType,
     source: input.source,
     actorType: input.actorType,
+    provider: input.provider ?? null,
+    providerAccountId: boundedText(input.providerAccountId, 80, "providerAccountId"),
+    campaignType: boundedText(input.campaignType, 80, "campaignType"),
     actorUserIdHash: input.actorType === "USER" ? ownerUserIdHash : null,
     requestId: boundedText(input.requestId, 160, "requestId"),
     correlationId: boundedText(input.correlationId, 160, "correlationId"),

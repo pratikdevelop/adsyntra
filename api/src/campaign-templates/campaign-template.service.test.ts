@@ -162,16 +162,18 @@ test("active catalog copy follows campaign-type-specific Google text constraints
   }
 });
 
-test("catalog lifecycle and capability validation cover 22 vertical use cases plus one fallback", () => {
+test("catalog lifecycle and capability validation cover 27 vertical use cases plus one fallback", () => {
   assert.deepEqual(validateCampaignTemplateCatalog(), []);
   const active = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "ACTIVE");
   const deprecated = CAMPAIGN_STARTER_TEMPLATES.filter(item => item.lifecycleStatus === "DEPRECATED");
-  assert.equal(active.length, 23);
+  assert.equal(active.length, 28);
   assert.equal(deprecated.length, 6);
   assert.equal(active.filter(item => item.marketingPlaybook?.verticalId === "GENERAL_FALLBACK").length, 1);
   assert.ok(active.every(item => item.marketingPlaybook?.schemaVersion === 2));
   assert.ok(active.every(item => item.marketingPlaybook?.supportedObjectives?.includes(item.objective)));
   assert.ok(active.every(item => item.providers.includes("googleAds")));
+  assert.ok(active.every(item => (item.marketingPlaybook?.mustCustomize?.length ?? 0) > 0));
+  assert.ok(active.every(item => Boolean(item.marketingPlaybook?.budgetAndBiddingStarter?.googleBidding)));
 });
 
 test("industry playbook recommendations are selected for each supported vertical", () => {
@@ -281,11 +283,45 @@ test("remaining service, education, real estate and SaaS playbooks are distinct 
   }
 });
 
+test("new healthcare, beauty/fitness, restaurant, display remarketing and demand gen templates match and validate cleanly", () => {
+  const healthcare = searchCampaignTemplates({
+    businessName: "Northstar Dental",
+    businessDescription: "We operate a local dental clinic with in-person consultations and hygiene appointments.",
+    industry: "HEALTHCARE",
+    businessModel: "STORE_FRONT",
+  });
+  assert.equal(healthcare.matching.verticalId, "HEALTHCARE");
+  assert.ok(healthcare.templates.some(t => t.id === "healthcare-clinic-appointments"));
+
+  const studio = searchCampaignTemplates({
+    businessName: "Pulse Fitness",
+    businessDescription: "We run a local yoga studio, gym and salon wellness center in Indore.",
+    businessModel: "STORE_FRONT",
+  });
+  assert.equal(studio.matching.verticalId, "BEAUTY_FITNESS");
+  assert.ok(studio.templates.some(t => t.id === "beauty-fitness-local-bookings"));
+
+  const restaurant = searchCampaignTemplates({
+    businessName: "Saffron Table",
+    businessDescription: "We operate a local restaurant and cafe with dine-in seating and takeaway menu.",
+    businessModel: "STORE_FRONT",
+  });
+  assert.equal(restaurant.matching.verticalId, "HOSPITALITY");
+  assert.ok(restaurant.templates.some(t => t.id === "hospitality-restaurant-store-visits"));
+
+  const ecommerce = searchCampaignTemplates({
+    businessDescription: "We run an online retail store selling household products.",
+    businessModel: "ONLINE_ONLY",
+  });
+  assert.ok(ecommerce.templates.some(t => t.id === "ecommerce-display-remarketing" && t.googleCampaignType === "DISPLAY"));
+  assert.ok(ecommerce.templates.some(t => t.id === "ecommerce-demand-gen-showcase" && t.googleCampaignType === "DEMAND_GEN"));
+});
+
 test("unsupported recognized industries receive only the General fallback", () => {
   const result = searchCampaignTemplates({
-    businessName: "Northstar Medical",
-    businessDescription: "We operate a healthcare clinic and provide medical consultations to patients.",
-    industry: "HEALTHCARE",
+    businessName: "Northstar Industrial",
+    businessDescription: "We manufacture industrial metal stampings and machined housings for factories.",
+    industry: "MANUFACTURING",
   });
   assert.equal(result.matching.verticalId, "GENERAL_FALLBACK");
   assert.deepEqual(result.templates.map(template => template.id), ["general-website-traffic"]);
@@ -368,9 +404,9 @@ test("explicit saved industry codes take precedence and unsupported industries u
 
   const unsupported = searchCampaignTemplates({
     businessDescription: "We provide a SaaS software platform for recurring workflows and subscriptions.",
-    industry: "HEALTHCARE",
+    industry: "MANUFACTURING",
   });
-  assert.equal(unsupported.matching.industry, "HEALTHCARE");
+  assert.equal(unsupported.matching.industry, "MANUFACTURING");
   assert.equal(unsupported.matching.verticalId, "GENERAL_FALLBACK");
   assert.deepEqual(unsupported.templates.map(template => template.marketingPlaybook?.verticalId), ["GENERAL_FALLBACK"]);
 });
@@ -817,4 +853,25 @@ test("every active playbook placeholder maps to an advertiser input and setup re
     }
   }
   assert.deepEqual(validateCampaignTemplateCatalog(), []);
+});
+
+test("browseAll surfaces cross-domain templates while ranking matching vertical/model templates first", () => {
+  const restricted = searchCampaignTemplates({
+    businessName: "Austin Manufacturing Co",
+    businessDescription: "We fabricate custom metal parts at our plant with in-person pickup.",
+    industry: "MANUFACTURING",
+    businessModel: "STORE_FRONT",
+  });
+  assert.deepEqual(restricted.templates.map(t => t.id), ["general-website-traffic"]);
+
+  const all = searchCampaignTemplates({
+    businessName: "Austin Manufacturing Co",
+    businessDescription: "We fabricate custom metal parts at our plant with in-person pickup.",
+    industry: "MANUFACTURING",
+    businessModel: "STORE_FRONT",
+    browseAll: true,
+  });
+  assert.ok(all.templates.length > 1);
+  assert.ok(all.templates.some(t => t.id === "saas-demo-leads"));
+  assert.equal(all.templates[all.templates.length - 1]?.id, "general-website-traffic");
 });

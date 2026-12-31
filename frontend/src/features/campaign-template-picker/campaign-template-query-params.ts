@@ -11,6 +11,7 @@ export const CAMPAIGN_TEMPLATE_PROXY_QUERY_KEYS = [
   "objective",
   "q",
   "provider",
+  "browseAll",
 ] as const;
 
 export function copyAllowedCampaignTemplateQueryParams(

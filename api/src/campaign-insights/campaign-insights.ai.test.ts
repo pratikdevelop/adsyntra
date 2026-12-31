@@ -247,6 +247,41 @@ test("generate analysis falls back to deterministic results when the model provi
   }
 });
 
+async function captureNarrativeTransportRequest(model: string | undefined) {
+  const previousModel = process.env.AI_TEXT_MODEL;
+  if (model === undefined) delete process.env.AI_TEXT_MODEL;
+  else process.env.AI_TEXT_MODEL = model;
+  let captured: { maxTokens: number; maxTokenField: string; reasoning?: unknown; model: string } | null = null;
+  setAiModelTransportForTests(async (request) => {
+    captured = request;
+    throw new Error("Capture only: no provider call in tests");
+  });
+  try {
+    await generateCampaignInsightNarrative(analysis, { userId: "test-user-token-budget" });
+  } finally {
+    setAiModelTransportForTests(null);
+    if (previousModel === undefined) delete process.env.AI_TEXT_MODEL;
+    else process.env.AI_TEXT_MODEL = previousModel;
+  }
+  return captured;
+}
+
+test("gpt-oss insights requests keep reasoning low and leave room for the JSON document", async () => {
+  const request = await captureNarrativeTransportRequest("openai/gpt-oss-120b");
+  assert.ok(request, "the transport should have received a request");
+  assert.equal(request.model, "openai/gpt-oss-120b");
+  assert.equal(request.maxTokens, 3_200);
+  assert.equal(request.maxTokenField, "max_completion_tokens");
+  assert.deepEqual(request.reasoning, { format: "hidden", effort: "low" });
+});
+
+test("non gpt-oss models never receive reasoning options", async () => {
+  const request = await captureNarrativeTransportRequest("llama-3.3-70b-versatile");
+  assert.ok(request, "the transport should have received a request");
+  assert.equal(request.maxTokens, 3_200);
+  assert.equal(request.reasoning, undefined);
+});
+
 test("deterministic fallback keeps the report usable when AI output is unavailable", () => {
   const fallback = buildDeterministicCampaignInsightFallback(analysis);
   assert.equal(fallback.model, "deterministic-fallback");
@@ -504,6 +539,159 @@ test("AI audience recommendations must cite audience-segment evidence", () => {
 
   assert.ok(result);
   assert.equal(result.recommendations.length, 0);
+});
+
+test("AI metric claims must match cited metric scope and direction", () => {
+  const finding = analysis.findings[0]!;
+  const base = {
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  };
+
+  const contradictory = validateCampaignInsightNarrative({
+    ...base,
+    deepAnalysis: {
+      ...base.deepAnalysis,
+      overallAssessment: "CTR increased in the selected period.",
+    },
+  }, analysis);
+  assert.ok(contradictory);
+  assert.doesNotMatch(contradictory.deepAnalysis.overallAssessment, /CTR increased/i);
+
+  const unsupportedMetric = validateCampaignInsightNarrative({
+    ...base,
+    deepAnalysis: {
+      ...base.deepAnalysis,
+      overallAssessment: "Reach improved in the selected period.",
+    },
+  }, analysis);
+  assert.ok(unsupportedMetric);
+  assert.doesNotMatch(unsupportedMetric.deepAnalysis.overallAssessment, /Reach improved/i);
+});
+
+test("AI claims cannot name a different segment than the cited evidence", () => {
+  const source = (dimension: string, key: string, label: string, row: Record<string, unknown>): CampaignInsightSegmentSource => ({
+    dimension,
+    endpoint: "Google Ads API test fixture",
+    status: "available",
+    rows: [{ key, label, row }],
+  });
+  const currentSources = {
+    placement: [],
+    audience: [
+      source("age", "25_34", "25–34", { metrics: { impressions: 2_000, clicks: 100, costMicros: 20_000_000 } }),
+      source("gender", "FEMALE", "Female", { metrics: { impressions: 2_000, clicks: 90, costMicros: 18_000_000 } }),
+    ],
+    device: [],
+    keyword: [],
+  };
+  const segments = buildCampaignInsightSegmentAnalysis({
+    provider: "googleAds",
+    campaignMetrics: snapshot().metrics,
+    currentSources,
+    previousSources: { placement: [], audience: [], device: [], keyword: [] },
+  });
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains measured audience segment data.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The report contains measured audience segment data.",
+      keyDrivers: [],
+      hypotheses: [{
+        title: "Female audience review",
+        hypothesis: "The Female audience segment CTR merits a closer review.",
+        alternativeExplanations: ["The observed mix may differ across reporting periods."],
+        verificationSteps: ["Compare the same segment across equivalent reporting periods."],
+        confidence: "low",
+        evidenceRefs: ["segment:audience:age:25_34:ctr"],
+      }],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, { ...analysis, segments });
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.hypotheses.length, 0);
+});
+
+test("AI recommendations cannot reverse a cited metric trend", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [{
+      id: "creative-trend-check",
+      category: "creative",
+      title: "Review creative performance",
+      rationale: "CTR increased in the current period and supports reviewing the creative.",
+      priority: "medium",
+      actionSteps: ["Compare the delivered creative variants across equivalent reporting periods."],
+      expectedOutcome: "A controlled review can identify a useful creative testing direction.",
+      validationPlan: ["Compare the next reporting period using the same attribution settings."],
+      prerequisites: [],
+      risk: "low",
+      confidence: "low",
+      evidenceRefs: ["campaign:ctr"],
+    }],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.recommendations.length, 0);
+});
+
+test("AI hypotheses cannot reverse a cited metric trend", () => {
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [],
+      hypotheses: [{
+        title: "CTR recovery opportunity",
+        hypothesis: "CTR increased and this may indicate that the creative is becoming more relevant.",
+        alternativeExplanations: ["The reporting mix may have changed."],
+        verificationSteps: ["Compare the same creative across an equivalent reporting period."],
+        confidence: "low",
+        evidenceRefs: ["campaign:ctr"],
+      }],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.hypotheses.length, 0);
 });
 
 test("AI key-driver direction must agree with its cited trend", () => {

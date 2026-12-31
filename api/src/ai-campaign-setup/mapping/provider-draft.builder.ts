@@ -40,6 +40,8 @@ export type ProviderDraftFieldValue = string | number | boolean | string[] | nul
 export interface ProviderDraftOption {
   value: string;
   label: string;
+  /** Provider-returned media metadata needed to build a complete native creative. */
+  metadata?: { thumbnailUrl?: string };
 }
 
 export interface ProviderDraftLookupOptions {
@@ -113,7 +115,7 @@ export interface ProviderCampaignDraft {
   fields: ProviderDraftField[];
   readiness: ProviderDraftReadiness;
   reasons: string[];
-  liveCreateScope: "REGISTRY_IMPLEMENTED" | "GUARDED_META_SINGLE_IMAGE" | "NOT_ENABLED";
+  liveCreateScope: "REGISTRY_IMPLEMENTED" | "GUARDED_META_SINGLE_IMAGE" | "GUARDED_META_FORMAT" | "NOT_ENABLED";
   accountConnectionRequired: boolean;
   providerMutationAllowed: false;
 }
@@ -384,7 +386,15 @@ function baseFields(
     }),
     field("adSyntra.businessObjective", "Business objective", "CAMPAIGN", "AI_PROPOSABLE", blueprint.strategy.primaryGoal === "UNKNOWN" ? null : blueprint.strategy.primaryGoal, {
       required: true,
-      note: "AdSyntra planning intent only. Provider-native objectives and goals are resolved separately.",
+      evidenceIds: blueprint.strategy.primaryGoalEvidenceIds,
+      note: [
+        "AdSyntra shared business outcome; not a provider API field by itself.",
+        blueprint.strategy.primaryGoalRationale,
+        blueprint.strategy.primaryGoalEvidenceIds.length
+          ? "AI recommendation grounded in the cited Business Profile / website evidence; advertiser confirmation is required."
+          : "Preserved advertiser-selected objective; review and confirm before provider setup.",
+      ].filter(Boolean).join(" "),
+      requiresConfirmation: true,
     }),
     field("campaign.status", "Initial campaign status", "CAMPAIGN", "SYSTEM_DERIVED", "PAUSED", {
       required: true,
@@ -486,6 +496,12 @@ function googleFields(
 ): ProviderDraftField[] {
   const campaignType = capability.builderCampaignType ?? "";
   const fields: ProviderDraftField[] = [
+    field("adSyntra.providerObjective", "Google Ads business objective mapping", "CAMPAIGN", "AI_PROPOSABLE", capability.selectedObjective, {
+      evidenceIds: blueprint.strategy.primaryGoalEvidenceIds,
+      constraints: { acceptedValues: capability.allowedObjectives.map((item) => item.value) },
+      note: "AdSyntra maps the shared business outcome to this Google campaign-type-specific registry value. Google Ads does not expose one universal Campaign objective field; the selected campaign type and optimization intent carry the provider configuration. " + blueprint.strategy.primaryGoalRationale,
+      requiresConfirmation: true,
+    }),
     field("campaign.channelType", "Google campaign channel", "CAMPAIGN", "SYSTEM_DERIVED", campaignType, { required: true, editable: false }),
     field("campaign.containsEuPoliticalAdvertising", "EU political advertising declaration", "CAMPAIGN", "ADVERTISER_REQUIRED", null, {
       required: true,
@@ -905,11 +921,16 @@ function googleFields(
 
 function isMetaGuardedLiveCandidate(blueprint: AiCampaignBlueprint, resolution: AiCampaignCapabilityResolution["providers"]["metaAds"]): boolean {
   const recommendation = blueprint.providerRecommendations.metaAds;
+  const creativeFormat = recommendation.creativeApproach.trim().toUpperCase();
+  // This onboarding provider-draft path currently has complete media handoff
+  // for Single Image and Single Video. Carousel and Catalog stay blocked here
+  // until their own ordered-card/feed handoff milestones are complete.
+  if (!["SINGLE_IMAGE", "SINGLE_VIDEO"].includes(creativeFormat)) return false;
   return isMetaGuardedLiveCreateCandidate({
     objective: recommendation.objective,
     optimizationGoal: resolution.selectedOptimizationIntent,
     destinationType: recommendation.destination,
-    creativeFormat: recommendation.creativeApproach,
+    creativeFormat,
     buyingType: "AUCTION",
   });
 }
@@ -919,13 +940,17 @@ function metaFields(
   resolution: AiCampaignCapabilityResolution["providers"]["metaAds"],
 ): ProviderDraftField[] {
   const recommendation = blueprint.providerRecommendations.metaAds;
+  const creativeFormat = recommendation.creativeApproach.trim().toUpperCase();
   const guardedCandidate = isMetaGuardedLiveCandidate(blueprint, resolution);
   const destination = recommendation.destination === "WEBSITE" ? "WEBSITE" :
     recommendation.destination === "INSTANT_FORM" ? "INSTANT_FORM" : null;
   return [
     field("campaign.objective", "Meta campaign objective", "CAMPAIGN", "AI_PROPOSABLE", resolution.selectedObjective, {
       required: true,
+      evidenceIds: blueprint.strategy.primaryGoalEvidenceIds,
       constraints: { acceptedValues: resolution.allowedObjectives.map((item) => item.value) },
+      note: "Mapped from AdSyntra business objective " + blueprint.strategy.primaryGoal + ". " + blueprint.strategy.primaryGoalRationale + " Confirm the Meta optimization goal and destination separately.",
+      requiresConfirmation: true,
     }),
     field("adSets[0].name", "Ad Set name", "AD_SET", "AI_PROPOSABLE", suggestedMetaResourceName(blueprint, "Audience set", 255), {
       source: "AI_BLUEPRINT",
@@ -1003,9 +1028,11 @@ function metaFields(
       required: true,
       note: "Resolve from the selected Meta Ad Account. API budget values are converted to account minor currency units.",
     }),
-    field("adSets[0].optimizationGoal", "Optimization goal", "AD_SET", "AI_PROPOSABLE", resolution.selectedOptimizationIntent, {
+    field("adSets[0].optimizationGoal", "Conversion focus / optimization goal", "AD_SET", "AI_PROPOSABLE", resolution.selectedOptimizationIntent, {
       required: true,
       constraints: { acceptedValues: resolution.allowedOptimizationOptions.map((item) => item.value) },
+      note: "This is separate from the Meta campaign objective and is selected only from options compatible with the mapped objective and destination.",
+      requiresConfirmation: true,
     }),
     field("adSets[0].billingEvent", "Billing event", "AD_SET", "ACCOUNT_LOOKUP_REQUIRED", null, {
       required: true,
@@ -1128,10 +1155,14 @@ function metaFields(
       required: destination === "INSTANT_FORM",
       note: "Must be selected from forms owned by the selected Page.",
     }),
-    field("ads[0].creative.format", "Creative format", "CREATIVE", guardedCandidate ? "SYSTEM_DERIVED" : "UNSUPPORTED", guardedCandidate ? "SINGLE_IMAGE" : recommendation.creativeApproach, {
+    field("ads[0].creative.format", "Creative format", "CREATIVE", guardedCandidate ? "SYSTEM_DERIVED" : "UNSUPPORTED", creativeFormat || recommendation.creativeApproach, {
       required: true,
       editable: false,
-      note: "Only the Single Image creative format is enabled in the current guarded live-creation path.",
+      note: guardedCandidate
+        ? creativeFormat === "SINGLE_VIDEO"
+          ? "Single Video is available only for a compatible Website or Page-owned Instant Form combination. The selected video must be processed by Meta and have an HTTPS thumbnail before creative validation; live creation remains behind META_VIDEO_LIVE_CREATION_ENABLED."
+          : "Single Image is available only for combinations in the guarded Meta objective/optimization/destination matrix."
+        : "This Meta creative format or objective/optimization/destination combination is not enabled in the current onboarding handoff. Carousel and Catalog require their separate integration milestones.",
     }),
     field("ads[0].creative.primaryText", "Primary text", "CREATIVE", "AI_PROPOSABLE", blueprint.messaging.primaryTexts[0] ?? null, {
       required: true,
@@ -1149,10 +1180,19 @@ function metaFields(
       constraints: { acceptedValues: ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "GET_QUOTE", "DOWNLOAD", "INSTALL_MOBILE_APP", "APPLY_NOW", "SUBSCRIBE", "MESSAGE_PAGE", "INSTAGRAM_MESSAGE", "WHATSAPP_MESSAGE"] },
       note: "Choose a CTA compatible with the selected destination and objective.",
     }),
-    field("ads[0].creative.image", "Meta account image asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
-      required: true,
-      note: "Select an image already uploaded to the selected Meta Ad Account. The selected provider image hash is passed directly to the native AdCreative DTO.",
-    }),
+    ...(creativeFormat === "SINGLE_VIDEO"
+      ? [
+          field("ads[0].creative.video", "Meta account video asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
+            required: true,
+            note: "Select a processed video owned by the selected Meta Ad Account, or upload a private Asset Library VIDEO after explicit confirmation. The provider video ID and its HTTPS thumbnail are passed together to the native AdCreative DTO.",
+          }),
+        ]
+      : [
+          field("ads[0].creative.image", "Meta account image asset", "ASSET", "ACCOUNT_LOOKUP_REQUIRED", null, {
+            required: true,
+            note: "Select an image already uploaded to the selected Meta Ad Account. The selected provider image hash is passed directly to the native AdCreative DTO.",
+          }),
+        ]),
     field("adSets[0].advantageAudience.enabled", "Advantage+ audience", "AD_SET", "ADVERTISER_REQUIRED", null, {
       note: "Choose explicitly whether Meta may use Advantage+ audience controls. This is not inferred by AI.",
     }),
@@ -1773,7 +1813,10 @@ function buildProviderDraft(
         ["SEARCH", "DISPLAY", "PERFORMANCE_MAX", "DEMAND_GEN", "APP"].includes(campaignType ?? "")
         ? "REGISTRY_IMPLEMENTED" : "NOT_ENABLED"
       : isMetaGuardedLiveCandidate(blueprint, capability)
-        ? "GUARDED_META_SINGLE_IMAGE" : "NOT_ENABLED",
+        ? blueprint.providerRecommendations.metaAds.creativeApproach.trim().toUpperCase() === "SINGLE_IMAGE"
+          ? "GUARDED_META_SINGLE_IMAGE"
+          : "GUARDED_META_FORMAT"
+        : "NOT_ENABLED",
     accountConnectionRequired: status === "NEEDS_ACCOUNT",
     providerMutationAllowed: false,
   };

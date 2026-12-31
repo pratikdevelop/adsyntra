@@ -18,6 +18,7 @@ import {
   executeAiTask,
 } from "./ai-gateway.js";
 import { InMemoryAiUsageStore } from "../utils/ai-usage-limits.js";
+import { getAiTaskDefinition } from "./ai-task-registry.js";
 
 const originalGlobalLimit = process.env.AI_GLOBAL_DAILY_LIMIT;
 const originalRankingLimit = process.env.AI_TEMPLATE_RANKING_DAILY_LIMIT;
@@ -64,6 +65,18 @@ function rankingRequest(userId: string, requestId = "gateway-test") {
     },
   };
 }
+
+test("AI Creative task registers the optional Google Callouts field and strict GPT-OSS schema", () => {
+  const definition = getAiTaskDefinition("ai-creative.copy");
+  assert.ok(definition.allowedOutputFields.includes("googleCallouts"));
+  assert.equal(definition.strictResponseFormat?.type, "json_schema");
+  if (definition.strictResponseFormat?.type === "json_schema") {
+    assert.equal(definition.strictResponseFormat.json_schema.strict, true);
+    assert.equal(definition.strictResponseFormat.json_schema.schema.additionalProperties, false);
+  } else {
+    assert.fail("AI Creative task must expose a strict JSON schema.");
+  }
+});
 
 test("governance policy blocks prohibited request fields before consuming quota or calling the provider", async () => {
   const usageStore = new InMemoryAiUsageStore();

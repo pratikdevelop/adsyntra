@@ -374,6 +374,8 @@ export function buildCampaignInsightDemoAnalysis(
     previousAdSetRows: previousAdSets,
     currentAdRows: currentAds,
     previousAdRows: previousAds,
+    // Synthetic rows share one consistent definition, so conversion efficiency is comparable.
+    conversionMetricsComparable: true,
     currentPartial: false,
     previousPartial: false,
     limitations: ["Entity rows are generated from a synthetic customer-simulation fixture."],
@@ -387,9 +389,11 @@ export function buildCampaignInsightDemoAnalysis(
 
   const segments = buildCampaignInsightSegmentAnalysis({
     provider: input.provider,
+    objective: current.objective,
     campaignMetrics: current.metrics,
     currentSources: buildSegmentSources(input.provider, current.metrics, false),
     previousSources: buildSegmentSources(input.provider, previous.metrics, true),
+    conversionMetricsComparable: true,
     limitations: ["Segment rows are synthetic examples, not independently measured provider breakdowns."],
   });
   const hierarchyPartial = hierarchy.limitations.some((limitation) => /unavailable|partial/i.test(limitation));

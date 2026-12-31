@@ -121,7 +121,7 @@ function parseSetupSnapshot(
   if (timeZone) validateTimeZone(timeZone);
 
   if (kind === "google_create_client_account") {
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(snapshot.customerAdminEmail ?? "")) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.customerAdminEmail ?? "")) {
       throw new Error("customerAdminEmail must be a valid email address for the Google Ads Admin invitation.");
     }
     if (!/^[A-Z]{3}$/.test(snapshot.currencyCode ?? "")) {
@@ -148,18 +148,18 @@ function parseSetupSnapshot(
   }
 
   if (kind === "meta_create_ad_account") {
-    if (!/^\\d{5,32}$/.test(snapshot.businessPortfolioId ?? "")) {
+    if (!/^\d{5,32}$/.test(snapshot.businessPortfolioId ?? "")) {
       throw new Error("businessPortfolioId must be a numeric Meta Business Portfolio ID.");
     }
     if (!/^[A-Z]{3}$/.test(snapshot.currency ?? "")) {
       throw new Error("currency must be a three-letter uppercase currency code.");
     }
-    if (!/^\\d{5,32}$/.test(snapshot.endAdvertiser ?? "")) {
+    if (!/^\d{5,32}$/.test(snapshot.endAdvertiser ?? "")) {
       throw new Error("endAdvertiser must be the numeric ID of the business-owned Facebook Page.");
     }
     for (const field of ["mediaAgency", "partner"] as const) {
       const value = snapshot[field] ?? "";
-      if (!["NONE", "UNFOUND"].includes(value) && !/^\\d{5,32}$/.test(value)) {
+      if (!["NONE", "UNFOUND"].includes(value) && !/^\d{5,32}$/.test(value)) {
         throw new Error(`${field} must be NONE, UNFOUND, or a numeric Meta Page/App ID.`);
       }
     }

@@ -1597,8 +1597,11 @@ export default function CampaignDetailPage() {
   const provider =
     params.provider === "metaAds" ? "metaAds" : params.provider === "googleAds" ? "googleAds" : null;
   const campaignId = decodeURIComponent(params.campaignId ?? "");
-  const backendUrl =
-    process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_API_URL || "http://localhost:5000";
+  const backendUrl = (
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://localhost:5000"
+  ).replace(/\/+$/, "");
 
   const [campaign, setCampaign] = useState<CampaignRecord | null>(null);
   const [campaignLoading, setCampaignLoading] = useState(true);
@@ -2030,8 +2033,13 @@ export default function CampaignDetailPage() {
             <CampaignInsightsPanel
               provider={campaign.provider}
               campaignId={campaign.id}
+              accountId={campaign.accountId}
               campaignName={campaign.name}
               backendUrl={backendUrl}
+              campaignStatus={campaignStatus}
+              campaignDailyBudgetAmount={budget.amount}
+              campaignDailyBudgetPeriod={budget.period}
+              onCampaignUpdated={loadCampaign}
             />
           </Box>
 

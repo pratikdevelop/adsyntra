@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { fitAdText } from "./ad-text.js";
+import { isMetaExistingPostCreativeConfiguration } from "./advertising-claims.js";
 
 type Obj = Record<string, any>;
 
@@ -103,18 +104,34 @@ export function autoFixCampaign(body: Obj): { fixes: string[]; errors: string[] 
         const draft: Obj | undefined = meta.configuration?.creative
             ?? meta.configuration?.ad?.creativeDraft;
         if (draft) {
-            // Meta truncates long copy on screen but accepts it, so only tidy it.
-            for (const key of ["primaryText", "headline", "description"]) {
-                if (typeof draft[key] !== "string") continue;
-                const original = draft[key].trim().replace(/[ \t]+/g, " ");
-                const safe = stripRiskyClaims(original);
-                if (safe !== original) fixes.push(`Meta ${key}: removed claim from "${original}"`);
-                draft[key] = safe;
-                if (!safe && key !== "description") errors.push(`Rewrite the Meta ${key} without offers or guarantees.`);
+            const hasExistingPost = isMetaExistingPostCreativeConfiguration(meta.configuration);
+
+            // Existing Page-post mode sends object_story_id to Meta. Its published
+            // text is authoritative and must remain unchanged; claim cleanup applies
+            // only to newly authored ad creatives.
+            if (!hasExistingPost) {
+                for (const key of ["primaryText", "headline", "description"]) {
+                    if (typeof draft[key] !== "string") continue;
+                    const original = draft[key].trim().replace(/[ \t]+/g, " ");
+                    const safe = stripRiskyClaims(original);
+                    if (safe !== original) fixes.push(`Meta ${key}: removed claim from "${original}"`);
+                    draft[key] = safe;
+                    if (!safe && key !== "description") errors.push(`Rewrite the Meta ${key} without offers or guarantees.`);
+                }
             }
-            const url = checkUrl(draft.destinationUrl || draft.destination?.url || body.websiteUrl, "Meta destination URL");
-            draft.destinationUrl = url;
-            if (draft.destination) draft.destination.url = url;
+            const destinationType = String(
+                draft.destinationType || draft.destination?.type || "",
+            ).trim().toUpperCase();
+            const rawMetaUrl = draft.destinationUrl || draft.destination?.url || body.websiteUrl;
+            const requiresWebsiteUrl =
+                !hasExistingPost &&
+                !["INSTANT_FORM", "MESSAGING", "APP"].includes(destinationType) &&
+                Boolean(rawMetaUrl || destinationType === "WEBSITE");
+            if (requiresWebsiteUrl) {
+                const url = checkUrl(rawMetaUrl, "Meta destination URL");
+                draft.destinationUrl = url;
+                if (draft.destination) draft.destination.url = url;
+            }
         }
     }
 

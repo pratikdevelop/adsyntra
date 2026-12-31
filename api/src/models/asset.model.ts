@@ -76,6 +76,8 @@ export interface AssetCreativeProvenance {
     keyMessage?: string | null;
     serviceAreas?: string[];
     referenceImageUrls?: string[];
+    /** Original private Asset Library IDs used as visual references. */
+    referenceAssetIds?: string[];
 }
 
 export const ASSET_STORAGE_PROVIDERS = [

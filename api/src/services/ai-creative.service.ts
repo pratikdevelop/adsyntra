@@ -1510,7 +1510,7 @@ async function generateCampaignAssets(input: {
             requirementId: task.request.requirementId,
             assetIndex: task.assetIndex,
             message: "Media generation failed for this campaign asset. Please retry.",
-            provider: task.request.mediaType === "VIDEO" ? MOTION_VIDEO_PROVIDER : IMAGE_PROVIDER,
+            provider: IMAGE_PROVIDER,
             code: "CAMPAIGN_ASSET_GENERATION_FAILED",
         });
 

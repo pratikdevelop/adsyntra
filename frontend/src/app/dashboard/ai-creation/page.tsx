@@ -307,9 +307,10 @@ type StudioAudioMedia = {
 type GeneratedAudioTrack = {
   id: string;
   name: string;
-  kind: "INSTRUMENTAL" | "VOICEOVER" | "LIBRARY";
+  kind: "INSTRUMENTAL" | "AI_MUSIC" | "VOICEOVER" | "LIBRARY";
   voice?: string;
   script?: string;
+  prompt?: string;
   media: StudioAudioMedia;
   generatedAt: string;
   savedAssetId?: string;
@@ -746,6 +747,7 @@ function Page() {
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
   const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
   const [audioDurationSeconds, setAudioDurationSeconds] = useState<10 | 15 | 20>(10);
+  const [aiMusicPrompt, setAiMusicPrompt] = useState("");
   const [voiceoverScript, setVoiceoverScript] = useState("");
   const [selectedTtsVoice, setSelectedTtsVoice] = useState("alloy");
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
@@ -830,20 +832,26 @@ function Page() {
           const url = await createAssetObjectUrl(token, asset);
           objectUrls.push(url);
           const prompt = asset.prompt ?? "";
-          const isVoiceover = prompt.toLowerCase().includes("voiceover");
+          const lowerPrompt = prompt.toLowerCase();
+          const isVoiceover = lowerPrompt.includes("voiceover");
+          const isAiMusic = lowerPrompt.includes("ai-generated music");
           const durationSeconds = asset.durationSeconds ?? await getAudioDurationSeconds(url);
           const voice = prompt.match(/Voice preset:\s*([a-z0-9_-]+)/i)?.[1];
           const script = prompt.match(/Script:\s*([\s\S]*)$/i)?.[1]?.trim();
+          const musicPrompt = prompt.match(/Music prompt:\s*([\s\S]*)$/i)?.[1]?.trim();
           return {
             id: `library:${asset.id}`,
             name: asset.name,
             kind: isVoiceover
               ? "VOICEOVER"
-              : prompt.toLowerCase().includes("instrumental")
-                ? "INSTRUMENTAL"
-                : "LIBRARY",
+              : isAiMusic
+                ? "AI_MUSIC"
+                : lowerPrompt.includes("instrumental")
+                  ? "INSTRUMENTAL"
+                  : "LIBRARY",
             ...(voice ? { voice } : {}),
             ...(script ? { script } : {}),
+            ...(musicPrompt ? { prompt: musicPrompt } : {}),
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
             media: {
@@ -1178,6 +1186,79 @@ function Page() {
     }
   };
 
+  const generateAiMusicTrack = async () => {
+    const prompt = aiMusicPrompt.trim();
+    if (!prompt) {
+      setAudioGenerationError("Describe the music mood, genre, instruments and energy before generating AI music.");
+      return;
+    }
+    if (prompt.length > 2_000) {
+      setAudioGenerationError("AI music prompts must be 2,000 characters or fewer.");
+      return;
+    }
+    if (isGeneratingAudio) return;
+
+    setIsGeneratingAudio(true);
+    setAudioGenerationError("");
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to generate AI music.");
+      const response = await fetch(`${API_BASE_URL}/api/ai-creative/audio/music`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ prompt, durationSeconds: audioDurationSeconds }),
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const payload: unknown = await response.json().catch(() => null);
+        const message = isRecord(payload) && typeof payload.message === "string"
+          ? payload.message
+          : `AI music generation failed (HTTP ${response.status}).`;
+        throw new Error(message);
+      }
+      const contentType = (response.headers.get("content-type") || "")
+        .split(";")[0]?.trim().toLowerCase();
+      if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
+        throw new Error(`The music provider returned an unsupported format (${contentType || "unknown"}).`);
+      }
+      const responseBlob = await response.blob();
+      if (responseBlob.size < 1_024) {
+        throw new Error("The music provider returned an empty track.");
+      }
+
+      const audioBlob = new Blob([responseBlob], { type: "audio/mpeg" });
+      const url = URL.createObjectURL(audioBlob);
+      const measuredDuration = await getAudioDurationSeconds(url);
+      const track: GeneratedAudioTrack = {
+        id: crypto.randomUUID(),
+        name: `AI music ${measuredDuration ? Math.round(measuredDuration) : audioDurationSeconds}s`,
+        kind: "AI_MUSIC",
+        prompt,
+        generatedAt: new Date().toISOString(),
+        media: {
+          type: "AUDIO",
+          url,
+          mimeType: "audio/mpeg",
+          provider: "pollinations-music",
+          fileSizeBytes: audioBlob.size,
+          ...(measuredDuration ? { durationSeconds: measuredDuration } : {}),
+          isPlaceholder: false,
+        },
+      };
+      setGeneratedAudioTracks((current) => [track, ...current]);
+      setSelectedAudioTrackId(track.id);
+      setIncludeVideoAudio(true);
+      setAssetSaveMessage("AI instrumental music generated. Preview it, then approve and save it or use it in a reviewed video.");
+    } catch (error) {
+      setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate AI music.");
+    } finally {
+      setIsGeneratingAudio(false);
+    }
+  };
+
   const generateVoiceoverTrack = async () => {
     const script = voiceoverScript.trim();
     if (!script) {
@@ -1283,7 +1364,9 @@ function Page() {
         origin: "AI_STUDIO",
         prompt: track.kind === "VOICEOVER"
           ? `AI-generated voiceover. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}`
-          : "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
+          : track.kind === "AI_MUSIC"
+            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}`
+            : "Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.",
         platformTargets: [],
         durationSeconds: track.media.durationSeconds,
         idempotencyKey: `ai-studio-audio:${track.id}`,
@@ -3198,7 +3281,7 @@ function Page() {
           <div>
             <h2 className="font-bold text-slate-900">Audio Studio · Music and voiceover</h2>
             <p className="mt-1 text-xs leading-5 text-slate-500">
-              Create instrumental music or spoken voiceover independently from image and storyboard generation. Preview, approve and save either output as an AUDIO asset, or select it for a reviewed video render.
+              Generate AI music, a local procedural fallback or spoken voiceover independently from image and storyboard generation. Preview, approve and save each output as an AUDIO asset, or select it for a reviewed video render.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
@@ -3219,10 +3302,38 @@ function Page() {
               type="button"
               onClick={() => void generateStandaloneAudioTrack()}
               disabled={isGeneratingAudio}
-              className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {isGeneratingAudio ? "Generating instrumental…" : "Generate instrumental track"}
+              {isGeneratingAudio ? "Generating local soundbed…" : "Generate local procedural fallback"}
             </button>
+          </div>
+          <div className="rounded-xl border border-violet-200 p-4">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">AI music generation</h3>
+              <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                Generate an original instrumental track from a description using the configured Pollinations music model. Instrumental output is requested; the selected model's actual MP3 is returned for preview and approval.
+              </p>
+            </div>
+            <label className={`${LABEL_CLASS} mt-3`}>Music prompt</label>
+            <textarea
+              value={aiMusicPrompt}
+              onChange={(event) => setAiMusicPrompt(event.target.value)}
+              maxLength={2_000}
+              rows={3}
+              placeholder="Premium modern home decor ad, warm minimal piano, soft organic percussion, gentle uplifting build, no vocals, clean cinematic finish."
+              className={`${INPUT_CLASS} mt-1 min-h-20 resize-y`}
+            />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] text-slate-500">{aiMusicPrompt.length.toLocaleString()} / 2,000 characters · instrumental MP3</p>
+              <button
+                type="button"
+                onClick={() => void generateAiMusicTrack()}
+                disabled={isGeneratingAudio || !aiMusicPrompt.trim()}
+                className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isGeneratingAudio ? "Generating AI music…" : "Generate AI music"}
+              </button>
+            </div>
           </div>
           {audioGenerationError && (
             <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{audioGenerationError}</p>
@@ -3246,7 +3357,11 @@ function Page() {
                         <p className="mt-1 text-[10px] text-slate-500">
                           {track.kind === "VOICEOVER"
                             ? `Voiceover · ${track.voice || "preset voice"}`
-                            : track.kind === "INSTRUMENTAL" ? "Instrumental soundtrack" : "Saved audio asset"}
+                            : track.kind === "AI_MUSIC"
+                              ? "AI-generated instrumental music"
+                              : track.kind === "INSTRUMENTAL"
+                                ? "Local procedural instrumental"
+                                : "Saved audio asset"}
                           {track.media.durationSeconds ? ` · ${track.media.durationSeconds}s` : " · duration not recorded"}
                           { ` · ${track.media.mimeType} · ${(track.media.fileSizeBytes / 1024).toFixed(0)} KB`}
                         </p>

@@ -7,6 +7,7 @@ import AssetModel, {
   type Asset,
   type AssetDocument,
   type AssetKind,
+  type AssetCreativeProvenance,
   type AssetOrigin,
   type AssetProvider,
   type AssetReviewStatus,
@@ -98,6 +99,7 @@ export interface CreateUploadedAssetInput {
   buffer: Buffer;
   durationSeconds?: number | null;
   replacesAssetId?: string | null;
+  creativeProvenance?: AssetCreativeProvenance | null;
   width?: number | null;
   height?: number | null;
   aspectRatio?: string | null;
@@ -207,6 +209,7 @@ export interface AssetResponse {
   versionGroupId: string | null;
   versionNumber: number;
   replacesAssetId: string | null;
+  creativeProvenance: AssetCreativeProvenance | null;
 
   width: number | null;
   height: number | null;
@@ -293,6 +296,117 @@ function normalizeAssetIdempotencyKey(
   }
 
   return key;
+}
+
+function normalizeAssetCreativeProvenance(
+  value: AssetCreativeProvenance | null | undefined,
+): AssetCreativeProvenance | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new AssetLibraryServiceError("creativeProvenance must be an object.");
+  }
+
+  const input = value as unknown as Record<string, unknown>;
+  const allowedKeys = new Set([
+    "generationId", "capabilityId", "requirementId", "targetId",
+    "role", "assetIndex", "campaignType", "campaignObjective",
+    "demandGenFormat", "creativeKind", "aspectRatio", "mediaProvider",
+    "businessName", "productHint", "websiteUrl", "industry",
+    "businessModel", "targetAudience", "differentiator", "workflow",
+    "offer", "keyMessage", "serviceAreas", "referenceImageUrls",
+  ]);
+  for (const key of Object.keys(input)) {
+    if (!allowedKeys.has(key)) {
+      throw new AssetLibraryServiceError(`Unsupported creative provenance field: ${key}.`);
+    }
+  }
+
+  const stringLimits: Record<string, number> = {
+    generationId: 128,
+    capabilityId: 160,
+    requirementId: 160,
+    targetId: 160,
+    role: 80,
+    campaignType: 100,
+    campaignObjective: 100,
+    demandGenFormat: 100,
+    aspectRatio: 32,
+    mediaProvider: 100,
+    businessName: 150,
+    productHint: 240,
+    websiteUrl: 2048,
+    industry: 120,
+    businessModel: 100,
+    targetAudience: 300,
+    differentiator: 300,
+    workflow: 300,
+    offer: 300,
+    keyMessage: 300,
+  };
+  const output: AssetCreativeProvenance = {};
+
+  for (const [key, maxLength] of Object.entries(stringLimits)) {
+    const raw = input[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== "string") {
+      throw new AssetLibraryServiceError(`creativeProvenance.${key} must be a string.`);
+    }
+    const normalized = raw.trim();
+    if (normalized.length > maxLength) {
+      throw new AssetLibraryServiceError(`creativeProvenance.${key} exceeds ${maxLength} characters.`);
+    }
+    if (normalized) {
+      (output as Record<string, unknown>)[key] = normalized;
+    }
+  }
+
+  if (input.assetIndex !== undefined && input.assetIndex !== null) {
+    if (!Number.isInteger(input.assetIndex) || Number(input.assetIndex) < 1 || Number(input.assetIndex) > 100) {
+      throw new AssetLibraryServiceError("creativeProvenance.assetIndex must be a whole number from 1 to 100.");
+    }
+    output.assetIndex = Number(input.assetIndex);
+  }
+
+  if (input.creativeKind !== undefined && input.creativeKind !== null) {
+    if (input.creativeKind !== "IMAGE" && input.creativeKind !== "VIDEO") {
+      throw new AssetLibraryServiceError("creativeProvenance.creativeKind must be IMAGE or VIDEO.");
+    }
+    output.creativeKind = input.creativeKind;
+  }
+
+  for (const arrayField of ["serviceAreas", "referenceImageUrls"] as const) {
+    const raw = input[arrayField];
+    if (raw === undefined || raw === null) continue;
+    if (!Array.isArray(raw)) {
+      throw new AssetLibraryServiceError(`creativeProvenance.${arrayField} must be an array.`);
+    }
+    const maxCount = arrayField === "referenceImageUrls" ? 12 : 20;
+    if (raw.length > maxCount) {
+      throw new AssetLibraryServiceError(`creativeProvenance.${arrayField} may contain at most ${maxCount} entries.`);
+    }
+    const values = raw.map((item, index) => {
+      if (typeof item !== "string" || !item.trim() || item.trim().length > 2048) {
+        throw new AssetLibraryServiceError(`creativeProvenance.${arrayField}[${index}] is invalid.`);
+      }
+      const normalized = item.trim();
+      if (arrayField === "referenceImageUrls") {
+        let parsed: URL;
+        try {
+          parsed = new URL(normalized);
+        } catch {
+          throw new AssetLibraryServiceError(`creativeProvenance.referenceImageUrls[${index}] must be an HTTPS URL.`);
+        }
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+          throw new AssetLibraryServiceError(`creativeProvenance.referenceImageUrls[${index}] must be an HTTPS URL.`);
+        }
+      }
+      return normalized;
+    });
+    if (arrayField === "serviceAreas") output.serviceAreas = values;
+    else output.referenceImageUrls = values;
+  }
+
+  return output;
 }
 
 async function findAssetByIdempotencyKey(
@@ -913,6 +1027,7 @@ function toAssetResponse(
     mimeType: asset.mimeType ?? null,
     sizeBytes: asset.sizeBytes ?? null,
     durationSeconds: asset.durationSeconds ?? null,
+    creativeProvenance: asset.creativeProvenance ?? null,
     versionGroupId: asset.versionGroupId ?? null,
     versionNumber: asset.versionNumber ?? 1,
     replacesAssetId: asset.replacesAssetId ?? null,
@@ -1488,6 +1603,7 @@ export async function createUploadedAsset(
   const platformTargets = validatePlatformTargets(
     input.platformTargets,
   );
+  const creativeProvenance = normalizeAssetCreativeProvenance(input.creativeProvenance);
   const origin = input.origin ?? "MANUAL";
   const idempotencyKey = normalizeAssetIdempotencyKey(
     input.idempotencyKey,
@@ -1601,6 +1717,7 @@ export async function createUploadedAsset(
           ? ownerUserId
           : null,
       prompt,
+      creativeProvenance,
       platformTargets,
 
       googlePack: null,

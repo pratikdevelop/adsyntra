@@ -13,6 +13,16 @@ export type MotionVideoResult = {
   isPlaceholder: false;
 };
 
+export type MotionAudioResult = {
+  type: "AUDIO";
+  url: string;
+  mimeType: string;
+  provider: "motion-video-builder";
+  fileSizeBytes: number;
+  durationSeconds: number;
+  isPlaceholder: false;
+};
+
 type MotionVideoOptions = {
   imageUrl: string;
   /** Ordered storyboard frames; imageUrl remains the backward-compatible fallback. */
@@ -22,6 +32,8 @@ type MotionVideoOptions = {
   callToAction: string;
   durationSeconds?: 10 | 15 | 20;
   includeBackgroundMusic?: boolean;
+  /** Authenticated/private or in-memory audio URL selected by the user. */
+  audioTrackUrl?: string;
   showTextOverlay?: boolean;
   audioContext?: AudioContext;
 };
@@ -88,6 +100,111 @@ function chooseMimeType(includeAudio: boolean): string | undefined {
         "video/webm",
       ];
   return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
+}
+
+function chooseAudioMimeType(): string | undefined {
+  const candidates = [
+    "audio/webm;codecs=opus",
+    "audio/ogg;codecs=opus",
+    "audio/mp4",
+    "audio/webm",
+    "audio/ogg",
+  ];
+  return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
+}
+
+/**
+ * Record the Studio's original procedural instrumental soundtrack as a
+ * standalone audio file. This is not a speech/voice synthesis provider.
+ */
+export async function generateAmbientAudio(
+  durationSeconds: 10 | 15 | 20 = 10,
+): Promise<MotionAudioResult> {
+  if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
+    throw new Error("This browser does not support standalone audio recording. Try the latest Chrome, Edge or Safari.");
+  }
+  if (typeof AudioContext === "undefined") {
+    throw new Error("This browser does not support the Web Audio API required for audio generation.");
+  }
+
+  const audioContext = new AudioContext();
+  let destination: MediaStreamAudioDestinationNode | null = null;
+  let recorder: MediaRecorder | null = null;
+  try {
+    await audioContext.resume();
+    if (audioContext.state !== "running") {
+      throw new Error("The browser did not allow audio generation to start. Retry after interacting with the page.");
+    }
+
+    destination = audioContext.createMediaStreamDestination();
+    scheduleAmbientSoundtrack(audioContext, destination, durationSeconds);
+    if (!destination.stream.getAudioTracks().length) {
+      throw new Error("The browser could not create an audio track.");
+    }
+
+    const requestedMimeType = chooseAudioMimeType();
+    recorder = new MediaRecorder(destination.stream, {
+      ...(requestedMimeType ? { mimeType: requestedMimeType } : {}),
+      audioBitsPerSecond: 160_000,
+    });
+
+    const stopped = new Promise<Blob>((resolve, reject) => {
+      const chunks: BlobPart[] = [];
+      recorder!.addEventListener("dataavailable", (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      });
+      recorder!.addEventListener("error", () => {
+        reject(new Error("The browser stopped recording the instrumental track unexpectedly."));
+      }, { once: true });
+      recorder!.addEventListener("stop", () => {
+        const actualMimeType = recorder?.mimeType ||
+          chunks.find((chunk) => chunk instanceof Blob && chunk.type)?.type ||
+          "";
+        if (!actualMimeType) {
+          reject(new Error("The browser did not report the generated audio format. No file was saved."));
+          return;
+        }
+        const blob = new Blob(chunks, { type: actualMimeType });
+        if (blob.size < 4_000) {
+          reject(new Error("The browser produced an empty instrumental track. Please retry."));
+          return;
+        }
+        resolve(blob);
+      }, { once: true });
+    });
+
+    recorder.start(250);
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, durationSeconds * 1_000 + 220);
+    });
+    if (recorder.state !== "inactive") recorder.stop();
+
+    const blob = await stopped;
+    const actualMimeType = (recorder.mimeType || blob.type).split(";")[0]?.trim().toLowerCase();
+    const supportedTypes = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"]);
+    if (!actualMimeType || !supportedTypes.has(actualMimeType)) {
+      throw new Error(`The browser generated an unsupported audio format (${actualMimeType || "unknown"}). No audio asset was saved.`);
+    }
+
+    const typedBlob = new Blob([blob], { type: actualMimeType });
+    return {
+      type: "AUDIO",
+      url: URL.createObjectURL(typedBlob),
+      mimeType: actualMimeType,
+      provider: "motion-video-builder",
+      fileSizeBytes: typedBlob.size,
+      durationSeconds,
+      isPlaceholder: false,
+    };
+  } catch (error) {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    throw error instanceof Error ? error : new Error("Standalone audio generation failed.");
+  } finally {
+    destination?.stream.getTracks().forEach((track) => track.stop());
+    if (audioContext.state !== "closed") {
+      await audioContext.close().catch(() => undefined);
+    }
+  }
 }
 
 /**
@@ -361,7 +478,22 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
       await audioContext.resume();
       if (audioContext.state !== "running") throw new Error("The browser did not allow the soundtrack to start. Retry the video render or choose No audio.");
       audioDestination = audioContext.createMediaStreamDestination();
-      scheduleAmbientSoundtrack(audioContext, audioDestination, durationSeconds);
+      if (options.audioTrackUrl) {
+        const response = await fetch(options.audioTrackUrl);
+        if (!response.ok) throw new Error("The selected audio asset could not be loaded. Choose another audio track and retry.");
+        const encodedAudio = await response.arrayBuffer();
+        const audioBuffer = await audioContext.decodeAudioData(encodedAudio);
+        const source = audioContext.createBufferSource();
+        const trackGain = audioContext.createGain();
+        source.buffer = audioBuffer;
+        source.loop = audioBuffer.duration < durationSeconds;
+        trackGain.gain.setValueAtTime(0.9, audioContext.currentTime);
+        source.connect(trackGain);
+        trackGain.connect(audioDestination);
+        source.start(audioContext.currentTime + 0.12);
+      } else {
+        scheduleAmbientSoundtrack(audioContext, audioDestination, durationSeconds);
+      }
       const audioTrack = audioDestination.stream.getAudioTracks()[0];
       if (!audioTrack) throw new Error("The browser could not create an audio track for this video.");
       audioTrack.enabled = true;

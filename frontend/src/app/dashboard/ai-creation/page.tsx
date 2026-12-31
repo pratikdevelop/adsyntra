@@ -1340,7 +1340,7 @@ function Page() {
                 </select>
                 {creativeKind === "VIDEO" && (
                   <p className="mt-1 text-[10px] leading-4 text-amber-700">
-                    Generates a source image, then records a {videoDurationSeconds}-second zoom/pan video with animated copy in your browser. No video-generation API is used.
+                    Builds a multi-shot motion graphic from a generated image, with cinematic camera movement, animated text and soundtrack. It is not a generated live-action scene.
                   </p>
                 )}
               </div>
@@ -1393,7 +1393,7 @@ function Page() {
                       <option value="NONE">No audio</option>
                     </select>
                     <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                      Adds an original instrumental track to the exported video. Voice narration is not included.
+                      Adds an audible instrumental soundtrack to the exported video. Voice narration is not included.
                     </p>
                   </div>
                 </div>

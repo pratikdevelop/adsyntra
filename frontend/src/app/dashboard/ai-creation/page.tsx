@@ -2722,8 +2722,74 @@ function Page() {
                       {asset.mediaGenerationError && (
                         <p className="rounded-lg bg-amber-50 p-2 text-[10px] leading-4 text-amber-800">{asset.mediaGenerationError} This item cannot be saved as a video until rendering succeeds.</p>
                       )}
-                      {asset.mediaType === "VIDEO" && asset.media.type === "VIDEO" && (
-                        <p className="text-[10px] text-slate-500">AI storyboard animation · locally rendered video</p>
+                      {asset.mediaType === "VIDEO" && (
+                        <div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-3">
+                          <div>
+                            <p className="text-xs font-semibold text-slate-800">Review storyboard before rendering</p>
+                            <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                              Review all three scenes. Regenerate one frame without discarding the other frames. Render only after approval.
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            {STORYBOARD_FRAME_LABELS.map((label, index) => {
+                              const frame = asset.motionSceneMedia?.[index];
+                              const frameReady = Boolean(frame?.url) && !frame?.isPlaceholder;
+                              const lockId = `${asset.id}:${index}`;
+                              const isRegenerating = regeneratingStoryboardFrameIds.includes(lockId);
+                              return (
+                                <div key={label} className="min-w-0 space-y-1">
+                                  <div className="flex aspect-[3/4] items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
+                                    {frameReady ? (
+                                      <img
+                                        src={frame!.url}
+                                        alt={`${asset.name} — ${label}`}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <span className="px-1 text-center text-[9px] text-slate-400">Frame missing</span>
+                                    )}
+                                  </div>
+                                  <p className="min-h-8 text-[9px] font-medium leading-3 text-slate-600">{label}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => void regenerateStoryboardFrame(asset, index)}
+                                    disabled={isRegenerating || savingAsset || renderingStoryboardAssetIds.includes(asset.id)}
+                                    className="w-full rounded-md border border-violet-200 bg-white px-1.5 py-1.5 text-[9px] font-semibold text-violet-700 disabled:opacity-50"
+                                  >
+                                    {isRegenerating ? "Regenerating…" : frameReady ? "Regenerate" : "Generate frame"}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void renderReviewedStoryboard(asset)}
+                            disabled={
+                              renderingStoryboardAssetIds.includes(asset.id) ||
+                              regeneratingStoryboardFrameIds.some((id) => id.startsWith(`${asset.id}:`)) ||
+                              (asset.motionSceneMedia ?? []).filter((frame) => Boolean(frame?.url) && !frame.isPlaceholder).length !== STORYBOARD_FRAME_LABELS.length
+                            }
+                            className="w-full rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {renderingStoryboardAssetIds.includes(asset.id)
+                              ? "Rendering reviewed video…"
+                              : asset.media.type === "VIDEO"
+                                ? "Re-render reviewed video"
+                                : "Render reviewed video"}
+                          </button>
+                          {asset.media.type === "VIDEO" && (
+                            <p className="text-[10px] text-emerald-700">
+                              Rendered preview ready · {asset.media.mimeType}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
+                        <p className="text-[10px] leading-4 text-amber-700">Google Ads requires this video to be uploaded to YouTube before it can be selected as a YouTube video asset.</p>
+                      ) : null}
+                      {asset.capabilityId === "meta-single-video" && (
+                        <p className="text-[10px] leading-4 text-slate-500">Save this video to the Asset Library, then upload it to the selected Meta Ad Account during campaign review. Provider live creation remains separately gated.</p>
                       )}
                       {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
                         <p className="text-[10px] leading-4 text-amber-700">Google Ads requires this video to be uploaded to YouTube before it can be selected as a YouTube video asset.</p>
@@ -2747,7 +2813,9 @@ function Page() {
                           ? "Saved to Assets"
                           : savingAsset
                             ? "Saving..."
-                            : "Save to Assets"}
+                            : asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO"
+                              ? "Render video before saving"
+                              : "Save to Assets"}
                       </button>
                     </div>
                   </article>

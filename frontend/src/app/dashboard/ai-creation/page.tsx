@@ -482,6 +482,49 @@ async function renderVariationMotionVideo(
   };
 }
 
+function buildWebsiteCreativeBrief(input: {
+  research: WebsiteContextResponse;
+  businessName: string;
+  websiteUrl: string;
+  productHint: string;
+  businessDescription: string;
+  industry: string;
+  targetAudience: string;
+  differentiator: string;
+  campaignObjective: CreativeCampaignObjective | "";
+  creativeStyle: string;
+  creativeKind: "IMAGE" | "VIDEO";
+  offerDetails: string;
+  keyMessage: string;
+  selectedWebsiteImageCount: number;
+}): string {
+  const products = input.research.productCandidates
+    .slice(0, 3)
+    .map((item) => [item.name, item.description, item.category ? `Category: ${item.category}` : ""]
+      .filter(Boolean).join(" — "));
+  const product = input.productHint.trim() || input.research.suggestedProductOrService || products[0] || "the business's main offering";
+  const sections = [
+    `Create a ${input.creativeKind === "VIDEO" ? "short-form advertising video concept" : "high-quality advertising image"} for ${input.businessName.trim() || input.research.siteTitle || "this business"}.`,
+    `Website: ${input.websiteUrl}. Use the website analysis below as the source of truth for the brand and what is actually being sold.`,
+    `Product or service to feature: ${product}.`,
+    products.length > 1 ? `Other verified website offerings: ${products.slice(1).join("; ")}.` : "",
+    input.businessDescription.trim() || input.research.siteDescription
+      ? `Business context: ${input.businessDescription.trim() || input.research.siteDescription}.` : "",
+    input.industry.trim() ? `Industry: ${input.industry}.` : "",
+    input.targetAudience.trim() ? `Intended audience: ${input.targetAudience}.` : "",
+    input.differentiator.trim() ? `Distinctive value: ${input.differentiator}.` : "",
+    input.campaignObjective ? `Campaign objective: ${input.campaignObjective.replace(/_/g, " ").toLowerCase()}.` : "",
+    input.keyMessage.trim() ? `Main message to communicate: ${input.keyMessage}.` : "",
+    input.offerDetails.trim() ? `Advertiser-provided offer (use exactly as written): ${input.offerDetails}.` : "",
+    `Visual direction: ${input.creativeStyle}. Match the real product/service, brand character and visual language shown on the website. Make the featured offering immediately recognizable, with a clear focal point and an intentional ad-ready composition.`,
+    input.selectedWebsiteImageCount > 0
+      ? `Use the ${input.selectedWebsiteImageCount} selected website image(s) as visual references. Preserve the real product's appearance; do not substitute an unrelated stock product.`
+      : "Do not use unrelated generic stock imagery; depict the actual offering described by the website evidence.",
+    "Keep the design polished, legible at the selected ad placement, and focused on one clear message. Do not invent product features, prices, discounts, guarantees, ratings, certifications or results. Avoid fabricated logos, UI, badges and unsupported claims.",
+  ].filter(Boolean);
+  return sections.join("\\n\\n").slice(0, 2000);
+}
+
 function Page() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
@@ -511,6 +554,8 @@ function Page() {
   const [websiteResearchLoading, setWebsiteResearchLoading] = useState(false);
   const [websiteResearchError, setWebsiteResearchError] = useState("");
   const [websiteResearch, setWebsiteResearch] = useState<WebsiteContextResponse | null>(null);
+  const websiteGeneratedCreativePromptRef = useRef("");
+  const creativePromptManuallyEditedRef = useRef(false);
   const [selectedReferenceImageUrls, setSelectedReferenceImageUrls] = useState<string[]>([]);
   const [useDiscoveredBrandColors, setUseDiscoveredBrandColors] = useState(false);
   const [metaCreativeFormat, setMetaCreativeFormat] = useState<MetaCreativeFormat>("SINGLE_IMAGE");
@@ -1077,6 +1122,30 @@ function Page() {
         throw new Error(payload?.message || `Website analysis failed (HTTP ${response.status}).`);
       }
       setWebsiteResearch(payload);
+      if (
+        !creativePromptManuallyEditedRef.current ||
+        creativePrompt.trim() === websiteGeneratedCreativePromptRef.current
+      ) {
+        const generatedBrief = buildWebsiteCreativeBrief({
+          research: payload,
+          businessName,
+          websiteUrl: websiteUrl.trim(),
+          productHint,
+          businessDescription,
+          industry,
+          targetAudience,
+          differentiator,
+          campaignObjective,
+          creativeStyle,
+          creativeKind,
+          offerDetails,
+          keyMessage,
+          selectedWebsiteImageCount: selectedReferenceImageUrls.length,
+        });
+        setCreativePrompt(generatedBrief);
+        websiteGeneratedCreativePromptRef.current = generatedBrief;
+        creativePromptManuallyEditedRef.current = false;
+      }
     } catch (error) {
       setWebsiteResearchError(error instanceof Error ? error.message : "Website analysis failed.");
     } finally {
@@ -1557,7 +1626,10 @@ function Page() {
                 minRows={5}
                 maxRows={10}
                 value={creativePrompt}
-                onChange={(event) => setCreativePrompt(event.target.value)}
+                onChange={(event) => {
+                  creativePromptManuallyEditedRef.current = true;
+                  setCreativePrompt(event.target.value);
+                }}
                 placeholder="Example: Create a premium summer campaign visual for a sustainable clothing collection…"
                 size="small"
                 fullWidth

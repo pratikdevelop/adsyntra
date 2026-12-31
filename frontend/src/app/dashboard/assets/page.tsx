@@ -74,7 +74,6 @@ import SearchRounded from "@mui/icons-material/SearchRounded";
 import SyncRounded from "@mui/icons-material/SyncRounded";
 import TextFieldsRounded from "@mui/icons-material/TextFieldsRounded";
 import VideoLibraryOutlined from "@mui/icons-material/VideoLibraryOutlined";
-import GraphicEqOutlined from "@mui/icons-material/GraphicEqOutlined";
 
 /* -------------------------------------------------------------------------- */
 /* Types and constants                                                        */

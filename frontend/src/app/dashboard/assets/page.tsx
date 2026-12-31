@@ -1526,6 +1526,7 @@ export default function AssetLibraryPage() {
         origin: asset.origin,
         prompt: asset.prompt ?? undefined,
         platformTargets: asset.platformTargets,
+        creativeProvenance: asset.creativeProvenance ?? undefined,
       });
 
       setSelectedAsset(result.asset);
@@ -2428,6 +2429,61 @@ export default function AssetLibraryPage() {
                 </div>
 
                 <div className="min-w-0 space-y-5">
+                  {selectedAsset.creativeProvenance && (
+                    <ContentSection title="Creative generation provenance">
+                      <Paper variant="outlined" sx={{ p: 2, bgcolor: "#fafbfc", borderColor: "#e8eaed", borderRadius: 2 }}>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {[
+                            { label: "Generation ID", value: selectedAsset.creativeProvenance.generationId },
+                            { label: "Campaign type", value: selectedAsset.creativeProvenance.campaignType },
+                            { label: "Campaign objective", value: selectedAsset.creativeProvenance.campaignObjective },
+                            { label: "Ad format", value: selectedAsset.creativeProvenance.demandGenFormat },
+                            { label: "Creative kind", value: selectedAsset.creativeProvenance.creativeKind },
+                            { label: "Role", value: selectedAsset.creativeProvenance.role },
+                            { label: "Capability", value: selectedAsset.creativeProvenance.capabilityId },
+                            { label: "Requirement", value: selectedAsset.creativeProvenance.requirementId },
+                            { label: "Target", value: selectedAsset.creativeProvenance.targetId },
+                            { label: "Asset slot", value: selectedAsset.creativeProvenance.assetIndex },
+                            { label: "Media provider", value: selectedAsset.creativeProvenance.mediaProvider },
+                            { label: "Business", value: selectedAsset.creativeProvenance.businessName },
+                            { label: "Product/service", value: selectedAsset.creativeProvenance.productHint },
+                            { label: "Website", value: selectedAsset.creativeProvenance.websiteUrl },
+                            { label: "Industry", value: selectedAsset.creativeProvenance.industry },
+                            { label: "Business model", value: selectedAsset.creativeProvenance.businessModel },
+                            { label: "Target audience", value: selectedAsset.creativeProvenance.targetAudience },
+                            { label: "Differentiator", value: selectedAsset.creativeProvenance.differentiator },
+                            { label: "Workflow", value: selectedAsset.creativeProvenance.workflow },
+                            { label: "Offer", value: selectedAsset.creativeProvenance.offer },
+                            { label: "Key message", value: selectedAsset.creativeProvenance.keyMessage },
+                            { label: "Service areas", value: selectedAsset.creativeProvenance.serviceAreas?.join(", ") },
+                          ].filter((item) => item.value !== null && item.value !== undefined && item.value !== "").map((item) => (
+                            <div key={item.label} className="min-w-0">
+                              <Typography variant="caption" sx={{ color: "#5f6368" }}>{item.label}</Typography>
+                              <Typography variant="body2" sx={{ color: "#202124", overflowWrap: "anywhere" }}>{item.value}</Typography>
+                            </div>
+                          ))}
+                        </div>
+                        {selectedAsset.creativeProvenance.referenceImageUrls?.length ? (
+                          <div className="mt-3 border-t border-slate-200 pt-3">
+                            <Typography variant="caption" sx={{ color: "#5f6368", fontWeight: 700 }}>
+                              Selected reference images
+                            </Typography>
+                            <Stack spacing={0.75} sx={{ mt: 1 }}>
+                              {selectedAsset.creativeProvenance.referenceImageUrls.map((url, index) => (
+                                <Typography
+                                  key={url}
+                                  variant="caption"
+                                  sx={{ color: "#1967d2", overflowWrap: "anywhere" }}
+                                >
+                                  {index + 1}. {url}
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </div>
+                        ) : null}
+                      </Paper>
+                    </ContentSection>
+                  )}
                   {selectedAsset.textContent && (
                     <ContentSection title="Text content">
                       <Paper variant="outlined" sx={{ p: 2, bgcolor: "#fafbfc", borderColor: "#e8eaed", borderRadius: 2 }}>
@@ -2498,7 +2554,7 @@ export default function AssetLibraryPage() {
                     </ContentSection>
                   )}
 
-                  {!selectedAsset.textContent && !selectedAsset.googlePack && !selectedAsset.providerCreative && !selectedAsset.providerExtension && !selectedAsset.providerAsset && (
+                  {!selectedAsset.textContent && !selectedAsset.googlePack && !selectedAsset.providerCreative && !selectedAsset.providerExtension && !selectedAsset.providerAsset && !selectedAsset.creativeProvenance && (
                     <Alert severity="info">No additional creative or provider metadata was returned for this asset.</Alert>
                   )}
                 </div>

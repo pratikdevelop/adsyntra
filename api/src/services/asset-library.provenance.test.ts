@@ -23,6 +23,7 @@ test("normalizes valid campaign and creative provenance", () => {
     businessName: "  Example Studio  ",
     websiteUrl: "https://example.com",
     referenceImageUrls: ["https://example.com/product-one.jpg"],
+    referenceAssetIds: ["64b000000000000000000001"],
     serviceAreas: ["Bhopal", "Indore"],
   });
 
@@ -32,6 +33,7 @@ test("normalizes valid campaign and creative provenance", () => {
   assert.deepEqual(result?.referenceImageUrls, [
     "https://example.com/product-one.jpg",
   ]);
+  assert.deepEqual(result?.referenceAssetIds, ["64b000000000000000000001"]);
   assert.deepEqual(result?.serviceAreas, ["Bhopal", "Indore"]);
 });
 
@@ -134,5 +136,26 @@ test("empty provenance filters produce no database predicates", () => {
       role: undefined,
     }),
     {},
+  );
+});
+
+
+test("saved Asset Library reference provenance is limited to three valid IDs", () => {
+  assert.throws(
+    () => normalizeAssetCreativeProvenance({
+      referenceAssetIds: ["not-an-asset-id"],
+    }),
+    AssetLibraryServiceError,
+  );
+  assert.throws(
+    () => normalizeAssetCreativeProvenance({
+      referenceAssetIds: [
+        "64b000000000000000000001",
+        "64b000000000000000000002",
+        "64b000000000000000000003",
+        "64b000000000000000000004",
+      ],
+    }),
+    AssetLibraryServiceError,
   );
 });

@@ -1010,12 +1010,16 @@ function Page() {
         try {
           const variationCreativeProvenance = {
             generationId: variationGenerationId,
-            campaignType: googleCampaignType,
+            campaignType: selectedPlatforms.includes("googleAds") ? googleCampaignType : undefined,
             adFormat: selectedPlatforms.includes("metaAds")
               ? metaCreativeFormat
-              : googleDemandGenFormat,
+              : selectedPlatforms.includes("googleAds") && googleCampaignType === "DEMAND_GEN"
+                ? googleDemandGenFormat
+                : undefined,
             campaignObjective: campaignObjective || undefined,
-            demandGenFormat: googleDemandGenFormat,
+            demandGenFormat: selectedPlatforms.includes("googleAds") && googleCampaignType === "DEMAND_GEN"
+              ? googleDemandGenFormat
+              : undefined,
             creativeKind: selectedVariation.kind,
             aspectRatio: selectedVariation.media?.aspectRatio ?? selectedVariation.aspectRatio,
             mediaProvider: selectedVariation.media?.provider ?? selectedVariation.imageProvider,
@@ -1225,12 +1229,18 @@ function Page() {
         targetId: asset.targetId,
         role: asset.role,
         assetIndex: asset.assetIndex,
-        campaignType: readContextText(generationRequest.campaignType),
+        campaignType: selectedPlatforms.includes("googleAds")
+          ? readContextText(generationRequest.campaignType)
+          : undefined,
         adFormat: selectedPlatforms.includes("metaAds")
           ? metaCreativeFormat
-          : readContextText(generationRequest.demandGenFormat) ?? readContextText(generationRequest.campaignType),
+          : selectedPlatforms.includes("googleAds") && generationRequest.campaignType === "DEMAND_GEN"
+            ? readContextText(generationRequest.demandGenFormat)
+            : undefined,
         campaignObjective: readContextText(generationRequest.campaignObjective),
-        demandGenFormat: readContextText(generationRequest.demandGenFormat),
+        demandGenFormat: selectedPlatforms.includes("googleAds") && generationRequest.campaignType === "DEMAND_GEN"
+          ? readContextText(generationRequest.demandGenFormat)
+          : undefined,
         creativeKind: asset.mediaType ?? asset.media.type,
         aspectRatio: asset.media.aspectRatio,
         mediaProvider: asset.media.provider,

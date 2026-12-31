@@ -1679,8 +1679,8 @@ export async function createTextAsset(
       origin,
       idempotencyKey,
       reviewStatus: "APPROVED",
-      reviewedAt: null,
-      reviewedByUserId: null,
+      reviewedAt: origin === "AI_STUDIO" ? new Date() : null,
+      reviewedByUserId: origin === "AI_STUDIO" ? ownerUserId : null,
       prompt,
 
       platformTargets: validatePlatformTargets(

@@ -59,9 +59,11 @@ const router = Router();
 
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
+const MAX_AUDIO_SIZE = 20 * 1024 * 1024;
 const MAX_UPLOAD_SIZE = Math.max(
   MAX_IMAGE_SIZE,
   MAX_VIDEO_SIZE,
+  MAX_AUDIO_SIZE,
 );
 
 const IMAGE_MIME_TYPES = new Set([
@@ -75,6 +77,14 @@ const VIDEO_MIME_TYPES = new Set([
   "video/mp4",
   "video/quicktime",
   "video/webm",
+]);
+
+const AUDIO_MIME_TYPES = new Set([
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/wav",
 ]);
 
 const GOOGLE_PROVIDER_KINDS = [
@@ -124,11 +134,12 @@ const upload = multer({
 
     if (
       !IMAGE_MIME_TYPES.has(mimeType) &&
-      !VIDEO_MIME_TYPES.has(mimeType)
+      !VIDEO_MIME_TYPES.has(mimeType) &&
+      !AUDIO_MIME_TYPES.has(mimeType)
     ) {
       callback(
         new Error(
-          "Supported files: JPG, PNG, WebP, GIF, MP4, MOV and WebM.",
+          "Supported files: JPG, PNG, WebP, GIF, MP4, MOV, WebM, OGG, M4A, MP3 and WAV.",
         ),
       );
       return;
@@ -1046,6 +1057,7 @@ router.post(
 
       const isImage = IMAGE_MIME_TYPES.has(mimeType);
       const isVideo = VIDEO_MIME_TYPES.has(mimeType);
+      const isAudio = AUDIO_MIME_TYPES.has(mimeType);
 
       const kind = parseOptionalEnum(
         req.body?.kind,
@@ -1056,12 +1068,13 @@ router.post(
       if (
         kind !== "IMAGE" &&
         kind !== "VIDEO" &&
-        kind !== "LOGO"
+        kind !== "LOGO" &&
+        kind !== "AUDIO"
       ) {
         return res.status(400).json({
           success: false,
           message:
-            "kind must be IMAGE, VIDEO or LOGO for file uploads.",
+            "kind must be IMAGE, VIDEO, LOGO or AUDIO for file uploads.",
         });
       }
 
@@ -1084,6 +1097,13 @@ router.post(
         });
       }
 
+      if (kind === "AUDIO" && !isAudio) {
+        return res.status(400).json({
+          success: false,
+          message: "AUDIO assets require a supported WebM, OGG, MP4, MP3 or WAV audio file.",
+        });
+      }
+
       const name =
         typeof req.body?.name === "string"
           ? req.body.name.trim()
@@ -1098,14 +1118,18 @@ router.post(
 
       const perTypeLimit = isImage
         ? MAX_IMAGE_SIZE
-        : MAX_VIDEO_SIZE;
+        : isVideo
+          ? MAX_VIDEO_SIZE
+          : MAX_AUDIO_SIZE;
 
       if (file.size > perTypeLimit) {
         return res.status(413).json({
           success: false,
           message: isImage
             ? "Images must be 20 MB or smaller."
-            : "Videos must be 100 MB or smaller.",
+            : isVideo
+              ? "Videos must be 100 MB or smaller."
+              : "Audio files must be 20 MB or smaller.",
         });
       }
 

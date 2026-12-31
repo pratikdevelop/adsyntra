@@ -1171,7 +1171,7 @@ function validateCreativeRequest(
     };
 }
 
-function validateCreativeBrandContext(value: unknown): CreativeBrandContext | undefined {
+export function validateCreativeBrandContext(value: unknown): CreativeBrandContext | undefined {
     if (value === undefined || value === null) return undefined;
     if (!isObjectRecord(value)) {
         throw new Error("brandContext must be an object.");

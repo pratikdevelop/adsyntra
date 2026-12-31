@@ -1018,6 +1018,18 @@ export default function AssetLibraryPage() {
   const [kindFilter, setKindFilter] = useState<AssetKind | "ALL">("ALL");
 
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("ALL");
+  const [provenanceFilters, setProvenanceFilters] = useState({
+    campaignType: "",
+    adFormat: "",
+    capabilityId: "",
+    role: "",
+  });
+  const [provenanceFilterDraft, setProvenanceFilterDraft] = useState({
+    campaignType: "",
+    adFormat: "",
+    capabilityId: "",
+    role: "",
+  });
 
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -1129,6 +1141,12 @@ export default function AssetLibraryPage() {
       provider: AssetProvider | undefined,
       query: string,
       origin?: "AI_STUDIO",
+      metadataFilters: {
+        campaignType?: string;
+        adFormat?: string;
+        capabilityId?: string;
+        role?: string;
+      } = {},
     ): Promise<LibraryAsset[]> => {
       const firstResult = await listAssets(token, {
         page: 1,
@@ -1136,6 +1154,7 @@ export default function AssetLibraryPage() {
         search: query,
         provider,
         origin,
+        ...metadataFilters,
       });
 
       const combinedAssets = [...firstResult.assets];
@@ -1156,6 +1175,7 @@ export default function AssetLibraryPage() {
               search: query,
               provider,
               origin,
+              ...metadataFilters,
             }),
         ),
       );
@@ -1190,6 +1210,7 @@ export default function AssetLibraryPage() {
       const targetKind = overrides?.kind ?? kindFilter;
       const targetQuery = overrides?.query ?? searchQuery;
       const targetSource = overrides?.source ?? sourceFilter;
+      const targetMetadataFilters = provenanceFilters;
 
       setIsLoading(true);
       setError(null);
@@ -1225,6 +1246,7 @@ export default function AssetLibraryPage() {
             provider,
             targetQuery,
             targetSource === "AI_STUDIO" ? "AI_STUDIO" : undefined,
+            targetMetadataFilters,
           );
 
           let filteredAssets = allAssets;
@@ -1257,6 +1279,7 @@ export default function AssetLibraryPage() {
             search: targetQuery,
             provider,
             origin: targetSource === "AI_STUDIO" ? "AI_STUDIO" : undefined,
+            ...targetMetadataFilters,
           });
 
           visibleAssets = listResult.assets;
@@ -1300,6 +1323,7 @@ export default function AssetLibraryPage() {
       kindFilter,
       searchQuery,
       sourceFilter,
+      provenanceFilters,
     ],
   );
 
@@ -1913,6 +1937,89 @@ export default function AssetLibraryPage() {
                 ) : undefined,
               }}
             />
+          </div>
+
+          {/* Saved creative provenance filters */}
+          <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-[#e8eaed] bg-[#fafbfc] p-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
+            <TextField
+              size="small"
+              label="Campaign type"
+              value={provenanceFilterDraft.campaignType}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                campaignType: event.target.value,
+              }))}
+              placeholder="e.g. SEARCH or SALES"
+              inputProps={{ maxLength: 100 }}
+            />
+            <TextField
+              size="small"
+              label="Ad format"
+              value={provenanceFilterDraft.adFormat}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                adFormat: event.target.value,
+              }))}
+              placeholder="e.g. CAROUSEL or VIDEO"
+              inputProps={{ maxLength: 120 }}
+            />
+            <TextField
+              size="small"
+              label="Capability ID"
+              value={provenanceFilterDraft.capabilityId}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                capabilityId: event.target.value,
+              }))}
+              placeholder="Filter by capability"
+              inputProps={{ maxLength: 160 }}
+            />
+            <TextField
+              size="small"
+              label="Asset role"
+              value={provenanceFilterDraft.role}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                role: event.target.value,
+              }))}
+              placeholder="e.g. CAROUSEL_CARD"
+              inputProps={{ maxLength: 80 }}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => {
+                setPage(1);
+                setProvenanceFilters({
+                  campaignType: provenanceFilterDraft.campaignType.trim(),
+                  adFormat: provenanceFilterDraft.adFormat.trim(),
+                  capabilityId: provenanceFilterDraft.capabilityId.trim(),
+                  role: provenanceFilterDraft.role.trim(),
+                });
+              }}
+              sx={{ minHeight: 40, textTransform: "none", bgcolor: "#1a73e8", boxShadow: "none" }}
+            >
+              Apply metadata filters
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => {
+                const cleared = { campaignType: "", adFormat: "", capabilityId: "", role: "" };
+                setPage(1);
+                setProvenanceFilterDraft(cleared);
+                setProvenanceFilters(cleared);
+              }}
+              disabled={!Object.values(provenanceFilterDraft).some(Boolean) && !Object.values(provenanceFilters).some(Boolean)}
+              sx={{ minHeight: 40, textTransform: "none", color: "#5f6368" }}
+            >
+              Clear
+            </Button>
+            {Object.values(provenanceFilters).some(Boolean) && (
+              <Typography variant="caption" sx={{ gridColumn: "1 / -1", color: "#5f6368" }}>
+                Filters match saved AI creative metadata exactly (case-insensitive). Legacy assets without provenance remain available when filters are cleared.
+              </Typography>
+            )}
           </div>
 
           {/* Category filters */}

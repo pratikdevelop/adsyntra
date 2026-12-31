@@ -1459,10 +1459,11 @@ export async function createUploadedAsset(
   if (
     input.kind !== "IMAGE" &&
     input.kind !== "VIDEO" &&
-    input.kind !== "LOGO"
+    input.kind !== "LOGO" &&
+    input.kind !== "AUDIO"
   ) {
     throw new AssetLibraryServiceError(
-      "Uploaded files must be IMAGE, VIDEO or LOGO assets.",
+      "Uploaded files must be IMAGE, VIDEO, LOGO or AUDIO assets.",
     );
   }
 

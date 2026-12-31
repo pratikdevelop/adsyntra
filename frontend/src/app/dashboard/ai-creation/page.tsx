@@ -548,7 +548,15 @@ async function renderVariationMotionVideo(
   includeBackgroundMusic = true,
   audioTrackUrl?: string,
   loopAudioTrack = true,
+  audioTrackDurationSeconds?: number,
 ): Promise<CreativeVariation> {
+  if (
+    !loopAudioTrack &&
+    audioTrackDurationSeconds &&
+    audioTrackDurationSeconds > durationSeconds - 0.2
+  ) {
+    throw new Error("The selected voiceover is longer than the rendered video. Increase the video duration or shorten the voiceover script.");
+  }
   const source = variation.motionSourceMedia;
   const sceneMedia = (variation.motionSceneMedia ?? [])
     .filter((item) => Boolean(item?.url) && !item.isPlaceholder)
@@ -819,14 +827,21 @@ function Page() {
         const tracks = await Promise.all(savedAudioAssets.map(async (asset: LibraryAsset) => {
           const url = await createAssetObjectUrl(token, asset);
           objectUrls.push(url);
+          const prompt = asset.prompt ?? "";
+          const isVoiceover = prompt.toLowerCase().includes("voiceover");
+          const durationSeconds = asset.durationSeconds ?? await getAudioDurationSeconds(url);
+          const voice = prompt.match(/Voice preset:\\s*([a-z0-9_-]+)/i)?.[1];
+          const script = prompt.match(/Script:\\s*([\\s\\S]*)$/i)?.[1]?.trim();
           return {
             id: `library:${asset.id}`,
             name: asset.name,
-            kind: asset.prompt?.toLowerCase().includes("voiceover")
+            kind: isVoiceover
               ? "VOICEOVER"
-              : asset.prompt?.toLowerCase().includes("instrumental")
+              : prompt.toLowerCase().includes("instrumental")
                 ? "INSTRUMENTAL"
                 : "LIBRARY",
+            ...(voice ? { voice } : {}),
+            ...(script ? { script } : {}),
             savedAssetId: asset.id,
             generatedAt: asset.createdAt,
             media: {
@@ -835,7 +850,7 @@ function Page() {
               mimeType: asset.mimeType!,
               provider: "asset-library",
               fileSizeBytes: asset.sizeBytes ?? 0,
-              ...(asset.durationSeconds ? { durationSeconds: asset.durationSeconds } : {}),
+              ...(durationSeconds ? { durationSeconds } : {}),
               isPlaceholder: false as const,
             },
           } satisfies GeneratedAudioTrack;
@@ -1230,9 +1245,19 @@ function Page() {
         },
       };
       setGeneratedAudioTracks((current) => [track, ...current]);
-      setSelectedAudioTrackId(track.id);
-      setIncludeVideoAudio(true);
-      setAssetSaveMessage("Voiceover generated. Preview it, then approve and save it or use it in a video.");
+      if (durationSeconds && durationSeconds <= 19.75) {
+        const targetDuration = ([10, 15, 20] as const).find(
+          (value) => value >= durationSeconds + 0.25,
+        );
+        if (targetDuration) setVideoDurationSeconds((current) =>
+          Math.max(current, targetDuration) as 10 | 15 | 20,
+        );
+        setSelectedAudioTrackId(track.id);
+        setIncludeVideoAudio(true);
+        setAssetSaveMessage("Voiceover generated. Its duration has been matched to a supported video length; preview it before saving.");
+      } else {
+        setAssetSaveMessage("Voiceover generated. Preview and save it; to use it in a Studio video, shorten the script to under 20 seconds.");
+      }
     } catch (error) {
       setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the voiceover.");
     } finally {
@@ -1413,7 +1438,7 @@ function Page() {
     if (
       selectedAudioTrack?.kind === "VOICEOVER" &&
       selectedAudioTrack.media.durationSeconds &&
-      selectedAudioTrack.media.durationSeconds > videoDurationSeconds + 0.5
+      selectedAudioTrack.media.durationSeconds > videoDurationSeconds - 0.2
     ) {
       setAssetSaveMessage("This voiceover is longer than the selected video duration. Increase the video duration or shorten the script before rendering.");
       return;
@@ -2073,6 +2098,7 @@ function Page() {
               includeVideoAudio && !selectedAudioTrack,
               selectedAudioTrack?.media.url,
               selectedAudioTrack?.kind !== "VOICEOVER",
+              selectedAudioTrack?.media.durationSeconds,
             );
           } catch (error) {
             return {
@@ -2165,14 +2191,27 @@ function Page() {
     setRenderingMotionIds((current) => [...current, variation.id]);
     let audioContext: AudioContext | undefined;
     try {
-      if (includeVideoAudio) {
+      const renderWithAudio = includeVideoAudio || Boolean(selectedAudioTrack);
+      if (renderWithAudio) {
         if (typeof AudioContext === "undefined") throw new Error("This browser does not support video background audio.");
         audioContext = new AudioContext();
         await audioContext.resume();
       }
-      const updated = await renderVariationMotionVideo(variation, videoDurationSeconds, audioContext, includeVideoAudio);
+      const updated = await renderVariationMotionVideo(
+        variation,
+        videoDurationSeconds,
+        audioContext,
+        includeVideoAudio && !selectedAudioTrack,
+        selectedAudioTrack?.media.url,
+        selectedAudioTrack?.kind !== "VOICEOVER",
+        selectedAudioTrack?.media.durationSeconds,
+      );
       setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
-      setGenerationNotice(includeVideoAudio ? "Multi-scene campaign video rendered with its instrumental soundtrack. Preview and save it to your Asset Library." : "Multi-scene campaign video rendered without audio. Preview and save it to your Asset Library.");
+      setGenerationNotice(selectedAudioTrack
+        ? `Motion video rendered with the selected ${selectedAudioTrack.kind === "VOICEOVER" ? "voiceover" : "audio track"}.`
+        : includeVideoAudio
+          ? "Multi-scene campaign video rendered with its instrumental soundtrack. Preview and save it to your Asset Library."
+          : "Multi-scene campaign video rendered without audio. Preview and save it to your Asset Library.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Motion-video rendering failed."; 
       setCreativeVariations((current) => current.map((item) => item.id === variation.id
@@ -3111,18 +3150,22 @@ function Page() {
                         type="button"
                         onClick={() => {
                           const duration = track.media.durationSeconds;
-                          if (track.kind === "VOICEOVER" && duration && duration > 20.5) {
+                          if (track.kind === "VOICEOVER" && !duration) {
+                            setAssetSaveMessage("Voiceover duration could not be verified. Preview or regenerate the track before using it in a video.");
+                            return;
+                          }
+                          if (track.kind === "VOICEOVER" && duration && duration > 19.75) {
                             setAssetSaveMessage("This voiceover is longer than the maximum 20-second Studio video. Shorten the script before using it.");
                             return;
                           }
-                          if (track.kind === "VOICEOVER" && duration && duration > videoDurationSeconds + 0.5) {
-                            const nextDuration = ([10, 15, 20] as const).find((value) => value >= duration + 0.5);
+                          if (track.kind === "VOICEOVER" && duration && duration > videoDurationSeconds - 0.25) {
+                            const nextDuration = ([10, 15, 20] as const).find((value) => value >= duration + 0.25);
                             if (nextDuration) setVideoDurationSeconds(nextDuration);
                           }
                           setSelectedAudioTrackId(track.id);
                           setIncludeVideoAudio(true);
                         }}
-                        disabled={track.kind === "VOICEOVER" && Boolean(track.media.durationSeconds && track.media.durationSeconds > 20.5)}
+                        disabled={track.kind === "VOICEOVER" && Boolean(track.media.durationSeconds && track.media.durationSeconds > 19.75)}
                         className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {selected ? "Selected" : "Use in video"}

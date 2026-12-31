@@ -279,7 +279,7 @@ function hasValidGeneratedAssets(
             return false;
         }
 
-        return (
+        const hasValidCore =
             typeof asset.id === "string" &&
             typeof asset.generationId === "string" &&
             typeof asset.capabilityId === "string" &&
@@ -287,8 +287,20 @@ function hasValidGeneratedAssets(
             typeof asset.role === "string" &&
             typeof asset.assetIndex === "number" &&
             typeof asset.name === "string" &&
-            typeof asset.media.url === "string"
-        );
+            typeof asset.media.url === "string";
+        if (!hasValidCore) return false;
+
+        const mediaType = asset.mediaType ?? "IMAGE";
+        if (mediaType !== "IMAGE" && mediaType !== "VIDEO") return false;
+        if (mediaType === "VIDEO") {
+            if (!Array.isArray(asset.motionSceneMedia) || asset.motionSceneMedia.length < 1) {
+                return false;
+            }
+            return asset.motionSceneMedia.every((frame: unknown) =>
+                isRecord(frame) && typeof frame.url === "string" && frame.url.length > 0
+            );
+        }
+        return true;
     });
 }
 

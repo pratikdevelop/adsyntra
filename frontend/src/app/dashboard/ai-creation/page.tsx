@@ -552,8 +552,7 @@ async function renderVariationMotionVideo(
 ): Promise<CreativeVariation> {
   if (
     !loopAudioTrack &&
-    audioTrackDurationSeconds &&
-    audioTrackDurationSeconds > durationSeconds - 0.2
+    (!audioTrackDurationSeconds || audioTrackDurationSeconds > durationSeconds - 0.2)
   ) {
     throw new Error("The selected voiceover is longer than the rendered video. Increase the video duration or shorten the voiceover script.");
   }
@@ -830,8 +829,8 @@ function Page() {
           const prompt = asset.prompt ?? "";
           const isVoiceover = prompt.toLowerCase().includes("voiceover");
           const durationSeconds = asset.durationSeconds ?? await getAudioDurationSeconds(url);
-          const voice = prompt.match(/Voice preset:\\s*([a-z0-9_-]+)/i)?.[1];
-          const script = prompt.match(/Script:\\s*([\\s\\S]*)$/i)?.[1]?.trim();
+          const voice = prompt.match(/Voice preset:\s*([a-z0-9_-]+)/i)?.[1];
+          const script = prompt.match(/Script:\s*([\s\S]*)$/i)?.[1]?.trim();
           return {
             id: `library:${asset.id}`,
             name: asset.name,
@@ -1435,13 +1434,16 @@ function Page() {
       setAssetSaveMessage("Review and regenerate all three storyboard frames before rendering the video.");
       return;
     }
-    if (
-      selectedAudioTrack?.kind === "VOICEOVER" &&
-      selectedAudioTrack.media.durationSeconds &&
-      selectedAudioTrack.media.durationSeconds > videoDurationSeconds - 0.2
-    ) {
-      setAssetSaveMessage("This voiceover is longer than the selected video duration. Increase the video duration or shorten the script before rendering.");
-      return;
+    if (selectedAudioTrack?.kind === "VOICEOVER") {
+      const voiceoverDuration = selectedAudioTrack.media.durationSeconds;
+      if (!voiceoverDuration) {
+        setAssetSaveMessage("This voiceover's duration could not be verified. Reload or regenerate the audio before rendering.");
+        return;
+      }
+      if (voiceoverDuration > videoDurationSeconds - 0.2) {
+        setAssetSaveMessage("This voiceover is longer than the selected video duration. Increase the video duration or shorten the script before rendering.");
+        return;
+      }
     }
 
     setRenderingStoryboardAssetIds((current) => [...current, asset.id]);
@@ -3165,7 +3167,7 @@ function Page() {
                           setSelectedAudioTrackId(track.id);
                           setIncludeVideoAudio(true);
                         }}
-                        disabled={track.kind === "VOICEOVER" && Boolean(track.media.durationSeconds && track.media.durationSeconds > 19.75)}
+                        disabled={track.kind === "VOICEOVER" && (!track.media.durationSeconds || track.media.durationSeconds > 19.75)}
                         className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {selected ? "Selected" : "Use in video"}

@@ -1339,8 +1339,7 @@ function Page() {
       if (
         !mediaOnly &&
         creativeKind === "VIDEO" &&
-        selectedPlatforms.includes("metaAds") &&
-        metaCreativeFormat === "SINGLE_VIDEO"
+        selectedPlatforms.includes("metaAds")
       ) {
         const capabilityId = "meta-single-video";
         addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_VIDEO");
@@ -1647,7 +1646,7 @@ function Page() {
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
           <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.
           Saving adds reusable items to the Asset Library; it does not attach them to a campaign or publish ads.
-          Motion videos are rendered locally in your browser from the generated source image. No paid video-generation API is used; the browser records MP4 when supported and WebM otherwise.
+          Motion videos are rendered locally in your browser from three campaign-matched storyboard frames. No text-to-video API is used; the browser records MP4 when supported and WebM otherwise.
         </div>
 
         {!mediaOnly && (
@@ -2515,6 +2514,9 @@ function Page() {
                       {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
                         <p className="text-[10px] leading-4 text-amber-700">Google Ads requires this video to be uploaded to YouTube before it can be selected as a YouTube video asset.</p>
                       ) : null}
+                      {asset.capabilityId === "meta-single-video" && (
+                        <p className="text-[10px] leading-4 text-slate-500">Save this video to the Asset Library, then upload it to the selected Meta Ad Account during campaign review. Provider live creation remains separately gated.</p>
+                      )}
                       <button
                         type="button"
                         onClick={() => void saveGeneratedAssetToAssets(asset)}

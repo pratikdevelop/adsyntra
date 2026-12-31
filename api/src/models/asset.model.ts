@@ -49,6 +49,34 @@ export const ASSET_PROVIDERS = [
 
 export type AssetProvider = (typeof ASSET_PROVIDERS)[number];
 
+/** Structured source and campaign context retained for AI-generated media. */
+export interface AssetCreativeProvenance {
+    generationId?: string | null;
+    capabilityId?: string | null;
+    requirementId?: string | null;
+    targetId?: string | null;
+    role?: string | null;
+    assetIndex?: number | null;
+    campaignType?: string | null;
+    campaignObjective?: string | null;
+    demandGenFormat?: string | null;
+    creativeKind?: "IMAGE" | "VIDEO" | null;
+    aspectRatio?: string | null;
+    mediaProvider?: string | null;
+    businessName?: string | null;
+    productHint?: string | null;
+    websiteUrl?: string | null;
+    industry?: string | null;
+    businessModel?: string | null;
+    targetAudience?: string | null;
+    differentiator?: string | null;
+    workflow?: string | null;
+    offer?: string | null;
+    keyMessage?: string | null;
+    serviceAreas?: string[];
+    referenceImageUrls?: string[];
+}
+
 export const ASSET_STORAGE_PROVIDERS = [
     "LOCAL",
     "S3",
@@ -350,6 +378,9 @@ export interface Asset {
 
 
     prompt: string | null;
+
+    /** Optional structured creative provenance for AI Studio media. */
+    creativeProvenance?: AssetCreativeProvenance | null;
 
     platformTargets: AssetProvider[];
 
@@ -1036,6 +1067,11 @@ const assetSchema = new Schema<Asset>(
             type: String,
             default: null,
             maxlength: MAX_ASSET_PROMPT_LENGTH,
+        },
+
+        creativeProvenance: {
+            type: Schema.Types.Mixed,
+            default: null,
         },
 
         platformTargets: {

@@ -2832,12 +2832,6 @@ function Page() {
                       {asset.capabilityId === "meta-single-video" && (
                         <p className="text-[10px] leading-4 text-slate-500">Save this video to the Asset Library, then upload it to the selected Meta Ad Account during campaign review. Provider live creation remains separately gated.</p>
                       )}
-                      {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
-                        <p className="text-[10px] leading-4 text-amber-700">Google Ads requires this video to be uploaded to YouTube before it can be selected as a YouTube video asset.</p>
-                      ) : null}
-                      {asset.capabilityId === "meta-single-video" && (
-                        <p className="text-[10px] leading-4 text-slate-500">Save this video to the Asset Library, then upload it to the selected Meta Ad Account during campaign review. Provider live creation remains separately gated.</p>
-                      )}
                       <button
                         type="button"
                         onClick={() => void saveGeneratedAssetToAssets(asset)}

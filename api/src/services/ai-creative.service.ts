@@ -656,6 +656,7 @@ function validateCreativeRequest(
     platforms: Array<"googleAds" | "metaAds">;
     style: string;
     textOnly: boolean;
+    mediaOnly: boolean;
     creativeTargets: CreativeGenerationTarget[];
     assetRequests: CreativeAssetGenerationRequest[];
 } {
@@ -699,6 +700,14 @@ function validateCreativeRequest(
     }
 
     const textOnly = body.textOnly === true;
+
+    if (body.mediaOnly !== undefined && typeof body.mediaOnly !== "boolean") {
+        throw new Error("mediaOnly must be a boolean value.");
+    }
+    const mediaOnly = body.mediaOnly === true;
+    if (mediaOnly && textOnly) {
+        throw new Error("Choose either media-only or copy-only generation, not both.");
+    }
 
     if (body.includeGoogleExtensions !== undefined && typeof body.includeGoogleExtensions !== "boolean") {
         throw new Error("includeGoogleExtensions must be a boolean value.");
@@ -788,6 +797,7 @@ function validateCreativeRequest(
         platforms: uniquePlatforms,
         style,
         textOnly,
+        mediaOnly,
         creativeTargets,
         assetRequests,
     };
@@ -2308,11 +2318,15 @@ export async function generateCreativeVariations(
         platforms,
         style,
         textOnly,
+        mediaOnly,
         creativeTargets,
         assetRequests,
     } = request;
 
     const campaignTargetMode = creativeTargets.length > 0;
+    if (mediaOnly && (campaignTargetMode || assetRequests.length > 0)) {
+        throw new Error("Media-only generation is available only in the standalone AI Creative Studio workflow.");
+    }
     if (creativeKind === "VIDEO" && (campaignTargetMode || assetRequests.length > 0)) {
         throw new Error("Video generation is available only in the standalone AI Creative Studio workflow, not campaign-specific asset generation.");
     }
@@ -2325,10 +2339,10 @@ export async function generateCreativeVariations(
     const generationId = makeGenerationId();
 
     const shouldCreateGooglePack =
-        platforms.includes("googleAds");
+        !mediaOnly && platforms.includes("googleAds");
 
     const shouldCreateMetaPack =
-        platforms.includes("metaAds");
+        !mediaOnly && platforms.includes("metaAds");
 
     const website = safeWebsiteUrl(body);
 
@@ -2395,6 +2409,7 @@ export async function generateCreativeVariations(
         googleAspectRatio,
         platforms,
         textOnly,
+        mediaOnly,
         imageProvider: IMAGE_PROVIDER,
         textModel: getAiTextModel(),
     });
@@ -2405,20 +2420,34 @@ export async function generateCreativeVariations(
                 `[${generationId}] Variation ${index + 1} started.`,
             );
 
-            // Step 1: Generate structured copy.
-            const copy = await generateCopyVariation(
-                body,
-                campaignType,
-                demandGenFormat,
-                index,
-                undefined,
-                undefined,
-                { userId, requestId: `${generationId}:variation:${index + 1}` },
-            );
+            // Step 1: Generate copy only when the selected output includes it.
+            const copy = mediaOnly
+                ? {
+                    googleCallouts: [] as string[],
+                    headline: "",
+                    primaryText: "",
+                    longHeadline: "",
+                    headlines: [] as string[],
+                    longHeadlines: [] as string[],
+                    descriptions: [] as string[],
+                    primaryTexts: [] as string[],
+                    callToAction: "LEARN_MORE" as const,
+                }
+                : await generateCopyVariation(
+                    body,
+                    campaignType,
+                    demandGenFormat,
+                    index,
+                    undefined,
+                    undefined,
+                    { userId, requestId: `${generationId}:variation:${index + 1}` },
+                );
 
-            console.log(
-                `[${generationId}] Variation ${index + 1}: copy generated.`,
-            );
+            if (!mediaOnly) {
+                console.log(
+                    `[${generationId}] Variation ${index + 1}: copy generated.`,
+                );
+            }
 
             // Step 2: Generate the primary image when requested.
             let primaryMedia: GeneratedMedia | null = null;
@@ -2575,6 +2604,7 @@ export async function generateCreativeVariations(
                 name: `${creativeKind === "IMAGE" ? "Image" : "Video"} concept ${index + 1}`,
 
                 kind: creativeKind,
+                ...(mediaOnly ? { mediaOnly: true } : {}),
 
                 prompt,
 

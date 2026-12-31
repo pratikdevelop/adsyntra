@@ -350,6 +350,9 @@ export interface GeneratedVariation {
 
   kind: CreativeKind;
 
+  /** True when the user requested media without generated ad copy. */
+  mediaOnly?: boolean;
+
   prompt: string;
 
   headline: string;
@@ -440,6 +443,9 @@ export interface GenerateCreativeBody {
   brandContext?: CreativeBrandContext;
 
   textOnly?: boolean;
+
+  /** Generate the requested image/video without ad copy or platform packs. */
+  mediaOnly?: boolean;
 
   /** Standalone AI Creative Studio may request factual Google Callout suggestions. */
   includeGoogleExtensions?: boolean;

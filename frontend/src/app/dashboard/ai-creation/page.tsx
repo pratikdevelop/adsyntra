@@ -130,6 +130,7 @@ type CreativeVariation = {
   generationId?: string;
   name: string;
   kind: "IMAGE" | "VIDEO";
+  mediaOnly?: boolean;
   prompt: string;
   headline: string;
   primaryText: string;
@@ -363,6 +364,8 @@ async function generatedMediaToFile(
 async function renderVariationMotionVideo(
   variation: CreativeVariation,
   durationSeconds: 10 | 15 | 20 = 10,
+  audioContext?: AudioContext,
+  includeBackgroundMusic = true,
 ): Promise<CreativeVariation> {
   const source = variation.motionSourceMedia;
   if (!source?.url) {
@@ -378,6 +381,9 @@ async function renderVariationMotionVideo(
     headline: variation.headline,
     callToAction: variation.callToAction,
     durationSeconds,
+    showTextOverlay: !variation.mediaOnly,
+    includeBackgroundMusic,
+    audioContext,
   });
   const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
     (warning) => !warning.toLowerCase().includes("no generated video is attached"),
@@ -423,7 +429,9 @@ function Page() {
   const [numberOfVariations, setNumberOfVariations] = useState<1 | 2 | 3>(2);
   const [copyOptionCount, setCopyOptionCount] = useState<4 | 5 | 8 | 10 | 15>(5);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
+  const [includeVideoAudio, setIncludeVideoAudio] = useState(true);
   const [textOnly, setTextOnly] = useState(false);
+  const [mediaOnly, setMediaOnly] = useState(false);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
@@ -450,6 +458,7 @@ function Page() {
   const [savingAsset, setSavingAsset] = useState(false);
   const [renderingMotionIds, setRenderingMotionIds] = useState<string[]>([]);
   const assetSaveLockRef = useRef(false);
+  const motionAudioContextRef = useRef<AudioContext | null>(null);
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
   const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
   const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
@@ -553,7 +562,7 @@ function Page() {
             file,
             origin: "AI_STUDIO",
             prompt: selectedVariation.prompt,
-            platformTargets: selectedPlatforms,
+            platformTargets: selectedVariation.mediaOnly ? [] : selectedPlatforms,
             idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:media`,
           });
           mediaSaved = true;
@@ -649,9 +658,11 @@ function Page() {
           current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
         );
         setAssetSaveMessage(
-          googleExtensions.length
-            ? "Video/media, creative copy and Google Callout extensions saved to your Asset Library."
-            : "Video/media and all available creative copy saved to your Asset Library.",
+          selectedVariation.mediaOnly
+            ? (selectedVariation.kind === "VIDEO" ? "Video saved to your Asset Library." : "Image saved to your Asset Library.")
+            : googleExtensions.length
+              ? "Video/media, creative copy and Google Callout extensions saved to your Asset Library."
+              : "Video/media and all available creative copy saved to your Asset Library.",
         );
       } else {
         const savedSummary = savedParts.length
@@ -841,7 +852,7 @@ function Page() {
       return;
     }
 
-    if (selectedPlatforms.length === 0) {
+    if (!mediaOnly && selectedPlatforms.length === 0) {
       setGenerationError("Connect and select at least one advertising platform.");
       return;
     }
@@ -849,6 +860,21 @@ function Page() {
     if (websiteUrl.trim() && !isValidHttpUrl(websiteUrl)) {
       setGenerationError("Enter a valid HTTP or HTTPS website URL.");
       return;
+    }
+
+    // Prime Web Audio during the Generate click before asynchronous media generation begins.
+    if (creativeKind === "VIDEO" && includeVideoAudio && !motionAudioContextRef.current) {
+      if (typeof AudioContext === "undefined") {
+        setGenerationError("This browser does not support background audio in generated videos. Choose No audio or use a current browser.");
+        return;
+      }
+      try {
+        motionAudioContextRef.current = new AudioContext();
+        void motionAudioContextRef.current.resume().catch(() => undefined);
+      } catch (error) {
+        setGenerationError(error instanceof Error ? error.message : "Unable to initialize video audio.");
+        return;
+      }
     }
 
     try {
@@ -886,7 +912,7 @@ function Page() {
         aspectRatio: CreativeAspectRatio,
       ) => assetRequests.push({ capabilityId, requirementId, requestedCount, mediaType: "IMAGE", aspectRatio });
 
-      if (creativeKind === "IMAGE" && selectedPlatforms.includes("googleAds")) {
+      if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "SEARCH") {
           addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH");
         } else if (googleCampaignType === "DISPLAY") {
@@ -929,7 +955,7 @@ function Page() {
       }
 
       // Standalone Meta generation uses the currently tested single-image path.
-      if (creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds")) {
+      if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds")) {
         const capabilityId = "meta-single-image";
         addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_IMAGE");
         if (!textOnly) {
@@ -951,15 +977,16 @@ function Page() {
       const requestBody = {
         prompt,
         creativeKind,
-        includeGoogleExtensions: true,
+        includeGoogleExtensions: !mediaOnly,
+        mediaOnly,
         creativeStyle,
         aspectRatio: creativeAspectRatio,
         googleAspectRatio: googleNeedsVisual ? googleCreativeAspectRatio : creativeAspectRatio,
         campaignType: googleCampaignType,
         demandGenFormat: googleDemandGenFormat,
-        platforms: selectedPlatforms,
+        platforms: mediaOnly ? [] : selectedPlatforms,
         numberOfVariations,
-        copyOptionCount,
+        copyOptionCount: mediaOnly ? undefined : copyOptionCount,
         textOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
@@ -1040,7 +1067,12 @@ function Page() {
             return variation;
           }
           try {
-            return await renderVariationMotionVideo(variation, videoDurationSeconds);
+            return await renderVariationMotionVideo(
+              variation,
+              videoDurationSeconds,
+              motionAudioContextRef.current ?? undefined,
+              includeVideoAudio,
+            );
           } catch (error) {
             return {
               ...variation,
@@ -1073,7 +1105,11 @@ function Page() {
 
       const baseNotice = data.message ||
         `Generated ${readyVariations.length} variation(s), ${validAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
-      if (creativeKind === "VIDEO") {
+      if (mediaOnly) {
+        setGenerationNotice(creativeKind === "VIDEO"
+          ? "Generated " + readyVariations.length + " video asset(s) without ad copy." + (includeVideoAudio ? " An original instrumental soundtrack is included." : "")
+          : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
+      } else if (creativeKind === "VIDEO") {
         const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length;
         setGenerationNotice(
           readyVideoCount
@@ -1100,6 +1136,9 @@ function Page() {
         error instanceof Error ? error.message : "AI creative generation failed.",
       );
     } finally {
+      const audioContext = motionAudioContextRef.current;
+      motionAudioContextRef.current = null;
+      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       setIsGenerating(false);
     }
   };
@@ -1108,20 +1147,26 @@ function Page() {
   const retryMotionVideo = async (variation: CreativeVariation) => {
     if (renderingMotionIds.includes(variation.id)) return;
     setRenderingMotionIds((current) => [...current, variation.id]);
+    let audioContext: AudioContext | undefined;
     try {
-      const updated = await renderVariationMotionVideo(variation, videoDurationSeconds);
+      if (includeVideoAudio) {
+        if (typeof AudioContext === "undefined") throw new Error("This browser does not support video background audio.");
+        audioContext = new AudioContext();
+        await audioContext.resume();
+      }
+      const updated = await renderVariationMotionVideo(variation, videoDurationSeconds, audioContext, includeVideoAudio);
       setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
-      setGenerationNotice("Motion video rendered successfully. Preview it and save it to your Asset Library.");
+      setGenerationNotice(includeVideoAudio ? "Motion video rendered with its instrumental soundtrack. Preview and save it to your Asset Library." : "Motion video rendered without audio. Preview and save it to your Asset Library.");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Motion-video rendering failed.";
+      const message = error instanceof Error ? error.message : "Motion-video rendering failed."; 
       setCreativeVariations((current) => current.map((item) => item.id === variation.id
         ? { ...item, mediaGenerationError: { provider: "motion-video-builder", code: "MOTION_VIDEO_RENDER_FAILED", message: message.slice(0, 450) } }
         : item));
     } finally {
+      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       setRenderingMotionIds((current) => current.filter((id) => id !== variation.id));
     }
   };
-
   /* ------------------------------------------------------------------------ */
   /* UI                                                                       */
   /* ------------------------------------------------------------------------ */
@@ -1146,8 +1191,10 @@ function Page() {
           Motion videos are rendered locally in your browser from the generated source image. No paid video-generation API is used; the browser records MP4 when supported and WebM otherwise.
         </div>
 
-        {/* Provider connections */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        {!mediaOnly && (
+          <>
+            {/* Provider connections */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-bold text-slate-900">Advertising platforms</h2>
@@ -1199,7 +1246,9 @@ function Page() {
               );
             })}
           </div>
-        </section>
+            </section>
+          </>
+        )}
 
         {/* Creative brief */}
         <section className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -1291,11 +1340,12 @@ function Page() {
                 </select>
                 {creativeKind === "VIDEO" && (
                   <p className="mt-1 text-[10px] leading-4 text-amber-700">
-                    Generates a source image, then records a {videoDurationSeconds}-second zoom/pan video with animated copy in your browser. No video-generation API is used.
+                    Builds a multi-shot motion graphic from a generated image, with cinematic camera movement, animated text and soundtrack. It is not a generated live-action scene.
                   </p>
                 )}
               </div>
 
+              {!mediaOnly && (
               <div>
                 <label className={LABEL_CLASS}>Copy options per field</label>
                 <select
@@ -1315,6 +1365,7 @@ function Page() {
                   The selected count is capped by the campaign format. Google Search supports up to 15 headlines and 4 descriptions; Meta fields are capped at 5.
                 </p>
               </div>
+              )}
 
               {creativeKind === "VIDEO" && (
                 <div>
@@ -1331,6 +1382,20 @@ function Page() {
                   <p className="mt-1 text-[10px] leading-4 text-slate-500">
                     The rendered video is at least 10 seconds. Longer options create a slower motion sequence.
                   </p>
+                  <div className="mt-3">
+                    <label className={LABEL_CLASS}>Video background audio</label>
+                    <select
+                      value={includeVideoAudio ? "MUSIC" : "NONE"}
+                      onChange={(event) => setIncludeVideoAudio(event.target.value === "MUSIC")}
+                      className={INPUT_CLASS}
+                    >
+                      <option value="MUSIC">Soft instrumental soundtrack</option>
+                      <option value="NONE">No audio</option>
+                    </select>
+                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
+                      Adds an audible instrumental soundtrack to the exported video. Voice narration is not included.
+                    </p>
+                  </div>
                 </div>
               )}
 
@@ -1358,17 +1423,20 @@ function Page() {
               <div>
                 <label className={LABEL_CLASS}>Generation mode</label>
                 <select
-                  value={textOnly ? "TEXT" : creativeKind}
+                  value={textOnly ? "TEXT" : mediaOnly ? (creativeKind === "VIDEO" ? "VIDEO_ONLY" : "IMAGE_ONLY") : creativeKind}
                   onChange={(event) => {
                     const value = event.target.value;
                     if (value === "TEXT") {
                       setTextOnly(true);
+                      setMediaOnly(false);
                       setCreativeKind("IMAGE");
                       return;
                     }
+                    const nextKind = value === "VIDEO" || value === "VIDEO_ONLY" ? "VIDEO" : "IMAGE";
                     setTextOnly(false);
-                    setCreativeKind(value as "IMAGE" | "VIDEO");
-                    if (value === "VIDEO") {
+                    setMediaOnly(value === "IMAGE_ONLY" || value === "VIDEO_ONLY");
+                    setCreativeKind(nextKind);
+                    if (nextKind === "VIDEO") {
                       setNumberOfVariations(1);
                       if (creativeAspectRatio !== "16:9" && creativeAspectRatio !== "9:16") {
                         setCreativeAspectRatio("16:9");
@@ -1378,13 +1446,20 @@ function Page() {
                   className={INPUT_CLASS}
                 >
                   <option value="IMAGE">Copy + image</option>
+                  <option value="IMAGE_ONLY">Image only</option>
                   <option value="VIDEO">Copy + Motion video (free)</option>
+                  <option value="VIDEO_ONLY">Video only</option>
                   <option value="TEXT">Copy only</option>
                 </select>
+                {mediaOnly && (
+                  <p className="mt-1 text-[10px] leading-4 text-emerald-700">
+                    Only the media file is generated. No ad copy or platform-specific pack is created.
+                  </p>
+                )}
               </div>
             </div>
 
-            {selectedPlatforms.includes("googleAds") && (
+            {!mediaOnly && selectedPlatforms.includes("googleAds") && (
               <div className="mt-5 space-y-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Google Ads output</h3>
@@ -1857,6 +1932,7 @@ function Page() {
                 )}
               </div>
 
+              {!selectedVariation.mediaOnly && (
               <div className="space-y-4">
                 <div className="rounded-xl bg-slate-50 p-4">
                   <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Main headline</p>
@@ -1878,6 +1954,7 @@ function Page() {
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
             {assetSaveMessage && (
@@ -1887,7 +1964,7 @@ function Page() {
             )}
 
             {/* Google Ads pack */}
-            {selectedPlatforms.includes("googleAds") && selectedVariation.googlePack && (
+            {!selectedVariation.mediaOnly && selectedPlatforms.includes("googleAds") && selectedVariation.googlePack && (
               <div className="space-y-4 rounded-xl border border-blue-200 p-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-blue-700">Google Ads creative pack</p>
@@ -2014,7 +2091,7 @@ function Page() {
             )}
 
             {/* Meta Ads pack */}
-            {selectedPlatforms.includes("metaAds") && selectedVariation.metaPack && (
+            {!selectedVariation.mediaOnly && selectedPlatforms.includes("metaAds") && selectedVariation.metaPack && (
               <div className="space-y-4 rounded-xl border border-fuchsia-200 p-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-700">Meta Ads creative pack</p>

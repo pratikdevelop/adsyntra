@@ -335,7 +335,11 @@ async function generatedMediaToFile(
   }
 
   const blob = await response.blob();
-  const mimeType = blob.type || fallbackMimeType || "image/png";
+  const declaredMimeType = blob.type || fallbackMimeType || "image/png";
+  const mimeType = declaredMimeType.split(";")[0]?.trim().toLowerCase();
+  if (!mimeType) {
+    throw new Error("The generated media has an invalid MIME type.");
+  }
   const extensionByMimeType: Record<string, string> = {
     "image/jpeg": "jpg",
     "image/png": "png",
@@ -475,29 +479,10 @@ function Page() {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again to save assets.");
 
-      const mediaUrl = selectedVariation.media?.url || selectedVariation.url;
       const variationGenerationId =
         selectedVariation.generationId || generationMeta?.generationId || selectedVariation.id;
-      if (mediaUrl && !selectedVariation.media?.isPlaceholder && !savedVariationMediaIds.includes(selectedVariation.id)) {
-        const file = await generatedMediaToFile(
-          mediaUrl,
-          selectedVariation.name,
-          selectedVariation.media?.mimeType,
-        );
-        await uploadAsset(token, {
-          name: selectedVariation.name,
-          kind: selectedVariation.kind === "VIDEO" ? "VIDEO" : "IMAGE",
-          file,
-          origin: "AI_STUDIO",
-          prompt: selectedVariation.prompt,
-          platformTargets: selectedPlatforms,
-          idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:media`,
-        });
-        setSavedVariationMediaIds((current) =>
-          current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
-        );
-      }
-
+      const mediaUrl = selectedVariation.media?.url || selectedVariation.url;
+      const hasSaveableMedia = Boolean(mediaUrl && !selectedVariation.media?.isPlaceholder);
       const copySections = [
         selectedVariation.headline.trim()
           ? `Headline:\n${selectedVariation.headline.trim()}`
@@ -543,140 +528,143 @@ function Page() {
       ].filter(Boolean);
 
       const textContent = copySections.join("\n\n").trim();
-      if (textContent && !savedVariationCopyIds.includes(selectedVariation.id)) {
-        await createTextAsset(token, {
-          name: `${selectedVariation.name} - Creative Copy`,
-          textContent,
-          origin: "AI_STUDIO",
-          prompt: selectedVariation.prompt,
-          platformTargets: selectedPlatforms,
-          googlePack: selectedVariation.googlePack ?? null,
-          idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:copy`,
-        });
-        setSavedVariationCopyIds((current) =>
-          current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
-        );
-      }
-
       const googleExtensions = selectedVariation.googleExtensions ?? [];
-      for (const [index, extension] of googleExtensions.entries()) {
-        if (savedVariationExtensionIds.includes(extension.id)) continue;
-
-        await createExtensionAsset(token, {
-          name: `${selectedVariation.name} - Google Callout ${index + 1}`,
-          providerExtension: {
-            extensionType: "CALLOUT",
-            text: extension.text,
-            linkText: null,
-            description1: null,
-            description2: null,
-            header: null,
-            values: [],
-            phoneNumber: null,
-            promotionTarget: null,
-            promotionCode: null,
-            discountType: null,
-            discountValue: null,
-            occasion: null,
-            currencyCode: null,
-            priceAmount: null,
-            priceQualifier: null,
-            businessName: null,
-            headline: null,
-            description: null,
-            privacyPolicyUrl: null,
-            finalUrl: null,
-            fieldNames: [],
-          },
-          origin: "AI_STUDIO",
-          prompt: selectedVariation.prompt,
-          platformTargets: ["googleAds"],
-          idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:${extension.id}:extension`,
-        });
-        setSavedVariationExtensionIds((current) =>
-          current.includes(extension.id) ? current : [...current, extension.id],
-        );
-      }
-
-      if ((!mediaUrl || selectedVariation.media?.isPlaceholder) && !textContent && !googleExtensions.length) {
+      if (!hasSaveableMedia && !textContent && googleExtensions.length === 0) {
         throw new Error("This variation has no media or copy to save.");
       }
 
-      setSavedVariationIds((current) =>
-        current.includes(selectedVariation.id)
-          ? current
-          : [...current, selectedVariation.id],
+      const saveErrors: string[] = [];
+      const savedParts: string[] = [];
+
+      // Save media independently. A codec MIME parameter must not prevent copy from saving.
+      const needsMediaSave =
+        hasSaveableMedia && !savedVariationMediaIds.includes(selectedVariation.id);
+      let mediaSaved = !needsMediaSave;
+      if (needsMediaSave && mediaUrl) {
+        try {
+          const file = await generatedMediaToFile(
+            mediaUrl,
+            selectedVariation.name,
+            selectedVariation.media?.mimeType,
+          );
+          await uploadAsset(token, {
+            name: selectedVariation.name,
+            kind: selectedVariation.kind === "VIDEO" ? "VIDEO" : "IMAGE",
+            file,
+            origin: "AI_STUDIO",
+            prompt: selectedVariation.prompt,
+            platformTargets: selectedPlatforms,
+            idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:media`,
+          });
+          mediaSaved = true;
+          savedParts.push(selectedVariation.kind === "VIDEO" ? "Video" : "Image");
+          setSavedVariationMediaIds((current) =>
+            current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+          );
+        } catch (error) {
+          saveErrors.push(
+            `Media upload failed: ${error instanceof Error ? error.message : "Unable to upload media."}`,
+          );
+        }
+      }
+
+      // Copy is its own Asset Library record, so continue even when media upload failed.
+      const needsCopySave = Boolean(textContent) && !savedVariationCopyIds.includes(selectedVariation.id);
+      let copySaved = !needsCopySave;
+      if (needsCopySave) {
+        try {
+          await createTextAsset(token, {
+            name: `${selectedVariation.name} - Creative Copy`,
+            textContent,
+            origin: "AI_STUDIO",
+            prompt: selectedVariation.prompt,
+            platformTargets: selectedPlatforms,
+            googlePack: selectedVariation.googlePack ?? null,
+            idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:copy`,
+          });
+          copySaved = true;
+          savedParts.push("Ad copy");
+          setSavedVariationCopyIds((current) =>
+            current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+          );
+        } catch (error) {
+          saveErrors.push(
+            `Copy save failed: ${error instanceof Error ? error.message : "Unable to save creative copy."}`,
+          );
+        }
+      }
+
+      // Each callout is independent too; a single failure must not stop the remaining saves.
+      const savedExtensionIds = new Set(savedVariationExtensionIds);
+      for (const [index, extension] of googleExtensions.entries()) {
+        if (savedExtensionIds.has(extension.id)) continue;
+        try {
+          await createExtensionAsset(token, {
+            name: `${selectedVariation.name} - Google Callout ${index + 1}`,
+            providerExtension: {
+              extensionType: "CALLOUT",
+              text: extension.text,
+              linkText: null,
+              description1: null,
+              description2: null,
+              header: null,
+              values: [],
+              phoneNumber: null,
+              promotionTarget: null,
+              promotionCode: null,
+              discountType: null,
+              discountValue: null,
+              occasion: null,
+              currencyCode: null,
+              priceAmount: null,
+              priceQualifier: null,
+              businessName: null,
+              headline: null,
+              description: null,
+              privacyPolicyUrl: null,
+              finalUrl: null,
+              fieldNames: [],
+            },
+            origin: "AI_STUDIO",
+            prompt: selectedVariation.prompt,
+            platformTargets: ["googleAds"],
+            idempotencyKey: `ai-studio:${variationGenerationId}:${selectedVariation.id}:${extension.id}:extension`,
+          });
+          savedExtensionIds.add(extension.id);
+          setSavedVariationExtensionIds((current) =>
+            current.includes(extension.id) ? current : [...current, extension.id],
+          );
+        } catch (error) {
+          saveErrors.push(
+            `Google Callout ${index + 1} failed: ${error instanceof Error ? error.message : "Unable to save extension."}`,
+          );
+        }
+      }
+
+      const extensionsSaved = googleExtensions.every((extension) =>
+        savedExtensionIds.has(extension.id),
       );
-      setAssetSaveMessage(
-        googleExtensions.length
-          ? `Creative and ${googleExtensions.length} Google Callout extension(s) saved to your Asset Library.`
-          : "Creative saved to your Asset Library.",
-      );
+      if (mediaSaved && copySaved && extensionsSaved) {
+        setSavedVariationIds((current) =>
+          current.includes(selectedVariation.id) ? current : [...current, selectedVariation.id],
+        );
+        setAssetSaveMessage(
+          googleExtensions.length
+            ? "Video/media, creative copy and Google Callout extensions saved to your Asset Library."
+            : "Video/media and all available creative copy saved to your Asset Library.",
+        );
+      } else {
+        const savedSummary = savedParts.length
+          ? `Saved: ${savedParts.join(", ")}. `
+          : "";
+        setAssetSaveMessage(
+          `${savedSummary}Some items could not be saved. ${saveErrors.join(" ")} Retry Save to Assets to save the remaining items.`,
+        );
+      }
     } catch (error) {
       setAssetSaveMessage(
         error instanceof Error ? error.message : "Unable to save this creative.",
       );
-    } finally {
-      assetSaveLockRef.current = false;
-      setSavingAsset(false);
-    }
-  };
-
-  const saveCapabilityExtensionsToAssets = async (copy: GeneratedCapabilityCopy) => {
-    const extensions = copy.googleExtensions ?? [];
-    if (!extensions.length || assetSaveLockRef.current) return;
-    if (extensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))) return;
-
-    assetSaveLockRef.current = true;
-    setSavingAsset(true);
-    setAssetSaveMessage("");
-
-    try {
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in again to save assets.");
-      const generationId = generationMeta?.generationId || "ai-creative-studio";
-
-      for (const [index, extension] of extensions.entries()) {
-        if (savedCapabilityExtensionIds.includes(extension.id)) continue;
-        await createExtensionAsset(token, {
-          name: `Google Callout - ${copy.capabilityId} - ${index + 1}`,
-          providerExtension: {
-            extensionType: "CALLOUT",
-            text: extension.text,
-            linkText: null,
-            description1: null,
-            description2: null,
-            header: null,
-            values: [],
-            phoneNumber: null,
-            promotionTarget: null,
-            promotionCode: null,
-            discountType: null,
-            discountValue: null,
-            occasion: null,
-            currencyCode: null,
-            priceAmount: null,
-            priceQualifier: null,
-            businessName: null,
-            headline: null,
-            description: null,
-            privacyPolicyUrl: null,
-            finalUrl: null,
-            fieldNames: [],
-          },
-          origin: "AI_STUDIO",
-          prompt: creativePrompt,
-          platformTargets: ["googleAds"],
-          idempotencyKey: `ai-studio:${generationId}:${copy.capabilityId}:${extension.id}:extension`,
-        });
-        setSavedCapabilityExtensionIds((current) =>
-          current.includes(extension.id) ? current : [...current, extension.id],
-        );
-      }
-
-      setAssetSaveMessage(`${extensions.length} Google Callout extension(s) saved to your Asset Library.`);
-    } catch (error) {
-      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save Google extensions.");
     } finally {
       assetSaveLockRef.current = false;
       setSavingAsset(false);

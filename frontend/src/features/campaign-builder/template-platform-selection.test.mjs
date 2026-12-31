@@ -161,6 +161,23 @@ test("flat copy and provider settings cannot leak into an added manual branch", 
   assert.equal(googleOnly.pmax.businessName, "[Brand Name]");
 });
 
+test("prefills website-analyzed product, customer, differentiator and product destination", () => {
+  const values = {
+    providers: "googleAds,metaAds",
+    businessName: "Example Brand",
+    businessDescription: "Handcrafted furniture for compact homes.",
+    productOrService: "Minimalist table — Solid wood construction",
+    targetCustomer: "Design-conscious homeowners — Furnishing smaller spaces",
+    differentiator: "Handcrafted; Small-batch production",
+    websiteLandingPageUrl: "https://example.com/products/minimalist-table",
+  };
+  const prefill = templatePrefill(restore(dual, "", values));
+  assert.equal(prefill.productOrService, values.productOrService);
+  assert.equal(prefill.targetCustomer, values.targetCustomer);
+  assert.equal(prefill.differentiator, values.differentiator);
+  assert.equal(prefill.websiteLandingPageUrl, values.websiteLandingPageUrl);
+});
+
 test("saved AI draft prefill keeps confirmed provider targeting and account bindings editable", () => {
   const values = {
     providers: "googleAds,metaAds",

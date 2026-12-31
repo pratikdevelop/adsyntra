@@ -125,6 +125,10 @@ export function templatePrefill(start: Exclude<CampaignStart, { kind: "invalid" 
   const ratios = ["1:1", "4:5", "9:16", "16:9", "1.91:1"] as const;
   return {
     templateName, businessName, businessDescription, websiteUrl, objective,
+    productOrService: field("productOrService").trim(),
+    targetCustomer: field("targetCustomer").trim(),
+    differentiator: field("differentiator").trim(),
+    websiteLandingPageUrl: field("websiteLandingPageUrl").trim(),
     campaignName: field("campaignName").trim() || [templateName, businessName].filter(Boolean).join(" - "),
     googleObjective: google ? objective : "",
     googleDraftAccountId: googleField("googleDraftAccountId"),

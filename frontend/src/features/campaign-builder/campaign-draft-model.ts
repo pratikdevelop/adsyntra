@@ -136,6 +136,132 @@ function namedSuggestions(value: unknown): string[] {
   });
 }
 
+function uniqueTextValues(values: unknown[]): string[] {
+  const seen = new Set<string>();
+  return values.flatMap((value) => {
+    const text = nonEmptyString(value);
+    if (!text) return [];
+    const key = text.toLocaleLowerCase();
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [text];
+  });
+}
+
+function websiteOwnedLandingPage(candidate: unknown, websiteUrl: unknown): string | undefined {
+  const rawCandidate = nonEmptyString(candidate);
+  const rawWebsite = nonEmptyString(websiteUrl);
+  if (!rawCandidate || !rawWebsite) return undefined;
+
+  try {
+    const base = new URL(rawWebsite);
+    const landing = new URL(rawCandidate, base);
+    if (
+      base.protocol !== "https:" ||
+      landing.protocol !== "https:" ||
+      base.username || base.password ||
+      landing.username || landing.password ||
+      landing.port
+    ) return undefined;
+
+    const normalizeHost = (host: string) => {
+      const normalized = host.toLowerCase();
+      return normalized.startsWith("www.") ? normalized.slice(4) : normalized;
+    };
+    const baseHost = normalizeHost(base.hostname);
+    const landingHost = normalizeHost(landing.hostname);
+    if (landingHost !== baseHost && !landingHost.endsWith("." + baseHost)) return undefined;
+    landing.hash = "";
+    return landing.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+export interface WebsiteCampaignPrefill {
+  businessDescription?: string;
+  productOrService?: string;
+  targetCustomer?: string;
+  differentiator?: string;
+  landingPageUrl?: string;
+  creativePromptContext?: string;
+}
+
+/**
+ * Extract website-backed context from the saved, reviewed AI blueprint.
+ * Provider destinations use a researched product URL only when it belongs to
+ * the same HTTPS website. All business/audience values stay reviewable.
+ */
+export function resolveWebsiteCampaignPrefill(blueprintValue: unknown): WebsiteCampaignPrefill {
+  const blueprint = isRecord(blueprintValue) ? blueprintValue as UnknownRecord : {};
+  const business = isRecord(blueprint.businessProfile) ? blueprint.businessProfile : {};
+  const strategy = isRecord(blueprint.strategy) ? blueprint.strategy : {};
+  const messaging = isRecord(blueprint.messaging) ? blueprint.messaging : {};
+  const websiteUrl = nonEmptyString(business.websiteUrl);
+  const offerings = Array.isArray(business.offerings)
+    ? business.offerings.filter(isRecord)
+    : [];
+
+  const productLines = offerings.slice(0, 3).flatMap((offering) => {
+    const name = nonEmptyString(offering.name);
+    const summary = nonEmptyString(offering.summary);
+    if (!name && !summary) return [];
+    return [name && summary ? name + " — " + summary : name ?? summary!];
+  });
+  const productOrService = productLines.join("; ").slice(0, 900) || undefined;
+
+  const audiences = Array.isArray(strategy.audiences)
+    ? strategy.audiences.filter(isRecord).slice(0, 3)
+    : [];
+  const audienceLines = audiences.flatMap((audience) => {
+    const name = nonEmptyString(audience.name);
+    const description = nonEmptyString(audience.description);
+    if (!name && !description) return [];
+    return [name && description ? name + " — " + description : name ?? description!];
+  });
+  const targetCustomer = audienceLines.join("; ").slice(0, 900) || undefined;
+
+  const differentiator = uniqueTextValues([
+    business.valueProposition,
+    ...(Array.isArray(business.differentiators) ? business.differentiators : []),
+  ]).slice(0, 4).join("; ").slice(0, 900) || undefined;
+
+  const customerProblems = uniqueTextValues(
+    Array.isArray(business.customerProblems) ? business.customerProblems : [],
+  ).slice(0, 3);
+  const firstOfferingWithLandingPage = offerings.find((offering) =>
+    websiteOwnedLandingPage(offering.landingPageUrl, websiteUrl),
+  );
+  const landingPageUrl = firstOfferingWithLandingPage
+    ? websiteOwnedLandingPage(firstOfferingWithLandingPage.landingPageUrl, websiteUrl)
+    : undefined;
+
+  const businessDescription = uniqueTextValues([
+    business.businessDescription,
+    business.description,
+    business.valueProposition,
+    ...offerings.slice(0, 2).map((offering) => offering.summary),
+  ]).slice(0, 3).join(" ").slice(0, 900) || undefined;
+
+  const angles = uniqueTextValues(Array.isArray(messaging.angles) ? messaging.angles : []).slice(0, 2);
+  const creativePromptContext = [
+    productOrService ? "Website offerings: " + productOrService : "",
+    targetCustomer ? "Suggested target customer: " + targetCustomer : "",
+    differentiator ? "Website-backed value proposition and differentiators: " + differentiator : "",
+    customerProblems.length ? "Customer needs evidenced by the business context: " + customerProblems.join("; ") : "",
+    angles.length ? "Suggested message angles: " + angles.join("; ") : "",
+  ].filter(Boolean).join("\\n").slice(0, 1600) || undefined;
+
+  return {
+    ...(businessDescription ? { businessDescription } : {}),
+    ...(productOrService ? { productOrService } : {}),
+    ...(targetCustomer ? { targetCustomer } : {}),
+    ...(differentiator ? { differentiator } : {}),
+    ...(landingPageUrl ? { landingPageUrl } : {}),
+    ...(creativePromptContext ? { creativePromptContext } : {}),
+  };
+}
+
 /** Build a provenance-aware draft from the saved onboarding AI run. */
 export function fromOnboardingAiRun(run: unknown): NormalizedCampaignDraft {
   const fields: Record<string, CampaignDraftField> = {};
@@ -147,14 +273,20 @@ export function fromOnboardingAiRun(run: unknown): NormalizedCampaignDraft {
   const strategy = isRecord(blueprint.strategy) ? blueprint.strategy : {};
   const targeting = isRecord(blueprint.targeting) ? blueprint.targeting : {};
   const messaging = isRecord(blueprint.messaging) ? blueprint.messaging : {};
+  const websitePrefill = resolveWebsiteCampaignPrefill(blueprint);
   const businessFields: Array<[string, unknown]> = [
     ["businessName", business.businessName],
     ["websiteUrl", business.websiteUrl],
-    ["businessDescription", business.businessDescription ?? business.description ?? business.valueProposition],
+    ["businessDescription", websitePrefill.businessDescription ?? business.businessDescription ?? business.description ?? business.valueProposition],
   ];
   for (const [key, value] of businessFields) {
     addField(fields, key, value, "BUSINESS_PROFILE", "ADDED_TO_DRAFT");
   }
+  addField(fields, "productOrService", websitePrefill.productOrService, "AI_DRAFT", "SUGGESTED", true);
+  addField(fields, "targetCustomer", websitePrefill.targetCustomer, "AI_DRAFT", "SUGGESTED", true);
+  addField(fields, "differentiator", websitePrefill.differentiator, "AI_DRAFT", "SUGGESTED", true);
+  addField(fields, "websiteLandingPageUrl", websitePrefill.landingPageUrl, "AI_DRAFT", "SUGGESTED", true);
+  addField(fields, "creativePromptContext", websitePrefill.creativePromptContext, "AI_DRAFT", "SUGGESTED", true);
   addField(fields, "campaignName", defaults.campaignName, "AI_DRAFT", "SUGGESTED", true);
   addField(fields, "objective", strategy.primaryGoal, "AI_DRAFT", "NEEDS_CONFIRMATION", true);
 

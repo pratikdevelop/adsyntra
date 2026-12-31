@@ -3,18 +3,74 @@ import test from "node:test";
 import {
   fromManualBusinessProfile,
   fromOnboardingAiRun,
+  resolveWebsiteCampaignPrefill,
   fromTemplateHandoff,
   markCampaignDraftFieldUserEdited,
   mergeCampaignDraftField,
 } from "./campaign-draft-model.ts";
 
+test("website analysis feeds Campaign Creation fields and restricts product URLs to the same HTTPS site", () => {
+  const result = resolveWebsiteCampaignPrefill({
+    businessProfile: {
+      websiteUrl: "https://www.example.com/",
+      valueProposition: "Handcrafted home decor for calm living.",
+      offerings: [
+        {
+          name: "Minimalist lamp",
+          summary: "A handcrafted table lamp for warm ambient lighting.",
+          landingPageUrl: "https://www.example.com/products/minimalist-lamp",
+        },
+        {
+          name: "External offer",
+          summary: "Not part of the researched website.",
+          landingPageUrl: "https://unrelated.example/products/item",
+        },
+      ],
+      differentiators: ["Handcrafted design", "Small-batch production"],
+      customerProblems: ["Finding calm lighting for compact spaces"],
+    },
+    strategy: {
+      audiences: [{ name: "Design-conscious homeowners", description: "People furnishing calm, compact living spaces." }],
+    },
+    messaging: { angles: ["Bring a softer atmosphere home"] },
+  });
+
+  assert.match(result.businessDescription ?? "", /Handcrafted home decor/);
+  assert.match(result.productOrService ?? "", /Minimalist lamp/);
+  assert.match(result.targetCustomer ?? "", /Design-conscious homeowners/);
+  assert.match(result.differentiator ?? "", /Small-batch production/);
+  assert.equal(result.landingPageUrl, "https://www.example.com/products/minimalist-lamp");
+  assert.match(result.creativePromptContext ?? "", /compact spaces/);
+});
+
+test("does not infer a destination URL from another domain or an HTTP website", () => {
+  assert.equal(resolveWebsiteCampaignPrefill({
+    businessProfile: {
+      websiteUrl: "https://example.com",
+      offerings: [{ name: "Item", landingPageUrl: "https://external.example/item" }],
+    },
+  }).landingPageUrl, undefined);
+  assert.equal(resolveWebsiteCampaignPrefill({
+    businessProfile: {
+      websiteUrl: "http://example.com",
+      offerings: [{ name: "Item", landingPageUrl: "http://example.com/item" }],
+    },
+  }).landingPageUrl, undefined);
+});
+
 test("maps onboarding AI fields with provenance and confirmation state", () => {
   const draft = fromOnboardingAiRun({
     aiCampaignDraft: {
       blueprint: {
-        businessProfile: { businessName: "Acme", websiteUrl: "https://acme.example", description: "Local service" },
+        businessProfile: {
+          businessName: "Acme",
+          websiteUrl: "https://acme.example",
+          description: "Local service",
+          offerings: [{ name: "Home repairs", summary: "Residential repair visits", landingPageUrl: "https://acme.example/services/home-repairs" }],
+          differentiators: ["Same-week appointments"],
+        },
         campaignDefaults: { campaignName: "Acme traffic" },
-        strategy: { primaryGoal: "WEBSITE_TRAFFIC" },
+        strategy: { primaryGoal: "WEBSITE_TRAFFIC", audiences: [{ name: "Homeowners", description: "People maintaining their homes." }] },
         targeting: { includedLocations: ["Bhopal, IN"] },
       },
       providerDrafts: { providers: {
@@ -29,6 +85,10 @@ test("maps onboarding AI fields with provenance and confirmation state", () => {
 
   assert.equal(draft.entrySource, "AI_DRAFT");
   assert.equal(draft.fields.businessName.source, "BUSINESS_PROFILE");
+  assert.equal(draft.fields.productOrService.source, "AI_DRAFT");
+  assert.equal(draft.fields.productOrService.requiresConfirmation, true);
+  assert.equal(draft.fields.targetCustomer.requiresConfirmation, true);
+  assert.equal(draft.fields.websiteLandingPageUrl.value, "https://acme.example/services/home-repairs");
   assert.equal(draft.fields.campaignName.status, "SUGGESTED");
   assert.equal(draft.fields["googleAds.campaign.providerAccountId"].status, "NEEDS_CONFIRMATION");
   assert.equal(draft.fields["googleAds.campaign.name"].status, "CONFIRMED");

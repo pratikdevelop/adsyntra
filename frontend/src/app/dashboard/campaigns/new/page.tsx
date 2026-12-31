@@ -165,6 +165,7 @@ import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, isCam
 import {
   fromManualBusinessProfile,
   fromOnboardingAiRun,
+  resolveWebsiteCampaignPrefill,
   fromTemplateHandoff,
   markCampaignDraftFieldUserEdited,
   mergeCampaignDraftField,
@@ -2570,6 +2571,7 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   const blueprintTargeting = blueprint.targeting ?? {};
   const blueprintStrategy = blueprint.strategy ?? {};
   const blueprintMessaging = blueprint.messaging ?? {};
+  const websitePrefill = resolveWebsiteCampaignPrefill(blueprint);
   const blueprintIncludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "INCLUDE");
   const blueprintExcludedLocations = resolveAiBlueprintLocationSuggestions(blueprintTargeting, "EXCLUDE");
   const params = new URLSearchParams();
@@ -2581,7 +2583,11 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "businessName", blueprint.businessProfile?.businessName);
   appendAiDraftParam(params, "websiteUrl", blueprint.businessProfile?.websiteUrl);
   appendAiDraftParam(params, "businessDescription",
-    blueprint.businessProfile?.businessDescription ?? blueprint.businessProfile?.description ?? blueprint.businessProfile?.valueProposition);
+    websitePrefill.businessDescription ?? blueprint.businessProfile?.businessDescription ?? blueprint.businessProfile?.description ?? blueprint.businessProfile?.valueProposition);
+  appendAiDraftParam(params, "productOrService", websitePrefill.productOrService);
+  appendAiDraftParam(params, "targetCustomer", websitePrefill.targetCustomer);
+  appendAiDraftParam(params, "differentiator", websitePrefill.differentiator);
+  appendAiDraftParam(params, "websiteLandingPageUrl", websitePrefill.landingPageUrl);
   const primaryGoal = blueprint.strategy?.primaryGoal === "APP_INSTALLS"
     ? "APP_PROMOTION"
     : blueprint.strategy?.primaryGoal;
@@ -2604,7 +2610,11 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
       appendAiDraftParam(params, "aiObjectiveUnavailableReason", blueprint.strategy?.primaryGoalRationale);
     }
   }
-  appendAiDraftParam(params, "creativePrompt", blueprintMessaging.primaryTexts?.[0] ?? blueprintMessaging.angles?.[0]);
+  const creativePromptContext = [
+    firstSavedAiText(blueprintMessaging.primaryTexts) ?? firstSavedAiText(blueprintMessaging.angles),
+    websitePrefill.creativePromptContext,
+  ].filter((value): value is string => Boolean(value?.trim())).join("\\n\\n").slice(0, 2000);
+  appendAiDraftParam(params, "creativePrompt", creativePromptContext);
 
   const requestedProviders = (run.selectedProviders ?? []).map((provider) =>
     provider === "google" ? "googleAds" : provider === "meta" ? "metaAds" : provider,
@@ -2687,9 +2697,22 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "googleNegativeKeywordLines", g("keywords.negative"));
   appendAiDraftParam(params, "googleKeywordMatchType", g("keywords.matchType"));
   appendAiDraftParam(params, "googleAdGroupName", g("adGroup.name"));
-  appendAiDraftParam(params, "googleFinalUrl", g("ad.finalUrl") ?? g("adCreativeDraft.finalUrl") ?? blueprint.businessProfile?.websiteUrl);
+  const providerField = (provider: "googleAds" | "metaAds", fieldPath: string) =>
+    providerDrafts[provider]?.fields?.find((field) => field.path === fieldPath);
+  const advertiserGoogleFinalUrl = [
+    providerField("googleAds", "ad.finalUrl"),
+    providerField("googleAds", "adCreativeDraft.finalUrl"),
+  ].find((field) => field?.source === "USER_INPUT")?.value;
+  const advertiserPmaxFinalUrl = providerField("googleAds", "assetGroups[0].finalUrls")?.source === "USER_INPUT"
+    ? g("assetGroups[0].finalUrls")
+    : undefined;
+  const advertiserMetaDestinationUrl = providerField("metaAds", "ads[0].destination.url")?.source === "USER_INPUT"
+    ? m("ads[0].destination.url")
+    : undefined;
+  const suggestedWebsiteLandingPage = websitePrefill.landingPageUrl ?? blueprint.businessProfile?.websiteUrl;
+  appendAiDraftParam(params, "googleFinalUrl", advertiserGoogleFinalUrl ?? suggestedWebsiteLandingPage ?? g("ad.finalUrl") ?? g("adCreativeDraft.finalUrl"));
   appendAiDraftParam(params, "pmaxAssetGroupName", g("assetGroups[0].name"));
-  appendAiDraftParam(params, "pmaxFinalUrl", g("assetGroups[0].finalUrls"));
+  appendAiDraftParam(params, "pmaxFinalUrl", advertiserPmaxFinalUrl ?? suggestedWebsiteLandingPage ?? g("assetGroups[0].finalUrls"));
   appendAiDraftParam(params, "pmaxBusinessName", g("assetGroups[0].businessName"));
   appendAiDraftParam(params, "googleHeadlines", g("ad.headlines") ?? g("adCreativeDraft.headlines") ?? g("assetGroups[0].headlines") ?? blueprintMessaging.headlines);
   appendAiDraftParam(params, "googleDescriptions", g("ad.descriptions") ?? g("adCreativeDraft.descriptions") ?? g("assetGroups[0].descriptions") ?? blueprintMessaging.descriptions);
@@ -2727,7 +2750,7 @@ function campaignStartFromSavedAiDraft(run: SavedAiDraftRun): CampaignStartWithD
   appendAiDraftParam(params, "metaPrimaryText", m("ads[0].creative.primaryText") ?? blueprintMessaging.primaryTexts);
   appendAiDraftParam(params, "metaHeadline", m("ads[0].creative.headline") ?? blueprintMessaging.headlines?.[0]);
   appendAiDraftParam(params, "metaDescription", m("ads[0].creative.description") ?? blueprintMessaging.descriptions?.[0]);
-  appendAiDraftParam(params, "metaUrl", m("ads[0].destination.url") ?? blueprint.businessProfile?.websiteUrl);
+  appendAiDraftParam(params, "metaUrl", advertiserMetaDestinationUrl ?? suggestedWebsiteLandingPage ?? m("ads[0].destination.url") ?? blueprint.businessProfile?.websiteUrl);
   appendAiDraftParam(params, "metaAdSetName", m("adSets[0].name"));
   appendAiDraftParam(params, "metaPageId", confirmedM("ads[0].identity.pageId"));
   appendAiDraftParam(params, "metaInstagramActorId", confirmedM("ads[0].identity.instagramActorId"));
@@ -4540,6 +4563,9 @@ function CampaignBuilder({
     savedBusinessProfile?.marketingContext?.targetCustomer,
     savedBusinessProfile?.marketingContext?.differentiator,
     savedBusinessProfile?.marketingContext?.workflow,
+    prefill.productOrService,
+    prefill.targetCustomer,
+    prefill.differentiator,
   ].some((value) => typeof value === "string" && value.trim().length > 0);
   const templateKeywordRequirements =
     templateCampaignHierarchy?.campaign.googleAds?.campaignType === "SEARCH"
@@ -4670,6 +4696,9 @@ function CampaignBuilder({
         templateMarketingPlaybook?.useCaseLabel ? "Use case: " + templateMarketingPlaybook.useCaseLabel : "",
         templateMarketingPlaybook?.strategy.businessProblem || "",
         templateMarketingPlaybook?.strategy.whyThisFits || "",
+        prefill.productOrService ? "Website-analyzed product or service: " + prefill.productOrService : "",
+        prefill.targetCustomer ? "Website-backed target customer suggestion: " + prefill.targetCustomer : "",
+        prefill.differentiator ? "Website-backed value proposition and differentiator: " + prefill.differentiator : "",
         templateKeywordRequirements.map((requirement) => requirement.rationale).join(" "),
       ].filter(Boolean).join("\n").slice(0, 2_000);
       const seenExistingKeywords = new Set<string>();
@@ -17630,15 +17659,19 @@ function CampaignBuilder({
           <Typography variant="caption" color="text.secondary">Draft only — nothing is published until you review and confirm.</Typography>
         </Stack>
         <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1.25 }}>
-          {["businessName", "websiteUrl", "businessDescription", "campaignName", "objective", "targeting.includedLocations", "targeting.audienceSuggestions", "creative.headlines"].map((key) => {
+          {["businessName", "websiteUrl", "businessDescription", "productOrService", "targetCustomer", "differentiator", "websiteLandingPageUrl", "campaignName", "objective", "targeting.includedLocations", "targeting.audienceSuggestions", "targeting.keywordSuggestions", "creative.headlines", "creative.primaryTexts", "creative.descriptions"].map((key) => {
             const field = draftField(key);
             if (!field) return null;
             const title = ({
               businessName: "Business", websiteUrl: "Website", businessDescription: "Description",
+              productOrService: "Website product/service", targetCustomer: "Target customer",
+              differentiator: "Website differentiators", websiteLandingPageUrl: "Suggested landing page",
               campaignName: "Campaign name", objective: "Goal",
               "targeting.includedLocations": "AI locations",
               "targeting.audienceSuggestions": "AI audiences",
-              "creative.headlines": "AI headlines",
+              "targeting.keywordSuggestions": "AI keyword themes",
+              "creative.headlines": "AI headlines", "creative.primaryTexts": "AI primary text",
+              "creative.descriptions": "AI descriptions",
             } as Record<string, string>)[key] ?? key;
             const source = draftSourceLabels[field.source] ?? field.source;
             const status = draftStatusLabels[field.status] ?? field.status;

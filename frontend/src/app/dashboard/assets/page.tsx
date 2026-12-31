@@ -1484,6 +1484,72 @@ export default function AssetLibraryPage() {
   }
 
   /* ------------------------------------------------------------------------ */
+  /* Non-destructive binary replacement                                        */
+  /* ------------------------------------------------------------------------ */
+
+  async function handleReplaceSelectedAsset() {
+    if (!selectedAsset || !replacementFile || isReplacingFile) return;
+
+    const asset = selectedAsset;
+    if (!asset.contentUrl || !["IMAGE", "LOGO", "VIDEO", "AUDIO"].includes(asset.kind)) {
+      setError("Only private image, logo, video and audio files can be replaced.");
+      return;
+    }
+
+    const latestVersion = assetVersions.length
+      ? assetVersions[assetVersions.length - 1]
+      : asset;
+    if (asset.versionGroupId && latestVersion.id !== asset.id) {
+      setError("Open the latest asset version before uploading a replacement.");
+      return;
+    }
+
+    setIsReplacingFile(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const token = await getAccessToken();
+      const durationSeconds = await measureUploadedMediaDuration(replacementFile);
+      const result = await uploadAsset(token, {
+        name: asset.name,
+        kind: asset.kind as "IMAGE" | "VIDEO" | "LOGO" | "AUDIO",
+        file: replacementFile,
+        ...(durationSeconds ? { durationSeconds } : {}),
+        replacesAssetId: asset.id,
+        origin: asset.origin,
+        prompt: asset.prompt ?? undefined,
+        platformTargets: asset.platformTargets,
+      });
+
+      setSelectedAsset(result.asset);
+      setReplacementFile(null);
+      setNotice(
+        `A new version of "${asset.name}" was uploaded. Version ${result.asset.versionNumber} is now the latest; the previous file remains unchanged.`,
+      );
+
+      if (replacementFileInputRef.current) {
+        replacementFileInputRef.current.value = "";
+      }
+
+      await loadData({
+        page,
+        kind: kindFilter,
+        query: searchQuery,
+        source: sourceFilter,
+      });
+    } catch (replaceError) {
+      setError(
+        replaceError instanceof Error
+          ? replaceError.message
+          : "Unable to upload the replacement file.",
+      );
+    } finally {
+      setIsReplacingFile(false);
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
   /* Delete                                                                    */
   /* ------------------------------------------------------------------------ */
 

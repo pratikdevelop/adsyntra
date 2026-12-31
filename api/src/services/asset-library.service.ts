@@ -298,7 +298,7 @@ function normalizeAssetIdempotencyKey(
   return key;
 }
 
-function normalizeAssetCreativeProvenance(
+export function normalizeAssetCreativeProvenance(
   value: AssetCreativeProvenance | null | undefined,
 ): AssetCreativeProvenance | null {
   if (value === undefined || value === null) return null;

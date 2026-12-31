@@ -1124,6 +1124,7 @@ function Page() {
       setWebsiteResearch(payload);
       if (
         !creativePromptManuallyEditedRef.current ||
+        !creativePrompt.trim() ||
         creativePrompt.trim() === websiteGeneratedCreativePromptRef.current
       ) {
         const generatedBrief = buildWebsiteCreativeBrief({

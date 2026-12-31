@@ -333,6 +333,13 @@ const BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES: Record<
                 minCount: 1,
                 maxCount: 1,
             },
+            "google-demand-gen-vertical-shorts-video": {
+                role: "VIDEO",
+                mediaType: "VIDEO",
+                allowedAspectRatios: ["9:16"],
+                minCount: 1,
+                maxCount: 1,
+            },
         },
     },
 

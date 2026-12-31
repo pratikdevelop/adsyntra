@@ -1120,6 +1120,27 @@ async function findOwnedAsset(
 /* List assets                                                                */
 /* -------------------------------------------------------------------------- */
 
+export function buildAssetProvenanceFilters(
+  input: Pick<ListAssetsInput, "campaignType" | "adFormat" | "capabilityId" | "role">,
+): Record<string, RegExp> {
+  const filters: Record<string, RegExp> = {};
+  const provenanceFilters: Array<[string, string | undefined]> = [
+    ["creativeProvenance.campaignType", input.campaignType],
+    ["creativeProvenance.adFormat", input.adFormat],
+    ["creativeProvenance.capabilityId", input.capabilityId],
+    ["creativeProvenance.role", input.role],
+  ];
+
+  for (const [field, value] of provenanceFilters) {
+    const normalized = value?.trim();
+    if (normalized) {
+      filters[field] = new RegExp("^" + escapeRegex(normalized) + "$", "i");
+    }
+  }
+
+  return filters;
+}
+
 export async function listAssets(
   ownerUserId: string,
   input: ListAssetsInput = {},
@@ -1160,41 +1181,86 @@ export async function listAssets(
     });
   }
 
-  const provenanceFilters: Array<[string, string | undefined]> = [
-    ["creativeProvenance.campaignType", input.campaignType],
-    ["creativeProvenance.adFormat", input.adFormat],
-    ["creativeProvenance.capabilityId", input.capabilityId],
-    ["creativeProvenance.role", input.role],
-  ];
-  for (const [field, value] of provenanceFilters) {
-    const normalized = value?.trim();
-    if (normalized) {
-      filter[field] = new RegExp(`^${escapeRegex(normalized)}
-import { Types } from "mongoose";
+  Object.assign(filter, buildAssetProvenanceFilters(input));
 
-import AssetModel, {
-  ASSET_KINDS,
-  MAX_ASSET_PROMPT_LENGTH,
-  type Asset,
-  type AssetDocument,
-  type AssetKind,
-  type AssetCreativeProvenance,
-  type AssetOrigin,
-  type AssetProvider,
-  type AssetReviewStatus,
-  type GoogleCreativePackRecord,
-  type ProviderAssetReference,
-  type ProviderCreativeContent,
-  type ProviderCreativeCard,
-  type ProviderCreativeMediaReference,
-  type ProviderExtensionContent,
-} from "../models/asset.model.js";
+  const search = input.search?.trim();
 
-import {
-  deleteStoredAssetFile,
-  getStoredAssetFileInfo,
-  persistAssetFile,
-} from "./asset-storage.service.js";
+  if (search) {
+    const expression = new RegExp(
+      escapeRegex(search),
+      "i",
+    );
+
+    filter.$or = [
+      { name: expression },
+      { originalFileName: expression },
+      { textContent: expression },
+
+      { "providerAsset.assetId": expression },
+      { "providerAsset.assetType": expression },
+      { "providerAsset.resourceName": expression },
+      { "providerAsset.accountName": expression },
+      { "providerAsset.creativeId": expression },
+      { "providerAsset.adId": expression },
+      { "providerAsset.campaignId": expression },
+
+      { "creativeProvenance.generationId": expression },
+      { "creativeProvenance.campaignType": expression },
+      { "creativeProvenance.adFormat": expression },
+      { "creativeProvenance.capabilityId": expression },
+      { "creativeProvenance.requirementId": expression },
+      { "creativeProvenance.targetId": expression },
+      { "creativeProvenance.role": expression },
+      { "creativeProvenance.businessName": expression },
+      { "creativeProvenance.productHint": expression },
+      { "creativeProvenance.websiteUrl": expression },
+      { "creativeProvenance.industry": expression },
+
+      { "providerCreative.creativeType": expression },
+      { "providerCreative.primaryTexts": expression },
+      { "providerCreative.headlines": expression },
+      { "providerCreative.longHeadlines": expression },
+      { "providerCreative.descriptions": expression },
+      { "providerCreative.callToAction": expression },
+      { "providerCreative.callToActionType": expression },
+
+      { "providerExtension.extensionType": expression },
+      { "providerExtension.text": expression },
+      { "providerExtension.linkText": expression },
+      { "providerExtension.header": expression },
+      { "providerExtension.headline": expression },
+      { "providerExtension.description": expression },
+      { "providerExtension.values": expression },
+    ];
+  }
+
+  const skip = (page - 1) * pageSize;
+
+  const [documents, total] = await Promise.all([
+    AssetModel.find(filter)
+      .select("+storageProvider +storageKey")
+      .sort({
+        createdAt: -1,
+        _id: -1,
+      })
+      .skip(skip)
+      .limit(pageSize)
+      .exec(),
+
+    AssetModel.countDocuments(filter).exec(),
+  ]);
+
+  return {
+    assets: documents.map(toAssetResponse),
+
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+}
 
 /* -------------------------------------------------------------------------- */
 /* Statistics                                                                 */

@@ -1886,6 +1886,29 @@ export async function getAsset(
   return toAssetResponse(asset);
 }
 
+export async function getAssetVersions(
+  ownerUserId: string,
+  assetId: string,
+): Promise<AssetResponse[]> {
+  const owner = requireOwnerUserId(ownerUserId);
+  const selected = await findOwnedAsset(owner, assetId, true);
+  if (!selected.versionGroupId) {
+    return [toAssetResponse(selected)];
+  }
+
+  const versions = await AssetModel.find({
+    ownerUserId: owner,
+    versionGroupId: selected.versionGroupId,
+  })
+    .select("+storageProvider +storageKey")
+    .sort({ versionNumber: 1, createdAt: 1 })
+    .exec();
+
+  return versions.length
+    ? versions.map((asset) => toAssetResponse(asset))
+    : [toAssetResponse(selected)];
+}
+
 /* -------------------------------------------------------------------------- */
 /* Private content delivery                                                   */
 /* -------------------------------------------------------------------------- */

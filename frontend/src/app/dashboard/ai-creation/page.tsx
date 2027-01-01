@@ -744,7 +744,13 @@ function Page() {
     () => creativeVariations.find((item) => item.id === selectedCreativeId) ?? null,
     [creativeVariations, selectedCreativeId],
   );
- = async (token: string, kind: "IMAGE" | "LOGO") => {
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return;
+    let cancelled = false;
+    const objectUrls: string[] = [];
+
+    const loadAllKind = async (token: string, kind: "IMAGE" | "LOGO") => {
       const firstPage = await listAssets(token, {
         page: 1,
         pageSize: 100,

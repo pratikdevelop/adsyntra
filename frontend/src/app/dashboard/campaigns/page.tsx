@@ -1058,6 +1058,26 @@ export default function CampaignsPage({
     void loadCampaigns();
   }, [loadCampaigns]);
 
+  useEffect(() => {
+    const applySearchQuery = (query: unknown) => {
+      if (typeof query !== "string") return;
+      setSearch(query.trim().slice(0, 200));
+    };
+
+    // The campaigns list is the workspace's searchable campaign index. Read
+    // the URL on entry, then also handle searches submitted while this page
+    // is already mounted.
+    applySearchQuery(new URLSearchParams(window.location.search).get("search"));
+
+    const onGlobalSearch = (event: Event) => {
+      const detail = (event as CustomEvent<{ query?: unknown }>).detail;
+      applySearchQuery(detail?.query);
+    };
+
+    window.addEventListener("adsyntra:global-search", onGlobalSearch);
+    return () => window.removeEventListener("adsyntra:global-search", onGlobalSearch);
+  }, []);
+
   /* ── Derived ─────────────────────────────────────── */
   const filtered = useMemo(() => {
     return campaigns.filter((c) => {

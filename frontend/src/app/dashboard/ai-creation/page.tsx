@@ -316,7 +316,15 @@ type StudioCreativeCapability = {
   status: string;
   generationEnabled: boolean;
   assetRequirements: Record<string, StudioCreativeAssetRequirement>;
-  textFields: Array<{ id: string; label: string; source: "AI_GENERATED" | "USER_SUPPLIED" | "PROVIDER_OWNED"; required: boolean }>;
+  textFields: Array<{
+    id: string;
+    label: string;
+    source: "AI_GENERATED" | "USER_SUPPLIED" | "PROVIDER_OWNED";
+    required: boolean;
+    minCount?: number;
+    maxCount?: number;
+    maxCharacters?: number;
+  }>;
   requiredResources: string[];
   limitations: string[];
 };
@@ -328,6 +336,7 @@ type StudioCreativeCapabilityRegistry = {
 
 type GeneratedCapabilityCopy = {
   capabilityId: string;
+  targetId?: string;
   platform: ProviderName;
   campaignType: string;
   adFormat: string;
@@ -505,11 +514,6 @@ async function generatedMediaToFile(
     "video/mp4": "mp4",
     "video/quicktime": "mov",
     "video/webm": "webm",
-    "audio/webm": "webm",
-    "audio/ogg": "ogg",
-    "audio/mp4": "m4a",
-    "audio/mpeg": "mp3",
-    "audio/wav": "wav",
   };
   const extension = extensionByMimeType[mimeType.toLowerCase()];
   if (!extension) {
@@ -697,6 +701,7 @@ function Page() {
   const [websiteResearchLoading, setWebsiteResearchLoading] = useState(false);
   const [websiteResearchError, setWebsiteResearchError] = useState("");
   const [websiteResearch, setWebsiteResearch] = useState<WebsiteContextResponse | null>(null);
+  const [brokenWebsiteImageUrls, setBrokenWebsiteImageUrls] = useState<string[]>([]);
   const websiteGeneratedCreativePromptRef = useRef("");
   const creativePromptManuallyEditedRef = useRef(false);
   const [selectedReferenceImageUrls, setSelectedReferenceImageUrls] = useState<string[]>([]);
@@ -719,6 +724,9 @@ function Page() {
     useState<GoogleCampaignType>("SEARCH");
   const [googleDemandGenFormat, setGoogleDemandGenFormat] =
     useState<GoogleDemandGenFormat>("MULTI_ASSET");
+  const [demandGenCarouselCardCount, setDemandGenCarouselCardCount] = useState(3);
+  const [demandGenCarouselAspectRatio, setDemandGenCarouselAspectRatio] =
+    useState<"1:1" | "1.91:1" | "4:5">("1:1");
   const [generatePmaxLogoConcepts, setGeneratePmaxLogoConcepts] =
     useState(false);
   const [numberOfVariations, setNumberOfVariations] = useState<1 | 2 | 3>(2);
@@ -755,14 +763,42 @@ function Page() {
   const [selectedCreativeId, setSelectedCreativeId] = useState<string | null>(null);
   const [savingAsset, setSavingAsset] = useState(false);
   const [renderingMotionIds, setRenderingMotionIds] = useState<string[]>([]);
+  const generationLockRef = useRef(false);
+  const motionObjectUrlsRef = useRef<Set<string>>(new Set());
   const assetSaveLockRef = useRef(false);
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
   const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
   const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
   const [savedVariationExtensionIds, setSavedVariationExtensionIds] = useState<string[]>([]);
   const [savedCapabilityExtensionIds, setSavedCapabilityExtensionIds] = useState<string[]>([]);
+  const [savedCapabilityCopyIds, setSavedCapabilityCopyIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
+
+  const registerMotionObjectUrl = (url?: string | null) => {
+    if (url && url.startsWith("blob:")) {
+      motionObjectUrlsRef.current.add(url);
+    }
+  };
+
+  const revokeMotionObjectUrl = (url?: string | null) => {
+    if (url && url.startsWith("blob:") && motionObjectUrlsRef.current.has(url)) {
+      URL.revokeObjectURL(url);
+      motionObjectUrlsRef.current.delete(url);
+    }
+  };
+
+  const revokeAllMotionObjectUrls = () => {
+    motionObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    motionObjectUrlsRef.current.clear();
+  };
+
+  useEffect(() => {
+    return () => {
+      motionObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      motionObjectUrlsRef.current.clear();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) {
@@ -817,7 +853,10 @@ function Page() {
             typeof field.id === "string" &&
             typeof field.label === "string" &&
             (field.source === "AI_GENERATED" || field.source === "USER_SUPPLIED" || field.source === "PROVIDER_OWNED") &&
-            typeof field.required === "boolean",
+            typeof field.required === "boolean" &&
+            (field.minCount === undefined || typeof field.minCount === "number") &&
+            (field.maxCount === undefined || typeof field.maxCount === "number") &&
+            (field.maxCharacters === undefined || typeof field.maxCharacters === "number"),
           ) &&
           Array.isArray(item.requiredResources) &&
           item.requiredResources.every((resource) => typeof resource === "string") &&
@@ -1190,6 +1229,150 @@ function Page() {
     }
   };
 
+  const saveCapabilityCopyToAssets = async (copy: GeneratedCapabilityCopy) => {
+    const copyKey = copy.targetId ?? copy.capabilityId;
+    if (assetSaveLockRef.current || savedCapabilityCopyIds.includes(copyKey)) return;
+
+    const capability = creativeCapabilityRegistry?.capabilities.find(
+      (item) => item.id === copy.capabilityId,
+    );
+    const fieldLabels = new Map(
+      (capability?.textFields ?? []).map((field) => [field.id.toUpperCase(), field.label]),
+    );
+    const grouped = new Map<string, string[]>();
+    for (const item of copy.texts) {
+      const value = item.text.trim();
+      if (!value) continue;
+      const key = item.field.toUpperCase();
+      const existing = grouped.get(key) ?? [];
+      existing.push(value);
+      grouped.set(key, existing);
+    }
+
+    const textSections: string[] = [];
+    for (const [fieldKey, values] of grouped.entries()) {
+      const label = fieldLabels.get(fieldKey) ?? fieldKey.replaceAll("_", " ");
+      textSections.push(`${label}:\n${values.join("\n")}`);
+    }
+    const textContent = textSections.join("\n\n").trim();
+    if (!textContent) {
+      setAssetSaveMessage("This format pack has no generated copy to save.");
+      return;
+    }
+
+    assetSaveLockRef.current = true;
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+      const generationId = generationMeta?.generationId || "ai-creative-studio";
+      const safeFinalUrl = normalizeSafeHttpUrl(websiteUrl) ?? "https://example.com";
+      const headlines = grouped.get("HEADLINES") ?? grouped.get("CARD_HEADLINES") ?? [];
+      const longHeadlines = [
+        ...(grouped.get("LONG_HEADLINE") ?? []),
+        ...(grouped.get("LONG_HEADLINES") ?? []),
+      ];
+      const descriptions = grouped.get("DESCRIPTIONS") ?? [];
+
+      const googlePack = copy.platform === "googleAds"
+        ? {
+            campaignType: copy.campaignType,
+            ...(copy.campaignType === "DEMAND_GEN" ? { subFormat: copy.adFormat } : {}),
+            formatLabel: capability?.label ?? `${copy.campaignType} ${copy.adFormat}`.replaceAll("_", " "),
+            headlines,
+            longHeadlines,
+            descriptions,
+            finalUrl: safeFinalUrl,
+          }
+        : null;
+
+      await createTextAsset(token, {
+        name: `${copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${copy.campaignType.replaceAll("_", " ")} · ${copy.adFormat.replaceAll("_", " ")} - Ad Copy`.slice(0, 150),
+        textContent,
+        origin: "AI_STUDIO",
+        prompt: creativePrompt.trim() || undefined,
+        platformTargets: [copy.platform],
+        googlePack,
+        idempotencyKey: `ai-studio:${generationId}:${copyKey}:copy`,
+      });
+
+      setSavedCapabilityCopyIds((current) =>
+        current.includes(copyKey) ? current : [...current, copyKey],
+      );
+      setAssetSaveMessage(
+        `${capability?.label ?? copy.adFormat.replaceAll("_", " ")} ad copy saved to your Asset Library.`,
+      );
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save generated ad copy.");
+    } finally {
+      assetSaveLockRef.current = false;
+      setSavingAsset(false);
+    }
+  };
+
+  const saveCapabilityExtensionsToAssets = async (copy: GeneratedCapabilityCopy) => {
+    const extensions = copy.googleExtensions ?? [];
+    if (!extensions.length || assetSaveLockRef.current) return;
+    if (extensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))) return;
+
+    assetSaveLockRef.current = true;
+    setSavingAsset(true);
+    setAssetSaveMessage("");
+
+    try {
+      const token = await getToken();
+      if (!token) throw new Error("Please sign in again to save assets.");
+      const generationId = generationMeta?.generationId || "ai-creative-studio";
+
+      for (const [index, extension] of extensions.entries()) {
+        if (savedCapabilityExtensionIds.includes(extension.id)) continue;
+        await createExtensionAsset(token, {
+          name: `Google Callout - ${copy.capabilityId} - ${index + 1}`.slice(0, 150),
+          providerExtension: {
+            extensionType: "CALLOUT",
+            text: extension.text,
+            linkText: null,
+            description1: null,
+            description2: null,
+            header: null,
+            values: [],
+            phoneNumber: null,
+            promotionTarget: null,
+            promotionCode: null,
+            discountType: null,
+            discountValue: null,
+            occasion: null,
+            currencyCode: null,
+            priceAmount: null,
+            priceQualifier: null,
+            businessName: null,
+            headline: null,
+            description: null,
+            privacyPolicyUrl: null,
+            finalUrl: null,
+            fieldNames: [],
+          },
+          origin: "AI_STUDIO",
+          prompt: creativePrompt.trim() || undefined,
+          platformTargets: ["googleAds"],
+          idempotencyKey: `ai-studio:${generationId}:${copy.targetId ?? copy.capabilityId}:${extension.id}:extension`,
+        });
+        setSavedCapabilityExtensionIds((current) =>
+          current.includes(extension.id) ? current : [...current, extension.id],
+        );
+      }
+
+      setAssetSaveMessage(`${extensions.length} Google Callout extension(s) saved to your Asset Library.`);
+    } catch (error) {
+      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save Google extensions.");
+    } finally {
+      assetSaveLockRef.current = false;
+      setSavingAsset(false);
+    }
+  };
+
   const saveGeneratedAssetToAssets = async (asset: GeneratedCreativeAsset) => {
     if (
       assetSaveLockRef.current ||
@@ -1547,8 +1730,8 @@ function Page() {
     ).filter((frame): frame is GeneratedMedia =>
       Boolean(frame?.url) && !frame.isPlaceholder,
     );
-    if (frames.length !== STORYBOARD_FRAME_LABELS.length) {
-      setAssetSaveMessage("Review and regenerate all three storyboard frames before rendering the video.");
+    if (frames.length === 0) {
+      setAssetSaveMessage("Generate at least one usable storyboard frame before rendering the video.");
       return;
     }
 
@@ -1564,19 +1747,27 @@ function Page() {
         durationSeconds: videoDurationSeconds,
         showTextOverlay: false,
       });
+      registerMotionObjectUrl(media.url);
+      if (asset.media.type === "VIDEO") {
+        revokeMotionObjectUrl(asset.media.url);
+      }
       setGeneratedAssets((current) => current.map((item) =>
         item.id === asset.id
           ? { ...item, media, mediaGenerationError: undefined, mediaRevisionId: crypto.randomUUID() }
           : item,
       ));
       setSavedGeneratedAssetIds((current) => current.filter((id) => id !== asset.id));
-      setAssetSaveMessage(`The reviewed storyboard rendered as ${media.mimeType}. Preview it before approving and saving this new version to your Asset Library.`);
+      setAssetSaveMessage(
+        frames.length < STORYBOARD_FRAME_LABELS.length
+          ? `Rendered silent ${media.mimeType} video from ${frames.length} available storyboard frame(s). Preview it before approving and saving.`
+          : `The reviewed storyboard rendered as silent ${media.mimeType}. Preview it before approving and saving this new version to your Asset Library.`,
+      );
     } catch (error) {
       setAssetSaveMessage(error instanceof Error ? error.message : "The reviewed storyboard could not be rendered.");
     } finally {
       setRenderingStoryboardAssetIds((current) => current.filter((id) => id !== asset.id));
     }
-  };                                                 */
+  };                                                
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
@@ -1783,6 +1974,7 @@ function Page() {
   const analyzeBusinessWebsite = async () => {
     setWebsiteResearchError("");
     setWebsiteResearch(null);
+    setBrokenWebsiteImageUrls([]);
     setSelectedReferenceImageUrls([]);
     setUseDiscoveredBrandColors(false);
 
@@ -1862,16 +2054,11 @@ function Page() {
   };
 
   const generateCreativeVariations = async () => {
+    if (generationLockRef.current) return;
     const prompt = creativePrompt.trim();
 
     setGenerationError("");
     setGenerationNotice("");
-    setCreativeVariations([]);
-    setSelectedCreativeId(null);
-    setGeneratedAssets([]);
-    setGeneratedCapabilityCopies([]);
-    setBrandIdentity(null);
-    setAssetErrors([]);
 
     if (prompt.length < 8) {
       setGenerationError("Enter a creative brief with at least 8 characters.");
@@ -1905,6 +2092,55 @@ function Page() {
       );
       return;
     }
+
+    if (!mediaOnly && selectedPlatforms.includes("googleAds")) {
+      if (["APP", "SHOPPING", "HOTEL"].includes(googleCampaignType)) {
+        const capId =
+          googleCampaignType === "APP"
+            ? "google-app"
+            : googleCampaignType === "SHOPPING"
+              ? "google-shopping-product-feed"
+              : "google-hotel";
+        const cap = creativeCapabilityRegistry?.capabilities.find((item) => item.id === capId);
+        setGenerationError(
+          `${cap?.label ?? `Google ${googleCampaignType}`} is ${cap?.status.replace(/_/g, " ").toLowerCase() ?? "not enabled"} and is not enabled for AI generation in this release.${cap?.requiredResources.length ? ` Requires: ${cap.requiredResources.join(", ")}.` : ""}`,
+        );
+        return;
+      }
+      if (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "PRODUCT_FEED") {
+        setGenerationError(
+          "Google Demand Gen Product Feed requires a linked Merchant Center product feed and is not enabled for AI generation in this release.",
+        );
+        return;
+      }
+      if (
+        creativeKind === "VIDEO" &&
+        googleCampaignType !== "PERFORMANCE_MAX" &&
+        !(googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "VIDEO_RESPONSIVE")
+      ) {
+        setGenerationError(
+          "In Video mode, Google Ads AI Studio supports Performance Max and Demand Gen (Video Responsive) only. Switch Google campaign type or change Generation mode to Image / Copy.",
+        );
+        return;
+      }
+    }
+
+    generationLockRef.current = true;
+    revokeAllMotionObjectUrls();
+    setCreativeVariations([]);
+    setSelectedCreativeId(null);
+    setGeneratedAssets([]);
+    setGeneratedCapabilityCopies([]);
+    setBrandIdentity(null);
+    setAssetErrors([]);
+    setAssetSaveMessage("");
+    setSavedVariationIds([]);
+    setSavedVariationMediaIds([]);
+    setSavedVariationCopyIds([]);
+    setSavedVariationExtensionIds([]);
+    setSavedCapabilityExtensionIds([]);
+    setSavedCapabilityCopyIds([]);
+    setSavedGeneratedAssetIds([]);
 
     try {
       setIsGenerating(true);
@@ -2034,7 +2270,12 @@ function Page() {
             const capabilityId = "google-demand-gen-carousel";
             addTarget(capabilityId);
             if (!textOnly) {
-              addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, numberOfVariations), "1:1");
+              addImageRequest(
+                capabilityId,
+                "google-demand-gen-carousel-card-images",
+                demandGenCarouselCardCount,
+                demandGenCarouselAspectRatio,
+              );
             }
           }
         }
@@ -2219,10 +2460,12 @@ function Page() {
             return variation;
           }
           try {
-            return await renderVariationMotionVideo(
+            const rendered = await renderVariationMotionVideo(
               variation,
               videoDurationSeconds,
             );
+            registerMotionObjectUrl(rendered.media?.url);
+            return rendered;
           } catch (error) {
             return {
               ...variation,
@@ -2302,6 +2545,7 @@ function Page() {
         error instanceof Error ? error.message : "AI creative generation failed.",
       );
     } finally {
+      generationLockRef.current = false;
       setIsGenerating(false);
     }
   };
@@ -2315,6 +2559,10 @@ function Page() {
         variation,
         videoDurationSeconds,
       );
+      registerMotionObjectUrl(updated.media?.url);
+      if (variation.media?.type === "VIDEO") {
+        revokeMotionObjectUrl(variation.media.url);
+      }
       setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
       setGenerationNotice("Multi-scene silent motion video rendered. Preview and save it to your Asset Library.");
     } catch (error) {
@@ -2702,20 +2950,36 @@ function Page() {
                       <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                         {websiteResearch.imageCandidates.slice(0, 18).map((candidate) => {
                           const selected = selectedReferenceImageUrls.includes(candidate.url);
+                          const isBroken = brokenWebsiteImageUrls.includes(candidate.url);
                           const sourceLabel = candidate.source === "STRUCTURED_DATA" ? "Product data" : candidate.source === "OPEN_GRAPH" ? "Website preview" : "Page image";
                           return (
-                            <label key={candidate.url} className={`cursor-pointer overflow-hidden rounded-lg border ${selected ? "border-sky-500 ring-1 ring-sky-300" : "border-slate-200"}`}>
-                              <img
-                                src={candidate.url}
-                                alt={candidate.alt || candidate.pageTitle || "Website image candidate"}
-                                loading="lazy"
-                                referrerPolicy="no-referrer"
-                                className="h-24 w-full bg-slate-100 object-cover"
-                              />
+                            <label key={candidate.url} className={`cursor-pointer overflow-hidden rounded-lg border ${selected ? "border-sky-500 ring-1 ring-sky-300" : "border-slate-200"} ${isBroken ? "opacity-60" : ""}`}>
+                              {isBroken ? (
+                                <div className="flex h-24 w-full items-center justify-center bg-slate-100 px-2 text-center text-[10px] text-slate-500">
+                                  Image preview unavailable
+                                </div>
+                              ) : (
+                                <img
+                                  src={candidate.url}
+                                  alt={candidate.alt || candidate.pageTitle || "Website image candidate"}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={() => {
+                                    setBrokenWebsiteImageUrls((current) =>
+                                      current.includes(candidate.url) ? current : [...current, candidate.url],
+                                    );
+                                    setSelectedReferenceImageUrls((current) =>
+                                      current.filter((url) => url !== candidate.url),
+                                    );
+                                  }}
+                                  className="h-24 w-full bg-slate-100 object-cover"
+                                />
+                              )}
                               <span className="flex items-start gap-2 p-2">
                                 <input
                                   type="checkbox"
                                   checked={selected}
+                                  disabled={isBroken}
                                   onChange={(event) => {
                                     if (event.currentTarget.checked) {
                                       if (selectedReferenceImageUrls.length + selectedReferenceAssetIds.length >= 3) {
@@ -2900,7 +3164,7 @@ function Page() {
                 </select>
                 {creativeKind === "VIDEO" && (
                   <p className="mt-1 text-[10px] leading-4 text-amber-700">
-                    Builds a multi-shot motion graphic from a generated image, with cinematic camera movement, animated text and soundtrack. It is not a generated live-action scene.
+                    Renders a silent multi-scene motion video in your browser from up to three generated storyboard frames. It is not a generated live-action scene.
                   </p>
                 )}
               </div>
@@ -3078,27 +3342,57 @@ function Page() {
                     <option value="PERFORMANCE_MAX">Performance Max</option>
                     <option value="DISPLAY">Display</option>
                     <option value="DEMAND_GEN">Demand Gen</option>
-                    <option value="APP">App</option>
-                    <option value="SHOPPING">Shopping</option>
-                    <option value="HOTEL">Hotel</option>
+                    <option value="APP">App (Not yet implemented)</option>
+                    <option value="SHOPPING">Shopping (Feed-driven · unsupported)</option>
+                    <option value="HOTEL">Hotel (Feed-driven · unsupported)</option>
                   </select>
                 </div>
 
                 {googleCampaignType === "DEMAND_GEN" && (
-                  <div>
-                    <label className={LABEL_CLASS}>Demand Gen format</label>
-                    <select
-                      value={googleDemandGenFormat}
-                      onChange={(event) =>
-                        setGoogleDemandGenFormat(event.target.value as GoogleDemandGenFormat)
-                      }
-                      className={INPUT_CLASS}
-                    >
-                      <option value="MULTI_ASSET">Multi asset</option>
-                      <option value="CAROUSEL">Carousel</option>
-                      <option value="VIDEO_RESPONSIVE">Video responsive</option>
-                      <option value="PRODUCT_FEED">Product feed</option>
-                    </select>
+                  <div className="space-y-3">
+                    <div>
+                      <label className={LABEL_CLASS}>Demand Gen format</label>
+                      <select
+                        value={googleDemandGenFormat}
+                        onChange={(event) =>
+                          setGoogleDemandGenFormat(event.target.value as GoogleDemandGenFormat)
+                        }
+                        className={INPUT_CLASS}
+                      >
+                        <option value="MULTI_ASSET">Multi asset</option>
+                        <option value="CAROUSEL">Carousel (2–10 cards)</option>
+                        <option value="VIDEO_RESPONSIVE">Video responsive</option>
+                        <option value="PRODUCT_FEED">Product feed (Feed-driven · unsupported)</option>
+                      </select>
+                    </div>
+                    {creativeKind === "IMAGE" && googleDemandGenFormat === "CAROUSEL" && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className={LABEL_CLASS}>Carousel card count</label>
+                          <select
+                            value={demandGenCarouselCardCount}
+                            onChange={(event) => setDemandGenCarouselCardCount(Number(event.target.value))}
+                            className={INPUT_CLASS}
+                          >
+                            {Array.from({ length: 9 }, (_, index) => index + 2).map((count) => (
+                              <option key={count} value={count}>{count} cards</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className={LABEL_CLASS}>Carousel card aspect ratio</label>
+                          <select
+                            value={demandGenCarouselAspectRatio}
+                            onChange={(event) => setDemandGenCarouselAspectRatio(event.target.value as "1:1" | "1.91:1" | "4:5")}
+                            className={INPUT_CLASS}
+                          >
+                            <option value="1:1">Square · 1:1</option>
+                            <option value="1.91:1">Landscape · 1.91:1</option>
+                            <option value="4:5">Portrait · 4:5</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3117,46 +3411,41 @@ function Page() {
                   </label>
                 )}
 
-                {!textOnly && !["SEARCH", "SHOPPING", "HOTEL"].includes(googleCampaignType) && !(googleCampaignType === "DEMAND_GEN" && ["VIDEO_RESPONSIVE", "PRODUCT_FEED"].includes(googleDemandGenFormat)) && (
-                  <div>
-                    <label className={LABEL_CLASS}>Google image aspect ratio</label>
-                    <select
-                      value={googleCreativeAspectRatio}
-                      onChange={(event) =>
-                        setGoogleCreativeAspectRatio(event.target.value as CreativeAspectRatio)
-                      }
-                      className={INPUT_CLASS}
-                    >
-                      {(googleCampaignType === "PERFORMANCE_MAX"
-                        ? (["1.91:1", "1:1", "4:5"] as CreativeAspectRatio[])
-                        : googleCampaignType === "DISPLAY"
-                          ? (["1.91:1", "1:1"] as CreativeAspectRatio[])
-                          : ASPECT_RATIOS
-                      ).map((ratio) => (
-                        <option key={ratio} value={ratio}>{ratio}</option>
-                      ))}
-                    </select>
-                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                      A separate Google image is generated when this differs from the main image ratio.
-                    </p>
-                  </div>
-                )}
-
-                {[
-                  "SHOPPING",
-                  "HOTEL",
-                ].includes(googleCampaignType) && (
-                  <p className="text-xs leading-5 text-amber-800">
-                    This format is feed/listing-driven. AI can prepare supporting copy, but it does not create Merchant Center or Hotel Center feed assets.
+                {googleCampaignType === "SEARCH" && creativeKind === "IMAGE" && (
+                  <p className="text-xs leading-5 text-slate-600">
+                    Search Responsive Search Ads generate headlines, descriptions and display paths only (no image assets).
                   </p>
                 )}
 
-                {googleCampaignType === "DEMAND_GEN" &&
-                  ["VIDEO_RESPONSIVE", "PRODUCT_FEED"].includes(googleDemandGenFormat) && (
-                    <p className="text-xs leading-5 text-amber-800">
-                      This workflow prepares copy only. Actual video or product-feed assets must be supplied separately.
+                {!textOnly && creativeKind === "IMAGE" && ["DISPLAY", "PERFORMANCE_MAX"].includes(googleCampaignType) && (
+                  <p className="text-xs leading-5 text-slate-600">
+                    Generates the registry-required Google image aspect ratios automatically (
+                    {googleCampaignType === "DISPLAY" ? "1.91:1 landscape and 1:1 square" : "1.91:1 landscape, 1:1 square and 4:5 portrait"}
+                    ).
+                  </p>
+                )}
+
+                {creativeKind === "VIDEO" &&
+                  googleCampaignType !== "PERFORMANCE_MAX" &&
+                  !(googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "VIDEO_RESPONSIVE") && (
+                    <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                      Video generation for Google Ads only supports Performance Max or Demand Gen (Video Responsive) in this release.
                     </p>
                   )}
+
+                {["APP", "SHOPPING", "HOTEL"].includes(googleCampaignType) && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                    {googleCampaignType === "APP"
+                      ? "Google App creatives are not implemented in AI Studio yet (an authenticated app listing and store destination are required)."
+                      : "This format is feed/listing-driven (Merchant Center or Hotel Center required) and is disabled for AI generation in this release."}
+                  </p>
+                )}
+
+                {googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "PRODUCT_FEED" && (
+                  <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                    Demand Gen Product Feed requires linked Merchant Center inventory and is not enabled for AI generation in this release.
+                  </p>
+                )}
               </div>
             )}
 
@@ -3307,6 +3596,7 @@ function Page() {
         </section>
 
 
+        {generatedAssets.length > 0 && (
           <section className="space-y-4 rounded-2xl border border-violet-200 bg-white p-6">
             <div>
               <h2 className="font-bold text-slate-900">Campaign-format media previews</h2>
@@ -3317,13 +3607,18 @@ function Page() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {generatedAssets.map((asset) => {
                 const isLogoConcept = asset.role === "SQUARE_LOGO" || asset.role === "LANDSCAPE_LOGO";
-                const previewMedia = asset.mediaType === "VIDEO"
-                  ? getStoryboardFrameMedia(asset, 0)
-                  : asset.media;
-                const storyboardReady = STORYBOARD_FRAME_LABELS.every((_, index) => {
-                  const frame = getStoryboardFrameMedia(asset, index);
-                  return Boolean(frame?.url) && !frame?.isPlaceholder;
-                });
+                const previewMedia =
+                  asset.mediaType === "VIDEO" && asset.media.type === "VIDEO"
+                    ? asset.media
+                    : asset.mediaType === "VIDEO"
+                      ? getStoryboardFrameMedia(asset, 0)
+                      : asset.media;
+                const usableFrames = STORYBOARD_FRAME_LABELS.map((_, index) =>
+                  getStoryboardFrameMedia(asset, index),
+                ).filter((frame): frame is GeneratedMedia =>
+                  Boolean(frame?.url) && !frame.isPlaceholder,
+                );
+                const storyboardReady = usableFrames.length >= 1;
                 return (
                   <article key={asset.id} className="overflow-hidden rounded-xl border border-slate-200">
                     <div className="flex aspect-[4/3] items-center justify-center bg-slate-50 p-3">
@@ -3429,6 +3724,11 @@ function Page() {
                               Rendered preview ready · {asset.media.mimeType}
                             </p>
                           )}
+                          {usableFrames.length > 0 && usableFrames.length < STORYBOARD_FRAME_LABELS.length && (
+                            <p className="text-[10px] text-amber-700">
+                              {usableFrames.length} of 3 storyboard frames available. You can regenerate missing frames or render with the available frame(s).
+                            </p>
+                          )}
                         </div>
                       )}
                       {asset.capabilityId === "google-performance-max-video-assets" || asset.capabilityId === "google-demand-gen-video-responsive" ? (
@@ -3462,6 +3762,11 @@ function Page() {
                 );
               })}
             </div>
+            {assetSaveMessage && generatedCapabilityCopies.length === 0 && !selectedVariation && (
+              <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800" role="status">
+                {assetSaveMessage}
+              </p>
+            )}
           </section>
         )}
 
@@ -3479,20 +3784,46 @@ function Page() {
                 <p className="mt-1 text-[10px] text-slate-400">Source: user input · not independently verified</p>
               </div>
             )}
-            {generatedCapabilityCopies.map((copy) => (
-              <div key={copy.capabilityId} className="rounded-xl border border-slate-200 p-4">
+            {generatedCapabilityCopies.map((copy) => {
+              const copyKey = copy.targetId ?? copy.capabilityId;
+              const capability = creativeCapabilityRegistry?.capabilities.find(
+                (item) => item.id === copy.capabilityId,
+              );
+              const maxCharsByField = new Map(
+                (capability?.textFields ?? [])
+                  .filter((field) => typeof field.maxCharacters === "number")
+                  .map((field) => [field.id.toUpperCase(), field.maxCharacters!]),
+              );
+              const copySaved = savedCapabilityCopyIds.includes(copyKey);
+              return (
+              <div key={copyKey} className="rounded-xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-bold text-slate-900">{copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}</p>
-                  <span className="text-[10px] text-slate-500">{copy.capabilityId}</span>
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">{copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}</p>
+                    <span className="text-[10px] text-slate-500">{copy.capabilityId}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void saveCapabilityCopyToAssets(copy)}
+                    disabled={savingAsset || copySaved || copy.texts.length === 0}
+                    className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {copySaved ? "Copy saved to Assets" : savingAsset ? "Saving..." : "Approve & save copy"}
+                  </button>
                 </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {copy.texts.map((item) => (
+                  {copy.texts.map((item) => {
+                    const maxChars = maxCharsByField.get(item.field.toUpperCase());
+                    return (
                     <div key={`${item.requirementId}-${item.textIndex}`} className="rounded-lg bg-slate-50 p-3">
                       <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
                       <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{item.text}</p>
-                      <p className="mt-1 text-[10px] text-slate-400">{item.text.length} characters · {item.requirementId}</p>
+                      <p className="mt-1 text-[10px] text-slate-400">
+                        {item.text.length}{maxChars ? `/${maxChars}` : ""} characters · {item.requirementId}
+                      </p>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 {!!copy.googleExtensions?.length && (
                   <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-3">
@@ -3522,7 +3853,13 @@ function Page() {
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
+            {assetSaveMessage && (
+              <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800" role="status">
+                {assetSaveMessage}
+              </p>
+            )}
             {assetErrors.length > 0 && (
               <div className="rounded-xl bg-amber-50 p-3">
                 <p className="text-xs font-bold text-amber-900">Some media requirements failed</p>
@@ -3685,12 +4022,21 @@ function Page() {
                     <div className="mt-2 grid gap-2 sm:grid-cols-2">
                       {selectedVariation.googlePack.headlines.map((headline, index) => (
                         <div key={`${index}-${headline}`} className="rounded-lg bg-blue-50 p-3">
-                          <p className="text-[10px] text-blue-700">Headline {index + 1} · {headline.length}/30</p>
+                          <p className="text-[10px] text-blue-700">
+                            Headline {index + 1} · {headline.length}/{selectedVariation.googlePack?.campaignType === "DEMAND_GEN" ? 40 : 30}
+                          </p>
                           <p className="mt-1 text-xs font-medium text-slate-800">{headline}</p>
                         </div>
                       ))}
                     </div>
                   </div>
+                )}
+
+                {(selectedVariation.googlePack.displayPath1 || selectedVariation.googlePack.displayPath2) && (
+                  <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
+                    <strong>Display path:</strong> /{selectedVariation.googlePack.displayPath1}
+                    {selectedVariation.googlePack.displayPath2 ? `/${selectedVariation.googlePack.displayPath2}` : ""}
+                  </p>
                 )}
 
                 {selectedVariation.googlePack.longHeadlines.length > 0 && (
@@ -3789,7 +4135,9 @@ function Page() {
                   </div>
                 )}
 
-                {googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "CAROUSEL" && (
+                {googleCampaignType === "DEMAND_GEN" &&
+                  googleDemandGenFormat === "CAROUSEL" &&
+                  !generatedAssets.some((asset) => asset.capabilityId === "google-demand-gen-carousel") && (
                   <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                     This response does not contain individual carousel card media. Add and review each card image and destination separately before using a carousel campaign.
                   </p>
@@ -3804,6 +4152,9 @@ function Page() {
                   <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-700">Meta Ads creative pack</p>
                   <h3 className="mt-1 font-bold text-slate-900">{selectedVariation.metaPack.format.replaceAll("_", " ")}</h3>
                   <p className="mt-1 text-xs text-slate-500">CTA: {formatCta(selectedVariation.metaPack.callToAction)}</p>
+                  {selectedVariation.metaPack.destinationUrl && (
+                    <p className="mt-1 break-all text-xs text-slate-500">Destination: {selectedVariation.metaPack.destinationUrl}</p>
+                  )}
                 </div>
 
                 <div>
@@ -3811,7 +4162,7 @@ function Page() {
                   <div className="mt-2 space-y-2">
                     {selectedVariation.metaPack.primaryTexts.map((text, index) => (
                       <div key={`${index}-${text}`} className="rounded-lg bg-fuchsia-50 p-3">
-                        <p className="text-[10px] text-fuchsia-700">Option {index + 1}</p>
+                        <p className="text-[10px] text-fuchsia-700">Option {index + 1} · {text.length}/500</p>
                         <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{text}</p>
                       </div>
                     ))}
@@ -3822,13 +4173,17 @@ function Page() {
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-[10px] font-bold uppercase text-slate-500">Headlines</p>
                     {selectedVariation.metaPack.headlines.map((headline, index) => (
-                      <p key={`${index}-${headline}`} className="mt-1 text-xs text-slate-800">{headline}</p>
+                      <p key={`${index}-${headline}`} className="mt-1 text-xs text-slate-800">
+                        {headline} <span className="text-[10px] text-slate-400">({headline.length}/40)</span>
+                      </p>
                     ))}
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-[10px] font-bold uppercase text-slate-500">Descriptions</p>
                     {selectedVariation.metaPack.descriptions.map((description, index) => (
-                      <p key={`${index}-${description}`} className="mt-1 text-xs text-slate-800">{description}</p>
+                      <p key={`${index}-${description}`} className="mt-1 text-xs text-slate-800">
+                        {description} <span className="text-[10px] text-slate-400">({description.length}/30)</span>
+                      </p>
                     ))}
                   </div>
                 </div>

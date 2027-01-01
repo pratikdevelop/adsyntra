@@ -527,6 +527,7 @@ function calculateAspectRatio(
     { ratio: 9 / 16, label: "9:16" },
     { ratio: 16 / 9, label: "16:9" },
     { ratio: 1.91, label: "1.91:1" },
+    { ratio: 4, label: "4:1" },
   ];
 
   const match = knownRatios.find(

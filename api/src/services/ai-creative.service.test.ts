@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { getAiTaskDefinition } from "../ai/ai-task-registry.js";
+import {
+  getGeneratedCopyLimits,
+  normalizeGeneratedCopy,
+  validateCreativeRequest,
+} from "./ai-creative.service.js";
+
+test("ai-creative.copy task registry allows display paths and carousel card copy fields", () => {
+  const definition = getAiTaskDefinition("ai-creative.copy");
+  for (const field of [
+    "displayPath1",
+    "displayPath2",
+    "cardHeadlines",
+    "cardDescriptions",
+    "cardCallToActions",
+  ]) {
+    assert.ok(
+      definition.allowedOutputFields.includes(field),
+      `Missing ${field} in allowedOutputFields`,
+    );
+  }
+  assert.equal(definition.strictResponseFormat?.type, "json_schema");
+  if (definition.strictResponseFormat?.type === "json_schema") {
+    const props = definition.strictResponseFormat.json_schema.schema.properties as Record<string, unknown>;
+    for (const field of [
+      "displayPath1",
+      "displayPath2",
+      "cardHeadlines",
+      "cardDescriptions",
+      "cardCallToActions",
+    ]) {
+      assert.ok(field in props, `Missing ${field} in strictResponseFormat properties`);
+    }
+  }
+});
+
+test("getGeneratedCopyLimits enforces DOCX and registry limits per provider format", () => {
+  const baseBrief = {
+    prompt: "Promote handmade ceramic mugs for morning coffee lovers.",
+    copyOptionCount: 15 as const,
+  };
+
+  const searchLimits = getGeneratedCopyLimits(
+    baseBrief,
+    {
+      capabilityId: "google-search-responsive-search",
+      platform: "googleAds",
+      campaignType: "SEARCH",
+      adFormat: "RESPONSIVE_SEARCH",
+    },
+    "SEARCH",
+  );
+  assert.equal(searchLimits.headlines, 15);
+  assert.equal(searchLimits.descriptions, 4);
+  assert.equal(searchLimits.headlineMaxCharacters, 30);
+  assert.equal(searchLimits.descriptionMaxCharacters, 90);
+
+  const demandGenLimits = getGeneratedCopyLimits(
+    baseBrief,
+    {
+      capabilityId: "google-demand-gen-single-image",
+      platform: "googleAds",
+      campaignType: "DEMAND_GEN",
+      adFormat: "SINGLE_IMAGE",
+    },
+    "DEMAND_GEN",
+  );
+  assert.equal(demandGenLimits.headlines, 5);
+  assert.equal(demandGenLimits.headlineMaxCharacters, 40);
+
+  const metaSingleLimits = getGeneratedCopyLimits(
+    baseBrief,
+    {
+      capabilityId: "meta-single-image",
+      platform: "metaAds",
+      campaignType: "OBJECTIVE_BASED",
+      adFormat: "SINGLE_IMAGE",
+    },
+    "SEARCH",
+  );
+  assert.equal(metaSingleLimits.primaryTexts, 5);
+  assert.equal(metaSingleLimits.headlines, 5);
+  assert.equal(metaSingleLimits.descriptions, 5);
+  assert.equal(metaSingleLimits.headlineMaxCharacters, 40);
+  assert.equal(metaSingleLimits.descriptionMaxCharacters, 30);
+
+  const metaCarouselLimits = getGeneratedCopyLimits(
+    {
+      ...baseBrief,
+      assetRequests: [
+        {
+          capabilityId: "meta-carousel",
+          requirementId: "meta-carousel-card-images",
+          requestedCount: 4,
+          mediaType: "IMAGE",
+          aspectRatio: "1:1",
+        },
+      ],
+    },
+    {
+      capabilityId: "meta-carousel",
+      platform: "metaAds",
+      campaignType: "OBJECTIVE_BASED",
+      adFormat: "CAROUSEL",
+    },
+    "SEARCH",
+  );
+  assert.equal(metaCarouselLimits.headlines, 0);
+  assert.equal(metaCarouselLimits.descriptions, 0);
+  assert.equal(metaCarouselLimits.cardHeadlines, 4);
+  assert.equal(metaCarouselLimits.cardDescriptions, 4);
+  assert.equal(metaCarouselLimits.cardCallToActions, 4);
+  assert.equal(metaCarouselLimits.cardHeadlineMaxCharacters, 40);
+  assert.equal(metaCarouselLimits.cardDescriptionMaxCharacters, 30);
+});
+
+test("normalizeGeneratedCopy sanitizes display paths and caps character lengths", () => {
+  const limits = getGeneratedCopyLimits(
+    { prompt: "Promote handmade ceramic mugs for morning coffee lovers." },
+    {
+      capabilityId: "google-search-responsive-search",
+      platform: "googleAds",
+      campaignType: "SEARCH",
+      adFormat: "RESPONSIVE_SEARCH",
+    },
+    "SEARCH",
+  );
+
+  const normalized = normalizeGeneratedCopy(
+    {
+      headlines: [
+        "Handcrafted Ceramic Mugs Daily",
+        "This headline is much longer than thirty characters and must fit",
+      ],
+      descriptions: [
+        "Explore wheel-thrown stoneware mugs crafted in small batches for daily coffee.",
+        "Another description that exceeds ninety characters when describing our small-batch stoneware coffee collection.",
+      ],
+      displayPath1: "https://example.com/ceramic/mugs",
+      displayPath2: "/coffee-cups-extra-long/",
+      callToAction: "SHOP_NOW",
+    },
+    true,
+    limits,
+  );
+
+  assert.ok(normalized.headlines.every((h) => h.length <= 30));
+  assert.ok(normalized.descriptions.every((d) => d.length <= 90));
+  assert.ok(normalized.displayPath1 && normalized.displayPath1.length <= 15);
+  assert.ok(!normalized.displayPath1.includes("/"));
+  assert.ok(!normalized.displayPath2 || (!normalized.displayPath2.includes("/") && normalized.displayPath2.length <= 15));
+});
+
+test("validateCreativeRequest enforces business name for PMax AI logo concepts and media mode rules", () => {
+  assert.throws(
+    () =>
+      validateCreativeRequest({
+        prompt: "Create Performance Max creative assets for stoneware mugs.",
+        platforms: ["googleAds"],
+        campaignType: "PERFORMANCE_MAX",
+        creativeKind: "IMAGE",
+        creativeTargets: [
+          {
+            capabilityId: "google-performance-max-asset-group",
+            platform: "googleAds",
+            campaignType: "PERFORMANCE_MAX",
+            adFormat: "ASSET_GROUP",
+          },
+        ],
+        assetRequests: [
+          {
+            capabilityId: "google-performance-max-asset-group",
+            requirementId: "google-pmax-landscape-images",
+            requestedCount: 1,
+            mediaType: "IMAGE",
+            aspectRatio: "1.91:1",
+          },
+          {
+            capabilityId: "google-performance-max-asset-group",
+            requirementId: "google-pmax-square-images",
+            requestedCount: 1,
+            mediaType: "IMAGE",
+            aspectRatio: "1:1",
+          },
+          {
+            capabilityId: "google-performance-max-asset-group",
+            requirementId: "google-pmax-square-logo",
+            requestedCount: 1,
+            mediaType: "IMAGE",
+            aspectRatio: "1:1",
+          },
+        ],
+      }),
+    /Supply a business name before generating an AI logo concept/,
+  );
+
+  assert.throws(
+    () =>
+      validateCreativeRequest({
+        prompt: "Create Meta carousel creative assets for stoneware mugs.",
+        platforms: ["metaAds"],
+        creativeKind: "IMAGE",
+        creativeTargets: [
+          {
+            capabilityId: "meta-carousel",
+            platform: "metaAds",
+            campaignType: "OBJECTIVE_BASED",
+            adFormat: "CAROUSEL",
+          },
+        ],
+        assetRequests: [
+          {
+            capabilityId: "meta-carousel",
+            requirementId: "meta-carousel-card-images",
+            requestedCount: 3,
+            mediaType: "IMAGE",
+            aspectRatio: "16:9",
+          },
+        ],
+      }),
+    /does not support aspect ratio 16:9/,
+  );
+});

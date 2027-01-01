@@ -200,7 +200,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     allowedOutputFields: [
       "headline", "primaryText", "longHeadline", "headlines",
       "longHeadlines", "descriptions", "primaryTexts", "callToAction",
-      "googleCallouts",
+      "googleCallouts", "displayPath1", "displayPath2",
+      "cardHeadlines", "cardDescriptions", "cardCallToActions",
     ],
     strictResponseModels: ["openai/gpt-oss-120b"],
     strictResponseFormat: {
@@ -219,6 +220,17 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
             longHeadlines: { type: "array", items: { type: "string" } },
             descriptions: { type: "array", items: { type: "string" } },
             primaryTexts: { type: "array", items: { type: "string" } },
+            displayPath1: { type: "string" },
+            displayPath2: { type: "string" },
+            cardHeadlines: { type: "array", items: { type: "string" } },
+            cardDescriptions: { type: "array", items: { type: "string" } },
+            cardCallToActions: {
+              type: "array",
+              items: {
+                type: "string",
+                enum: ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"],
+              },
+            },
             callToAction: {
               type: "string",
               enum: ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"],
@@ -233,6 +245,11 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
             "longHeadlines",
             "descriptions",
             "primaryTexts",
+            "displayPath1",
+            "displayPath2",
+            "cardHeadlines",
+            "cardDescriptions",
+            "cardCallToActions",
             "callToAction",
           ],
           additionalProperties: false,

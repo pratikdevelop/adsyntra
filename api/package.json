@@ -25,6 +25,7 @@
     "test:campaign-model": "tsx --test src/models/campaign.model.test.ts",
     "test:asset-provenance": "tsx --test src/services/asset-library.provenance.test.ts",
     "test:ai-creative-references": "tsx --test src/services/ai-creative.references.test.ts",
+    "test:ai-creative-service": "tsx --test src/services/ai-creative.service.test.ts",
     "test:creative-capabilities": "tsx --test src/creative-capabilities/creative-capability.registry.test.ts"
   },
   "keywords": [],

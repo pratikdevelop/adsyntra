@@ -27,8 +27,6 @@ import {
     POLLINATIONS_API_KEY,
     POLLINATIONS_BASE_URL,
     POLLINATIONS_MODEL,
-    POLLINATIONS_TTS_MODEL,
-    POLLINATIONS_MUSIC_MODEL,
     POLLINATIONS_NOLOGO,
 } from "../types/ai-creative.types.js";
 
@@ -100,244 +98,18 @@ class AiCreativeDependencyError extends Error {
     }
 }
 
-function requirePollinationsKey(purpose: "image" | "audio" = "image"): string {
+function requirePollinationsKey(): string {
     const key = POLLINATIONS_API_KEY?.trim();
 
     if (!key) {
         throw new AiCreativeDependencyError(
-            purpose === "audio"
-                ? "AI audio generation is not configured. Add the existing Pollinations API key to the API environment."
-                : "Image generation is temporarily unavailable. Please retry shortly.",
+            "Image generation is temporarily unavailable. Please retry shortly.",
             503,
-            purpose === "audio" ? "AI_AUDIO_PROVIDER_UNAVAILABLE" : "AI_IMAGE_PROVIDER_UNAVAILABLE",
+            "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
 
     return key;
-}
-
-export type PollinationsSpeechVoice =
-    | "alloy"
-    | "echo"
-    | "fable"
-    | "onyx"
-    | "nova"
-    | "shimmer";
-
-export interface GeneratedSpeechAudio {
-    buffer: Buffer;
-    mimeType: "audio/mpeg";
-}
-
-const POLLINATIONS_TTS_VOICES: readonly PollinationsSpeechVoice[] = [
-    "alloy",
-    "echo",
-    "fable",
-    "onyx",
-    "nova",
-    "shimmer",
-];
-
-const MAX_GENERATED_AUDIO_BYTES = 20 * 1024 * 1024;
-
-/**
- * Generate an MP3 voiceover through Pollinations' OpenAI-compatible speech API.
- * The API key is kept server-side and only the resulting audio bytes are sent
- * to the authenticated Creative Studio caller.
- */
-export async function generateSpeechAudio(input: {
-    text: string;
-    voice: string;
-}): Promise<GeneratedSpeechAudio> {
-    const text = typeof input.text === "string" ? input.text.trim() : "";
-    if (!text) {
-        throw new AiCreativeDependencyError(
-            "Enter a voiceover script before generating speech.",
-            400,
-            "AI_SPEECH_TEXT_REQUIRED",
-        );
-    }
-    if (text.length > 4_000) {
-        throw new AiCreativeDependencyError(
-            "Voiceover scripts must be 4,000 characters or fewer.",
-            400,
-            "AI_SPEECH_TEXT_TOO_LONG",
-        );
-    }
-    if (!POLLINATIONS_TTS_VOICES.includes(input.voice as PollinationsSpeechVoice)) {
-        throw new AiCreativeDependencyError(
-            "Choose one of the supported preset voices.",
-            400,
-            "AI_SPEECH_VOICE_UNSUPPORTED",
-        );
-    }
-
-    const apiKey = requirePollinationsKey("audio");
-    try {
-        const response = await axios.post<ArrayBuffer>(
-            `${POLLINATIONS_BASE_URL}/v1/audio/speech`,
-            {
-                model: POLLINATIONS_TTS_MODEL,
-                input: text,
-                voice: input.voice,
-                response_format: "mp3",
-            },
-            {
-                responseType: "arraybuffer",
-                timeout: 90_000,
-                maxContentLength: MAX_GENERATED_AUDIO_BYTES,
-                maxBodyLength: MAX_GENERATED_AUDIO_BYTES,
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    "Content-Type": "application/json",
-                    Accept: "audio/mpeg",
-                },
-            },
-        );
-
-        const contentType = String(response.headers?.["content-type"] ?? "")
-            .split(";")[0]
-            ?.trim()
-            .toLowerCase();
-        if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
-            throw new Error(`Pollinations returned ${contentType || "an unknown content type"} instead of MP3 audio.`);
-        }
-
-        const buffer = Buffer.from(response.data);
-        if (buffer.length < 1_024) {
-            throw new Error("Pollinations returned an empty or incomplete speech recording.");
-        }
-        if (buffer.length > MAX_GENERATED_AUDIO_BYTES) {
-            throw new Error("The generated voiceover is larger than 20 MB.");
-        }
-
-        return {
-            buffer,
-            mimeType: "audio/mpeg",
-        };
-    } catch (error) {
-        if (error instanceof AiCreativeDependencyError) throw error;
-        if (axios.isAxiosError(error)) {
-            const statusCode = error.response?.status === 429 ? 429 : 502;
-            throw new AiCreativeDependencyError(
-                statusCode === 429
-                    ? "The speech provider is rate-limited. Please retry in a moment."
-                    : "The speech provider could not generate this voiceover. Check the Pollinations account/model access and retry.",
-                statusCode,
-                statusCode === 429 ? "AI_SPEECH_RATE_LIMITED" : "AI_SPEECH_PROVIDER_ERROR",
-            );
-        }
-        throw new AiCreativeDependencyError(
-            error instanceof Error ? error.message : "Speech generation failed.",
-            502,
-            "AI_SPEECH_PROVIDER_ERROR",
-        );
-    }
-}
-
-/**
- * Generate instrumental advertising music through Pollinations' OpenAI-compatible
- * audio API. The model and credential stay server-side.
- */
-export async function generateMusicAudio(input: {
-    prompt: string;
-    durationSeconds: 10 | 15 | 20;
-}): Promise<GeneratedSpeechAudio> {
-    const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
-    if (!prompt) {
-        throw new AiCreativeDependencyError(
-            "Describe the instrumental music before generating it.",
-            400,
-            "AI_MUSIC_PROMPT_REQUIRED",
-        );
-    }
-    if (prompt.length > 2_000) {
-        throw new AiCreativeDependencyError(
-            "AI music prompts must be 2,000 characters or fewer.",
-            400,
-            "AI_MUSIC_PROMPT_TOO_LONG",
-        );
-    }
-    if (![10, 15, 20].includes(input.durationSeconds)) {
-        throw new AiCreativeDependencyError(
-            "Choose a 10, 15 or 20 second music duration for Creative Studio.",
-            400,
-            "AI_MUSIC_DURATION_UNSUPPORTED",
-        );
-    }
-
-    const apiKey = requirePollinationsKey("audio");
-    try {
-        const response = await axios.post<ArrayBuffer>(
-            `${POLLINATIONS_BASE_URL}/v1/audio/speech`,
-            {
-                model: POLLINATIONS_MUSIC_MODEL,
-                input: prompt,
-                duration: input.durationSeconds,
-                instrumental: true,
-                response_format: "mp3",
-            },
-            {
-                responseType: "arraybuffer",
-                timeout: 180_000,
-                maxContentLength: MAX_GENERATED_AUDIO_BYTES,
-                maxBodyLength: MAX_GENERATED_AUDIO_BYTES,
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    "Content-Type": "application/json",
-                    Accept: "audio/mpeg",
-                },
-            },
-        );
-
-        const contentType = String(response.headers?.["content-type"] ?? "")
-            .split(";")[0]
-            ?.trim()
-            .toLowerCase();
-        if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
-            throw new Error(`Pollinations returned ${contentType || "an unknown content type"} instead of MP3 audio.`);
-        }
-
-        const buffer = Buffer.from(response.data);
-        if (buffer.length < 1_024) {
-            throw new Error("Pollinations returned an empty or incomplete music track.");
-        }
-        if (buffer.length > MAX_GENERATED_AUDIO_BYTES) {
-            throw new Error("The generated music track is larger than 20 MB.");
-        }
-
-        return { buffer, mimeType: "audio/mpeg" };
-    } catch (error) {
-        if (error instanceof AiCreativeDependencyError) throw error;
-        if (axios.isAxiosError(error)) {
-            const providerStatus = error.response?.status;
-            const statusCode = providerStatus === 402 || providerStatus === 403 || providerStatus === 429
-                ? providerStatus
-                : 502;
-            throw new AiCreativeDependencyError(
-                providerStatus === 403
-                    ? "The Pollinations account does not currently have access to the selected music model."
-                    : providerStatus === 402
-                        ? "The Pollinations account needs available balance or model budget for music generation."
-                        : providerStatus === 429
-                            ? "The music provider is rate-limited. Please retry in a moment."
-                            : "The music provider could not generate this track. Check the Pollinations account/model access and retry.",
-                statusCode,
-                providerStatus === 403
-                    ? "AI_MUSIC_MODEL_ACCESS_DENIED"
-                    : providerStatus === 402
-                        ? "AI_MUSIC_BUDGET_REQUIRED"
-                        : providerStatus === 429
-                            ? "AI_MUSIC_RATE_LIMITED"
-                            : "AI_MUSIC_PROVIDER_ERROR",
-            );
-        }
-        throw new AiCreativeDependencyError(
-            error instanceof Error ? error.message : "Music generation failed.",
-            502,
-            "AI_MUSIC_PROVIDER_ERROR",
-        );
-    }
 }
 
 function isAllowedValue<T extends readonly string[]>(
@@ -696,6 +468,19 @@ function validateCampaignAssetRequests(
             );
         }
 
+        if (
+            (requirement.role === "SQUARE_LOGO" ||
+                requirement.role === "LANDSCAPE_LOGO" ||
+                requirement.role === "LOGO") &&
+            (!isObjectRecord(body.brandContext) ||
+                typeof body.brandContext.businessName !== "string" ||
+                !body.brandContext.businessName.trim())
+        ) {
+            throw new Error(
+                "Supply a business name before generating an AI logo concept.",
+            );
+        }
+
         const requestKey = `${targetId ?? capabilityId}:${requirementId}`;
 
         if (requestKeys.has(requestKey)) {
@@ -765,7 +550,7 @@ function validateCampaignAssetRequests(
     };
 }
 
-function validateCreativeRequest(
+export function validateCreativeRequest(
     body: GenerateCreativeBody,
 ): {
     prompt: string;
@@ -1559,6 +1344,8 @@ async function generateCampaignAssets(input: {
 
                 run: async () => {
                     const instructionBundle = input.instructionBundlesByRequirement.get(
+                        `${request.targetId ?? request.capabilityId}:${request.requirementId}`,
+                    ) ?? input.instructionBundlesByRequirement.get(
                         `${request.capabilityId}:${request.requirementId}`,
                     );
                     if (!instructionBundle) {
@@ -1800,6 +1587,7 @@ function getCarouselCardCount(
     if (target?.adFormat !== "CAROUSEL") return 0;
     const request = brief.assetRequests?.find((item) =>
         item.capabilityId === target.capabilityId &&
+        (target.targetId ? item.targetId === target.targetId : !item.targetId) &&
         item.requirementId.toLowerCase().includes("carousel"),
     );
     return Math.max(2, Math.min(10, Math.trunc(request?.requestedCount ?? 2)));
@@ -1863,7 +1651,7 @@ function getGoogleCopyLimits(
     return { ...empty, headlines: Math.min(optionCount, 5), longHeadlines: Math.min(optionCount, 5), descriptions: Math.min(optionCount, 5) };
 }
 
-function getGeneratedCopyLimits(
+export function getGeneratedCopyLimits(
     brief: GenerateCreativeBody,
     target: CreativeGenerationTarget | undefined,
     campaignType: GoogleCampaignType,
@@ -1928,7 +1716,17 @@ function normalizeAllowedCallToActions(value: unknown, maxItems: number): Allowe
         .slice(0, maxItems);
 }
 
-function normalizeGeneratedCopy(
+function normalizeDisplayPathSegment(value: unknown): string | undefined {
+    const cleaned = String(value ?? "")
+        .trim()
+        .replace(/^https?:\/\/[^/]+/i, "")
+        .replace(/^\/+|\/+$/g, "")
+        .replace(/[/\s]+/g, "-");
+    const fitted = fitAdText(cleaned, 15).replace(/^-+|-+$/g, "");
+    return fitted || undefined;
+}
+
+export function normalizeGeneratedCopy(
     parsed: Record<string, unknown>,
     strictCampaignCopy = false,
     limits: GeneratedCopyLimits = {
@@ -1958,8 +1756,8 @@ function normalizeGeneratedCopy(
         ? requestedCta as AllowedCallToAction
         : "SHOP_NOW";
     const googleCallouts = [...new Set(normalizeStringArray(parsed.googleCallouts, 25, 10))].slice(0, 10);
-    const displayPath1 = fitAdText(String(parsed.displayPath1 ?? "").trim(), 15) || undefined;
-    const displayPath2 = displayPath1 ? (fitAdText(String(parsed.displayPath2 ?? "").trim(), 15) || undefined) : undefined;
+    const displayPath1 = normalizeDisplayPathSegment(parsed.displayPath1);
+    const displayPath2 = displayPath1 ? normalizeDisplayPathSegment(parsed.displayPath2) : undefined;
     const cardHeadlines = normalizeStringArray(parsed.cardHeadlines, limits.cardHeadlineMaxCharacters, limits.cardHeadlines);
     const cardDescriptions = normalizeStringArray(parsed.cardDescriptions, limits.cardDescriptionMaxCharacters, limits.cardDescriptions);
     const cardCallToActions = normalizeAllowedCallToActions(parsed.cardCallToActions, limits.cardCallToActions);
@@ -2024,7 +1822,7 @@ async function generateCopyVariation(
             `You are generating copy exclusively for ${platformName}. Do not produce copy for another platform.`,
             `Selected campaign type: ${target.campaignType}. Selected objective: ${objective}. Selected ad format: ${target.adFormat}.`,
             target.platform === "googleAds"
-                ? "Use Google Ads asset conventions. Headline text must fit 30 characters and description text must fit 90 characters. Keep each asset independently useful."
+                ? `Use Google Ads asset conventions. Headline text must fit ${copyLimits.headlineMaxCharacters} characters and description text must fit ${copyLimits.descriptionMaxCharacters} characters. Keep each asset independently useful.`
                 : "Use Facebook and Instagram ad conventions. Primary text should be natural and mobile-scannable; headlines and descriptions must be concise and specific to the supplied offer.",
             "The following active instruction-library content is authoritative campaign guidance. Apply only guidance relevant to the selected platform, campaign, objective and format:",
             dynamicInstructions?.trim() || "No additional instruction text was returned.",
@@ -2035,16 +1833,16 @@ async function generateCopyVariation(
             capability?.textFields.filter((field) => field.source === "AI_GENERATED").map((field) => field.id) ?? [],
         );
         const fieldInstructions = [
-            ...(generatedFieldIds.has("headlines") ? [`Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options, each max 30 characters.`] : []),
+            ...(generatedFieldIds.has("headlines") ? [`Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options, each max ${copyLimits.headlineMaxCharacters} characters.`] : []),
             ...(generatedFieldIds.has("long_headline") || generatedFieldIds.has("long_headlines") ? [`Return longHeadline as the first example and longHeadlines as exactly ${copyLimits.longHeadlines} distinct options, each max 90 characters.`] : []),
-            ...(generatedFieldIds.has("descriptions") ? [`Return descriptions as exactly ${copyLimits.descriptions} distinct options, each max 90 characters.`] : []),
+            ...(generatedFieldIds.has("descriptions") ? [`Return descriptions as exactly ${copyLimits.descriptions} distinct options, each max ${copyLimits.descriptionMaxCharacters} characters.`] : []),
             ...(generatedFieldIds.has("primary_texts") ? [`Return primaryText as the first example and primaryTexts as exactly ${copyLimits.primaryTexts} distinct options, each max 500 characters.`] : []),
             ...(generatedFieldIds.has("root_primary_text") ? ["Return one root primary text in primaryTexts, maximum 500 characters."] : []),
             ...(generatedFieldIds.has("call_to_action") ? ["Return callToAction as exactly one of SHOP_NOW, LEARN_MORE, SIGN_UP, CONTACT_US, DOWNLOAD."] : []),
             ...(generatedFieldIds.has("display_path_1") ? ["Return an optional displayPath1 of at most 15 characters. Use only a short path segment without slash or domain."] : []),
             ...(generatedFieldIds.has("display_path_2") ? ["Return an optional displayPath2 of at most 15 characters, only when displayPath1 is also provided; otherwise leave both empty."] : []),
-            ...(generatedFieldIds.has("card_headlines") ? [`Return exactly ${copyLimits.cardHeadlines} cardHeadlines in card order, each max 30 characters.`] : []),
-            ...(generatedFieldIds.has("card_descriptions") ? [`Return exactly ${copyLimits.cardDescriptions} cardDescriptions in the same card order, each max 90 characters. If omitted by the provider format, return an empty array.`] : []),
+            ...(generatedFieldIds.has("card_headlines") ? [`Return exactly ${copyLimits.cardHeadlines} cardHeadlines in card order, each max ${copyLimits.cardHeadlineMaxCharacters} characters.`] : []),
+            ...(generatedFieldIds.has("card_descriptions") ? [`Return exactly ${copyLimits.cardDescriptions} cardDescriptions in the same card order, each max ${copyLimits.cardDescriptionMaxCharacters} characters. If omitted by the provider format, return an empty array.`] : []),
             ...(generatedFieldIds.has("card_call_to_action") || generatedFieldIds.has("card_call_to_actions") ? [`Return exactly ${copyLimits.cardCallToActions} cardCallToActions, one per card in card order. Each must be one of SHOP_NOW, LEARN_MORE, SIGN_UP, CONTACT_US, DOWNLOAD; repeated CTA values across cards are allowed.`] : []),
             ...(brief.includeGoogleExtensions && target.platform === "googleAds" ? ["Also return up to 6 factual Google Callouts in googleCallouts, each max 25 characters and based only on verified brief facts; otherwise return []."] : []),
         ].join("\n");
@@ -2242,7 +2040,12 @@ Generate original options that are meaningfully different in angle and wording. 
 
         const parsed = parseGroqJson(raw);
 
-        if (target?.platform === "metaAds") {
+        const requiresCta = target
+            ? findCreativeCapability(target.capabilityId)?.textFields.some(
+                (field) => field.id === "call_to_action" && field.source === "AI_GENERATED",
+            ) ?? false
+            : false;
+        if (requiresCta) {
             const requestedCta = String(parsed.callToAction ?? "")
                 .trim()
                 .toUpperCase();
@@ -2322,7 +2125,7 @@ async function generateCapabilitySpecificCopies(input: {
     const requestedCopyVariations = input.targets.length * input.variationCount;
 
     for (const target of input.targets) {
-        const instructionBundle = input.instructionsByCapability.get(target.capabilityId);
+        const instructionBundle = input.instructionsByCapability.get(target.targetId ?? target.capabilityId);
         if (!instructionBundle) {
             throw new Error(
                 `Dynamic instructions were not resolved for ${target.capabilityId}.`,
@@ -2486,11 +2289,12 @@ function buildInstructionSummary(input: {
 }): CreativeInstructionSummary[] {
     return input.targets.map((target) => {
         const documents = new Map<string, ResolvedAiCreativeInstructionBundle["documents"][number]>();
-        const capabilityBundle = input.targetBundles.get(target.capabilityId);
+        const capabilityBundle = input.targetBundles.get(target.targetId ?? target.capabilityId);
         capabilityBundle?.documents.forEach((document) => documents.set(document.key, document));
 
+        const targetPrefix = `${target.targetId ?? target.capabilityId}:`;
         for (const [key, bundle] of input.requirementBundles.entries()) {
-            if (!key.startsWith(`${target.capabilityId}:`)) continue;
+            if (!key.startsWith(targetPrefix)) continue;
             bundle.documents.forEach((document) => documents.set(document.key, document));
         }
 
@@ -2935,11 +2739,11 @@ export async function generateCreativeVariations(
     // selected by the campaign builder. Requirement bundles include the exact
     // slot-specific instruction document where one is registered.
     const uniqueCreativeTargets = [
-        ...new Map(creativeTargets.map((target) => [target.capabilityId, target])).values(),
+        ...new Map(creativeTargets.map((target) => [target.targetId ?? target.capabilityId, target])).values(),
     ];
     const targetInstructionEntries = await Promise.all(
         uniqueCreativeTargets.map(async (target) => [
-            target.capabilityId,
+            target.targetId ?? target.capabilityId,
             await resolveAiCreativeInstructionBundle(target),
         ] as const),
     );
@@ -2948,7 +2752,9 @@ export async function generateCreativeVariations(
     const requirementInstructionEntries = await Promise.all(
         assetRequests.map(async (assetRequest) => {
             const target = creativeTargets.find(
-                (item) => item.capabilityId === assetRequest.capabilityId,
+                (item) =>
+                    item.capabilityId === assetRequest.capabilityId &&
+                    (assetRequest.targetId ? item.targetId === assetRequest.targetId : !item.targetId),
             );
             if (!target) {
                 throw new Error(
@@ -2956,7 +2762,7 @@ export async function generateCreativeVariations(
                 );
             }
             return [
-                `${assetRequest.capabilityId}:${assetRequest.requirementId}`,
+                `${assetRequest.targetId ?? assetRequest.capabilityId}:${assetRequest.requirementId}`,
                 await resolveAiCreativeInstructionBundle(target, assetRequest.requirementId),
             ] as const;
         }),
@@ -3015,7 +2821,7 @@ export async function generateCreativeVariations(
                     callToAction: "LEARN_MORE" as const,
                 }
                 : await generateCopyVariation(
-                    body,
+                    { ...body, brandContext },
                     campaignType,
                     demandGenFormat,
                     index,
@@ -3389,8 +3195,8 @@ export async function generateCreativeVariations(
     const campaignAssetResult = await generateCampaignAssets({
         generationId,
         prompt,
-        productHint: body.brandContext?.productHint,
-        brandContext: body.brandContext,
+        productHint: brandContext?.productHint,
+        brandContext,
         businessName,
         style,
         creativeTargets,

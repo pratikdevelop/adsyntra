@@ -68,8 +68,18 @@ function wrapText(
   return lines;
 }
 
-function chooseMimeType(): string | undefined {
+export const MOTION_VIDEO_DIMENSIONS: Record<MotionVideoAspectRatio, { width: number; height: number }> = {
+  "16:9": { width: 1280, height: 720 },
+  "9:16": { width: 720, height: 1280 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+};
+
+export function chooseMotionVideoMimeType(): string | undefined {
   // First-release motion renders are video-only and contain no audio track.
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return undefined;
+  }
   const candidates = [
     "video/mp4;codecs=avc1.42E01E",
     "video/mp4",
@@ -224,13 +234,7 @@ function drawMotionFrame(
 export async function renderMotionVideo(options: MotionVideoOptions): Promise<MotionVideoResult> {
   if (typeof window === "undefined" || typeof MediaRecorder === "undefined") throw new Error("This browser does not support in-browser video rendering. Try the latest Chrome, Edge, or Safari.");
   const canvas = document.createElement("canvas");
-  const dimensions: Record<MotionVideoAspectRatio, { width: number; height: number }> = {
-    "16:9": { width: 1280, height: 720 },
-    "9:16": { width: 720, height: 1280 },
-    "1:1": { width: 1080, height: 1080 },
-    "4:5": { width: 1080, height: 1350 },
-  };
-  const { width, height } = dimensions[options.aspectRatio];
+  const { width, height } = MOTION_VIDEO_DIMENSIONS[options.aspectRatio];
   canvas.width = width;
   canvas.height = height;
   if (typeof canvas.captureStream !== "function") throw new Error("This browser cannot record canvas video. Try the latest Chrome, Edge, or Safari.");
@@ -243,9 +247,18 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
   const images = await Promise.all(requestedImageUrls.map(loadImage));
   const durationSeconds = options.durationSeconds ?? 10;
   const recordingStream = canvas.captureStream(30);
+  if (recordingStream.getVideoTracks().length === 0) {
+    recordingStream.getTracks().forEach((track) => track.stop());
+    throw new Error("The browser could not create a video track for motion rendering.");
+  }
+  // Ensure first-release motion renders remain strictly video-only and silent.
+  recordingStream.getAudioTracks().forEach((track) => {
+    track.stop();
+    recordingStream.removeTrack(track);
+  });
   let recorder: MediaRecorder | null = null;
   try {
-    const mimeType = chooseMimeType();
+    const mimeType = chooseMotionVideoMimeType();
     const recorderOptions: MediaRecorderOptions = {
       videoBitsPerSecond: options.aspectRatio === "9:16" ? 3_500_000 : 4_500_000,
       ...(mimeType ? { mimeType } : {}),

@@ -10820,17 +10820,9 @@ async function withGoogleAdsLookup(
             error instanceof GoogleAdsLookupError
                 ? error.statusCode
                 : lookupStatusCode ?? 500;
-        const lookupDetails =
-            error && typeof error === "object" && "details" in error
-                ? (error as { details?: unknown }).details
-                : undefined;
-
         return res.status(statusCode).json({
             success: false,
             message: getErrorMessage(error),
-
-            ...(lookupDetails !== undefined && { details: lookupDetails }),
-
         })
     }
 }
@@ -11237,14 +11229,7 @@ router.get(
 
             return res.status(statusCode).json({
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to retrieve Meta Custom Conversions.",
-                ...(error instanceof MetaCustomConversionLookupError &&
-                    error.details !== undefined && {
-                    details: error.details,
-                }),
+                message: getErrorMessage(error),
             });
         }
     },
@@ -11282,12 +11267,7 @@ router.get(
       console.error("Meta Page post lookup failed:", getErrorMessage(error));
       return res.status(statusCode).json({
         success: false,
-        message: error instanceof Error
-          ? error.message
-          : "Unable to retrieve Facebook Page posts.",
-        ...(error instanceof MetaPagePostLookupError && error.details !== undefined
-          ? { details: error.details }
-          : {}),
+        message: getErrorMessage(error),
       });
     }
   },
@@ -11365,14 +11345,7 @@ router.get(
 
       return res.status(statusCode).json({
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to retrieve Meta Instant Forms.",
-        ...(error instanceof MetaInstantFormLookupError &&
-          error.details !== undefined && {
-            details: error.details,
-          }),
+        message: getErrorMessage(error),
       });
     }
   },
@@ -11443,14 +11416,7 @@ router.get(
 
             return res.status(statusCode).json({
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to retrieve Meta messaging destinations.",
-                ...(error instanceof MetaMessagingDestinationLookupError &&
-                    error.details !== undefined && {
-                        details: error.details,
-                    }),
+                message: getErrorMessage(error),
             });
         }
     },
@@ -11560,14 +11526,7 @@ router.get(
 
             return res.status(statusCode).json({
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to retrieve advertisable Meta applications.",
-                ...(error instanceof MetaAdvertisableApplicationLookupError &&
-                    error.details !== undefined && {
-                        details: error.details,
-                    }),
+                message: getErrorMessage(error),
             });
         }
     },
@@ -12081,8 +12040,7 @@ function sendMetaCommerceLookupError(
         return res.status(error.statusCode).json({
             success: false,
             provider: "metaAds",
-            message: error.message,
-            ...(error.details !== undefined && { details: error.details }),
+            message: getErrorMessage(error),
         });
     }
 

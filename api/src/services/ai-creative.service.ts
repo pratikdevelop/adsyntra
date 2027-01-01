@@ -1421,32 +1421,37 @@ async function generateCampaignAssets(input: {
                                 direction: "Closing frame: show a distinct final hero composition of the same offering, composed for a clean ending. Keep space for platform copy outside the video; do not invent text or badges.",
                             },
                         ];
-                        const frameResults = await Promise.allSettled(
-                            storyboard.map((scene, sceneIndex) => generateImageQueued(
-                                [
-                                    composedPrompt,
-                                    `VIDEO STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.title}.`,
-                                    scene.direction,
-                                    "Maintain the same product identity, packaging, materials, color palette and brand cues across all storyboard frames.",
-                                    "Do not render words, captions, logos, prices, promotions, testimonials, ratings, certifications, UI or unsupported claims into the image.",
-                                ].join("\n\n"),
-                                request.aspectRatio,
-                                (seed + sceneIndex * 1_000_033) % 2_147_483_647,
-                                input.brandContext?.referenceImageUrls,
-                                input.userId,
-                                `${input.generationId}:${request.capabilityId}:${request.requirementId}:${assetIndex}:storyboard:${sceneIndex + 1}`,
-                            )),
+                        const frameResults = await generateStoryboardFramesSequentially(
+                            storyboard,
+                            async (scene, sceneIndex) => {
+                                const frame = await generateImageQueued(
+                                    [
+                                        composedPrompt,
+                                        `VIDEO STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.title}.`,
+                                        scene.direction,
+                                        "Maintain the same product identity, packaging, materials, color palette and brand cues across all storyboard frames.",
+                                        "Do not render words, captions, logos, prices, promotions, testimonials, ratings, certifications, UI or unsupported claims into the image.",
+                                    ].join("\n\n"),
+                                    request.aspectRatio,
+                                    (seed + sceneIndex * 1_000_033) % 2_147_483_647,
+                                    input.brandContext?.referenceImageUrls,
+                                    input.userId,
+                                    `${input.generationId}:${request.capabilityId}:${request.requirementId}:${assetIndex}:storyboard:${sceneIndex + 1}`,
+                                );
+                                if (frame.isPlaceholder) {
+                                    throw new Error("The image provider returned a placeholder instead of a generated image.");
+                                }
+                                return frame;
+                            },
                         );
                         const frameErrors: string[] = [];
-                        frameResults.forEach((frameResult, sceneIndex) => {
-                            if (frameResult.status === "fulfilled" && !frameResult.value.isPlaceholder) {
-                                motionSceneIndexes.push(sceneIndex);
+                        frameResults.forEach((frameResult) => {
+                            if (frameResult.status === "fulfilled") {
+                                motionSceneIndexes.push(frameResult.sceneIndex);
                                 motionSceneMedia.push(frameResult.value);
                             } else {
                                 frameErrors.push(
-                                    frameResult.status === "rejected"
-                                        ? `Frame ${sceneIndex + 1}: ${getErrorMessage(frameResult.reason)}`
-                                        : `Frame ${sceneIndex + 1}: the image provider returned a placeholder instead of a generated image.`,
+                                    `Frame ${frameResult.sceneIndex + 1}: ${getErrorMessage(frameResult.reason)}`,
                                 );
                             }
                         });
@@ -2337,6 +2342,64 @@ function buildInstructionSummary(input: {
 
 // Keep generation requests sequential inside this backend process.
 let pollinationsQueue: Promise<void> = Promise.resolve();
+const POLLINATIONS_TIMEOUT_REPLAY_TIMEOUT_MS = 45_000;
+const POLLINATIONS_TIMEOUT_COOLDOWN_MS = 30_000;
+let pollinationsTimeoutCooldownUntil = 0;
+
+export type SequentialStoryboardFrameResult<TResult> =
+    | { sceneIndex: number; status: "fulfilled"; value: TResult }
+    | { sceneIndex: number; status: "rejected"; reason: unknown };
+
+/**
+ * Generate storyboard frames in order and stop at the first failure.
+ * This prevents a slow/failed first frame from leaving more billable requests
+ * queued behind it.
+ */
+export async function generateStoryboardFramesSequentially<TScene, TResult>(
+    scenes: readonly TScene[],
+    generateFrame: (scene: TScene, sceneIndex: number) => Promise<TResult>,
+): Promise<SequentialStoryboardFrameResult<TResult>[]> {
+    const results: SequentialStoryboardFrameResult<TResult>[] = [];
+    for (let sceneIndex = 0; sceneIndex < scenes.length; sceneIndex += 1) {
+        try {
+            results.push({
+                sceneIndex,
+                status: "fulfilled",
+                value: await generateFrame(scenes[sceneIndex], sceneIndex),
+            });
+        } catch (reason) {
+            results.push({ sceneIndex, status: "rejected", reason });
+            break;
+        }
+    }
+    return results;
+}
+
+function isPollinationsTimeout(error: unknown): boolean {
+    return axios.isAxiosError(error) &&
+        (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT");
+}
+
+/**
+ * Pollinations retains a timed-out generation. Replaying the identical URL,
+ * model and seed can attach to the running job or return its cached result.
+ * Never change the request parameters during this single replay.
+ */
+export async function requestPollinationsImageWithTimeoutReplay<TResult>(
+    request: (timeoutMs: number) => Promise<TResult>,
+    initialTimeoutMs: number,
+    replayTimeoutMs = POLLINATIONS_TIMEOUT_REPLAY_TIMEOUT_MS,
+): Promise<TResult> {
+    try {
+        return await request(initialTimeoutMs);
+    } catch (error) {
+        if (!isPollinationsTimeout(error)) throw error;
+        console.warn(
+            "POLLINATIONS IMAGE TIMEOUT: replaying the identical request once to recover the in-progress or cached generation.",
+        );
+        return request(replayTimeoutMs);
+    }
+}
 
 /**
  * Resolve a model that actually accepts the selected input modalities.
@@ -2427,6 +2490,17 @@ function generateImageQueued(
             // Development placeholders and unsupported providers do not call an external AI service.
             if (IMAGE_PROVIDER !== "pollinations") {
                 return await generateImage(prompt, aspectRatio, seed, referenceImageUrls);
+            }
+            if (Date.now() < pollinationsTimeoutCooldownUntil) {
+                const retryAfterSeconds = Math.max(
+                    1,
+                    Math.ceil((pollinationsTimeoutCooldownUntil - Date.now()) / 1000),
+                );
+                throw new AiCreativeDependencyError(
+                    `Image generation is paused after a provider timeout. Try again in about ${retryAfterSeconds} seconds.`,
+                    503,
+                    "AI_IMAGE_PROVIDER_COOLDOWN",
+                );
             }
             // Fail before charging quota if the external provider is not configured.
             requirePollinationsKey();
@@ -2530,16 +2604,19 @@ async function generateImage(
     });
 
     try {
-        const response: any = await axios.get<ArrayBuffer>(url, {
-            responseType: "arraybuffer",
-            timeout: IMAGE_REQUEST_TIMEOUT,
-            maxContentLength: MAX_IMAGE_BYTES,
-            maxBodyLength: MAX_IMAGE_BYTES,
-            headers: {
-                Accept: "image/png, image/jpeg",
-                Authorization: `Bearer ${apiKey}`,
-            },
-        });
+        const response: any = await requestPollinationsImageWithTimeoutReplay(
+            (timeoutMs) => axios.get<ArrayBuffer>(url, {
+                responseType: "arraybuffer",
+                timeout: timeoutMs,
+                maxContentLength: MAX_IMAGE_BYTES,
+                maxBodyLength: MAX_IMAGE_BYTES,
+                headers: {
+                    Accept: "image/png, image/jpeg",
+                    Authorization: `Bearer ${apiKey}`,
+                },
+            }),
+            IMAGE_REQUEST_TIMEOUT,
+        );
 
         const contentType = String(
             response?.headers?.["content-type"],
@@ -2605,17 +2682,26 @@ async function generateImage(
         };
     } catch (error) {
         if (axios.isAxiosError(error)) {
+            const timedOut = isPollinationsTimeout(error);
             const diagnostics = getPollinationsErrorDiagnostics(error.response?.data);
             console.error("POLLINATIONS API FAILED:", {
                 status: error.response?.status,
                 errorCode: error.code ?? "POLLINATIONS_REQUEST_FAILED",
+                ...(timedOut ? { timeoutReplayAttempted: true } : {}),
                 ...diagnostics,
             });
 
+            if (timedOut) {
+                pollinationsTimeoutCooldownUntil =
+                    Date.now() + POLLINATIONS_TIMEOUT_COOLDOWN_MS;
+            }
+
             throw new AiCreativeDependencyError(
-                "Image generation is temporarily unavailable. Please retry.",
-                502,
-                "AI_IMAGE_PROVIDER_FAILED",
+                timedOut
+                    ? "Image generation timed out. The same request was retried once to recover the existing generation, but the provider did not return it in time. No further storyboard frames will be requested until the provider recovers."
+                    : "Image generation is temporarily unavailable. Please retry.",
+                503,
+                timedOut ? "AI_IMAGE_PROVIDER_TIMEOUT" : "AI_IMAGE_PROVIDER_FAILED",
             );
         }
 
@@ -2981,26 +3067,33 @@ export async function generateCreativeVariations(
                         },
                     ];
                     try {
-                        const sceneResults = await Promise.allSettled(
-                            scenePlans.map((scene, sceneIndex) => generateImageQueued(
-                                [
-                                    baseMotionPrompt,
-                                    `STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.label}.`,
-                                    scene.direction,
-                                    "This frame belongs to one continuous advertisement. Maintain the same product identity, packaging, materials, colors and brand cues across every frame.",
-                                    "Do not render words, captions, logos, prices, discounts, ratings, testimonials or UI into the image. Text overlays are added separately by AdSyntra.",
-                                ].join("\n\n"),
-                                aspectRatio,
-                                (Date.now() + index * 100_003 + sceneIndex * 1_000_033 + 20_000) % 2_147_483_647,
-                                brandContext?.referenceImageUrls,
-                                userId,
-                                `${generationId}:variation:${index + 1}:storyboard:${sceneIndex + 1}`,
-                            )),
+                        const sceneResults = await generateStoryboardFramesSequentially(
+                            scenePlans,
+                            async (scene, sceneIndex) => {
+                                const frame = await generateImageQueued(
+                                    [
+                                        baseMotionPrompt,
+                                        `STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.label}.`,
+                                        scene.direction,
+                                        "This frame belongs to one continuous advertisement. Maintain the same product identity, packaging, materials, colors and brand cues across every frame.",
+                                        "Do not render words, captions, logos, prices, discounts, ratings, testimonials or UI into the image. Text overlays are added separately by AdSyntra.",
+                                    ].join("\n\n"),
+                                    aspectRatio,
+                                    (Date.now() + index * 100_003 + sceneIndex * 1_000_033 + 20_000) % 2_147_483_647,
+                                    brandContext?.referenceImageUrls,
+                                    userId,
+                                    `${generationId}:variation:${index + 1}:storyboard:${sceneIndex + 1}`,
+                                );
+                                if (frame.isPlaceholder) {
+                                    throw new Error("The image provider returned a placeholder instead of a generated image.");
+                                }
+                                return frame;
+                            },
                         );
                         const sceneErrors: string[] = [];
                         sceneResults.forEach((result) => {
                             if (result.status === "fulfilled") {
-                                if (!result.value.isPlaceholder) motionSceneMedia.push(result.value);
+                                motionSceneMedia.push(result.value);
                             } else {
                                 sceneErrors.push(getErrorMessage(result.reason));
                             }

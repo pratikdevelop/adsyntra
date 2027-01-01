@@ -5,9 +5,11 @@ import { getAiTaskDefinition } from "../ai/ai-task-registry.js";
 import { findCreativeCapability } from "../creative-capabilities/creative-capability.registry.js";
 import {
   buildPollinationsImageParams,
+  generateStoryboardFramesSequentially,
   getGeneratedCopyLimits,
   normalizeGeneratedCopy,
   resolvePollinationsImageModel,
+  requestPollinationsImageWithTimeoutReplay,
   validateCreativeRequest,
 } from "./ai-creative.service.js";
 
@@ -57,6 +59,65 @@ test("Pollinations image requests use supported query params and preserve refere
     seed: 12345,
   });
   assert.equal(textOnlyParams.has("image"), false);
+});
+
+test("Pollinations timeout replay repeats one identical request and returns the cached result", async () => {
+  const timeouts: number[] = [];
+  let attempt = 0;
+  const result = await requestPollinationsImageWithTimeoutReplay(
+    async (timeoutMs) => {
+      timeouts.push(timeoutMs);
+      attempt += 1;
+      if (attempt === 1) {
+        const error = new Error("timeout") as Error & { code: string; isAxiosError: boolean };
+        error.code = "ECONNABORTED";
+        error.isAxiosError = true;
+        throw error;
+      }
+      return "cached-image";
+    },
+    90_000,
+    45_000,
+  );
+
+  assert.equal(result, "cached-image");
+  assert.equal(attempt, 2);
+  assert.deepEqual(timeouts, [90_000, 45_000]);
+});
+
+test("Pollinations timeout replay does not retry non-timeout provider errors", async () => {
+  let attempts = 0;
+  await assert.rejects(
+    requestPollinationsImageWithTimeoutReplay(async () => {
+      attempts += 1;
+      const error = new Error("bad request") as Error & { code: string; isAxiosError: boolean };
+      error.code = "ERR_BAD_REQUEST";
+      error.isAxiosError = true;
+      throw error;
+    }, 90_000, 45_000),
+    /bad request/,
+  );
+  assert.equal(attempts, 1);
+});
+
+test("storyboard generation stops after the first failed frame", async () => {
+  const requestedFrames: number[] = [];
+  const results = await generateStoryboardFramesSequentially(
+    ["opening", "middle", "closing"],
+    async (scene, index) => {
+      requestedFrames.push(index);
+      if (scene === "middle") throw new Error("provider timeout");
+      return `frame:${scene}`;
+    },
+  );
+
+  assert.deepEqual(requestedFrames, [0, 1]);
+  assert.deepEqual(
+    results.map((result) => result.status),
+    ["fulfilled", "rejected"],
+  );
+  assert.equal(results[0].sceneIndex, 0);
+  assert.equal(results[1].sceneIndex, 1);
 });
 
 test("ai-creative.copy task registry allows display paths and carousel card copy fields", () => {

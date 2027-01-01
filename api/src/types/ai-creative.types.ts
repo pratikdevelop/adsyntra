@@ -80,7 +80,8 @@ export const POLLINATIONS_MUSIC_MODEL = (
   process.env.POLLINATIONS_MUSIC_MODEL || "elevenlabs/music-v2.5"
 ).trim();
 
-export const IMAGE_REQUEST_TIMEOUT = 120_000;
+// Bound the provider wait; timeout recovery performs one shorter identical-request replay.
+export const IMAGE_REQUEST_TIMEOUT = 90_000;
 
 export const GROQ_REQUEST_TIMEOUT = 45_000;
 

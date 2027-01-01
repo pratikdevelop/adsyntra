@@ -68,6 +68,8 @@ test("missing metrics are not interpreted as zero and produce an inconclusive qu
   const result = analyzeCampaignPerformance(current, snapshot());
   assert.equal(result.findings.some((item) => item.confidence === "inconclusive"), true);
   assert.equal(result.findings.some((item) => item.title.includes("Click-through rate")), false);
+  assert.equal(result.coverage.complete, false);
+  assert.match(result.coverage.reasons.join(" "), /Core campaign metrics are unavailable/);
 });
 
 test("does not emit material efficiency recommendations for low-volume samples", () => {
@@ -109,6 +111,38 @@ test("attribution changes preserve non-conversion findings but withhold CPA and 
   assert.match(result.coverage.reasons.join(" "), /Attribution settings differ/);
 });
 
+test("attribution report-time differences prevent conversion-efficiency recommendations", () => {
+  const current = snapshot({
+    provider: "metaAds",
+    metrics: { ...snapshot().metrics, cpa: 100, roas: 2 },
+    period: {
+      ...period("2026-12-08", "2026-12-14"),
+      source: {
+        endpoint: "Meta Marketing API campaign Insights",
+        metricLevel: "campaign",
+        apiVersion: "v26",
+        attributionReportTime: "conversion",
+      },
+    },
+  });
+  const previous = snapshot({
+    provider: "metaAds",
+    metrics: { ...snapshot().metrics, cpa: 50, roas: 4 },
+    period: {
+      ...period("2026-12-01", "2026-12-07"),
+      source: {
+        endpoint: "Meta Marketing API campaign Insights",
+        metricLevel: "campaign",
+        apiVersion: "v26",
+        attributionReportTime: "impression",
+      },
+    },
+  });
+  const result = analyzeCampaignPerformance(current, previous);
+  assert.equal(result.recommendations.some((item) => item.category === "efficiency"), false);
+  assert.match(result.coverage.reasons.join(" "), /report-time modes differ/);
+});
+
 test("partial provider data prevents recommendations and marks report coverage incomplete", () => {
   const current = snapshot({
     partial: true,
@@ -132,4 +166,8 @@ test("does not compare conversion efficiency when currencies or attribution sett
   const result = analyzeCampaignPerformance(current, previous);
   assert.equal(result.recommendations.length, 0);
   assert.equal(result.coverage.complete, false);
+  assert.equal(result.current.metrics.cpa, null);
+  assert.equal(result.current.metrics.roas, null);
+  assert.equal(result.previous.metrics.cpa, null);
+  assert.equal(result.previous.metrics.roas, null);
 });

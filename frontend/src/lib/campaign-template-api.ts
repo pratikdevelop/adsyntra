@@ -17,6 +17,7 @@ export interface CampaignTemplateSearchInput {
   objective?: CampaignTemplateObjective | "ALL";
   query?: string;
   provider?: CampaignTemplateProvider;
+  browseAll?: boolean;
 }
 
 interface CampaignTemplateApiResponse {
@@ -53,6 +54,9 @@ export async function fetchCampaignTemplates(
   }
   if (input.provider) {
     params.set("provider", input.provider);
+  }
+  if (input.browseAll) {
+    params.set("browseAll", "1");
   }
 
   const response = await fetch(`/api/campaign-templates?${params.toString()}`, {

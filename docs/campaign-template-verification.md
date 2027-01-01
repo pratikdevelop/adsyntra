@@ -63,7 +63,10 @@ The remaining sections describe the broader integration checklist. They were not
 - Generate image and copy variations for a template with multiple ads. Check each result retains its Google Ad Group / Meta Ad Set and target ad identity.
 - Save generated images to the private Asset Library, select an existing image, attach it to the intended ad and navigate away/back through the builder. Confirm asset assignments and order remain intact.
 - Try a development placeholder image and an asset owned by another user; both must be rejected.
-- Confirm video generation is not offered while the generation API remains IMAGE-only. Selecting an existing private video for supported Meta Single Video must retain its provider and target ad association.
+- Exercise campaign-aware AI video generation in AI Creative Studio: Google Performance Max produces 16:9, 1:1 and 9:16 video assets; Google Demand Gen Video Responsive produces 16:9, 1:1 and 4:5; Meta Single Video produces one video in the selected supported ratio.
+- Confirm each video is a three-frame, website/business-grounded storyboard rendered locally in the browser. It is not generated live-action footage or a remote text-to-video result. Preview the video and verify it saves to the Asset Library as kind VIDEO; if local rendering fails, the storyboard remains reviewable but must not be saved as a video.
+- Confirm Google PMax/Demand Gen video files are clearly marked as requiring upload to YouTube before they can be selected as Google YouTube Video Assets. Meta video files must be explicitly uploaded to the selected Meta Ad Account during campaign review. These AI-generation changes must not enable any Meta live-creation gate or publish campaigns.
+- Selecting an existing private video for supported Meta Single Video must retain its provider and target ad association.
 
 ## Meta Carousel and recovery
 

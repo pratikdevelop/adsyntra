@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@clerk/nextjs";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+const API_BASE_URL = getClientApiBaseUrl();
 const GOOGLE_ADS_SIGNUP_URL = "https://ads.google.com/home/";
 const GOOGLE_ADS_SIGNUP_HELP_URL = "https://support.google.com/google-ads/answer/6366720?hl=en";
 

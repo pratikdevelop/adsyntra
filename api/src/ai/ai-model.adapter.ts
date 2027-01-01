@@ -112,7 +112,13 @@ export interface AiModelRequest {
   feature?: string;
   userId?: string;
   requestId?: string;
+  taskId?: string;
+  promptId?: string;
+  promptVersion?: string;
 }
+
+/** Request shape accepted by generateJson(); kept as a named export for callers that inject it. */
+export type AiJsonRequest = AiModelRequest;
 
 export interface AiModelCompletion {
   content: string;
@@ -135,7 +141,7 @@ export function getAiTextModel(): string {
 }
 
 export function isAiModelConfigured(): boolean {
-  return Boolean(transportOverride) || Boolean(process.env.GROQ_API_KEY?.trim());
+  return Boolean(transportOverride) || getGroqApiKeys().length > 0;
 }
 
 export function isAiModelTimeout(error: unknown): boolean {
@@ -150,7 +156,175 @@ export function isAiModelTimeout(error: unknown): boolean {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value) && !Buffer.isBuffer(value);
+}
+
+function parseErrorPayload(raw: unknown): { data: Record<string, unknown>; text: string } {
+  if (isRecord(raw)) {
+    return { data: raw, text: "" };
+  }
+  const text = Buffer.isBuffer(raw)
+    ? raw.toString("utf8").slice(0, 2_000)
+    : typeof raw === "string"
+      ? raw.slice(0, 2_000)
+      : "";
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isRecord(parsed)) {
+        return { data: parsed, text };
+      }
+    } catch {
+      // Fall back to plain-text inspection below.
+    }
+  }
+  return { data: {}, text };
+}
+
+/** Splits comma-, semicolon-, or newline-separated API keys, trims quotes/whitespace, and deduplicates. */
+export function parseApiKeys(value: string | undefined): string[] {
+  if (!value) return [];
+  return [...new Set(
+    value
+      .split(/[,;\r\n]+/)
+      .map((key) => key.trim().replace(/^["']+|["']+$/g, "").trim())
+      .filter(Boolean),
+  )];
+}
+
+/** Collects deduplicated API keys from the given environment variable names in priority order. */
+export function getEnvApiKeys(envVarNames: readonly string[]): string[] {
+  const keys: string[] = [];
+  for (const name of envVarNames) {
+    keys.push(...parseApiKeys(process.env[name]));
+  }
+  return [...new Set(keys)];
+}
+
+export function parseGroqApiKeys(value: string | undefined): string[] {
+  return parseApiKeys(value);
+}
+
+export function getGroqApiKeys(): string[] {
+  return getEnvApiKeys(["GROQ_API_KEYS", "GROQ_API_KEY"]);
+}
+
+const FALLBACK_ELIGIBLE_ERROR_CODES = new Set([
+  "insufficient_quota",
+  "billing_hard_limit_reached",
+  "credits_exhausted",
+  "rate_limit_exceeded",
+  "tokens_per_day",
+  "requests_per_day",
+  "tokens_per_minute",
+  "requests_per_minute",
+  "daily_limit_exceeded",
+  "account_deactivated",
+  "organization_restricted",
+  "invalid_api_key",
+]);
+
+const FALLBACK_ELIGIBLE_STATUS_LIMIT_MESSAGE_PATTERN =
+  /(?:tokens? per (?:minute|day)|\btpm\b|\btpd\b|requests? per (?:minute|day)|\brpm\b|\brpd\b|rate.?limit|too many requests|quota|credit balance|insufficient credits|insufficient balance|billing (?:hard )?limit|spend limit|usage limit|account limit|daily limit|limit (?:reached|exceeded)|exceeded your)/i;
+
+const FALLBACK_ELIGIBLE_GENERAL_MESSAGE_PATTERN =
+  /(?:insufficient_quota|rate_limit_exceeded|rate.?limit|too many requests|tokens? per (?:minute|day)|requests? per (?:minute|day)|billing (?:hard )?limit|spend limit|usage limit|account limit|daily limit|credits? (?:are )?(?:exhausted|depleted)|insufficient credits|insufficient balance|payment required|invalid api key|account (?:deactivated|suspended|restricted)|organization (?:restricted|suspended))/i;
+
+/** Returns true when a provider error indicates key-level quota, billing, auth, or rate-limit exhaustion. */
+export function isApiKeyFallbackEligible(error: unknown): boolean {
+  const outer = isRecord(error) ? error : {};
+  const response = isRecord(outer.response) ? outer.response : {};
+  const { data, text: rawDataText } = parseErrorPayload(response.data);
+  const nested = isRecord(data.error) ? data.error : {};
+  const status = typeof response.status === "number"
+    ? response.status
+    : typeof outer.status === "number"
+      ? outer.status
+      : typeof outer.statusCode === "number"
+        ? outer.statusCode
+        : typeof outer.providerStatus === "number"
+          ? outer.providerStatus
+          : undefined;
+  const code = String(nested.code ?? nested.type ?? data.code ?? data.type ?? outer.code ?? "").toLowerCase();
+  const message = [nested.message, data.message, outer.providerMessage, outer.message, rawDataText]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .join(" ");
+
+  if (FALLBACK_ELIGIBLE_ERROR_CODES.has(code)) return true;
+  if ([401, 402, 403, 429].includes(status ?? 0)) return true;
+  if ([400, 413].includes(status ?? 0) && FALLBACK_ELIGIBLE_STATUS_LIMIT_MESSAGE_PATTERN.test(message)) {
+    return true;
+  }
+  return FALLBACK_ELIGIBLE_GENERAL_MESSAGE_PATTERN.test(message);
+}
+
+export function isGroqApiKeyFallbackEligible(error: unknown): boolean {
+  return isApiKeyFallbackEligible(error);
+}
+
+export interface ApiKeyFallbackOptions {
+  providerName?: string;
+  startingIndex?: number;
+  onActiveKeyIndexChange?: (nextIndex: number) => void;
+  onMissingKeys?: () => Error;
+}
+
+/**
+ * Runs a provider request across configured API keys, switching immediately to the next key
+ * when an account, quota, billing, auth, or rate-limit error occurs.
+ */
+export async function executeRequestWithApiKeyFallback<T>(
+  apiKeys: string[],
+  request: (apiKey: string) => Promise<T>,
+  options: ApiKeyFallbackOptions = {},
+): Promise<T> {
+  const keys = [...new Set(apiKeys.map((key) => key.trim().replace(/^["']+|["']+$/g, "").trim()).filter(Boolean))];
+  if (!keys.length) {
+    throw options.onMissingKeys?.() ?? new AiModelError("NOT_CONFIGURED", "AI text generation is temporarily unavailable.");
+  }
+  const startingIndex = options.startingIndex ?? 0;
+  const initialIndex = ((startingIndex % keys.length) + keys.length) % keys.length;
+  let lastError: unknown;
+  for (let offset = 0; offset < keys.length; offset += 1) {
+    const keyIndex = (initialIndex + offset) % keys.length;
+    try {
+      const result = await request(keys[keyIndex]!);
+      options.onActiveKeyIndexChange?.(keyIndex);
+      return result;
+    } catch (error) {
+      lastError = error;
+      if (!isApiKeyFallbackEligible(error)) throw error;
+      const nextIndex = (keyIndex + 1) % keys.length;
+      options.onActiveKeyIndexChange?.(nextIndex);
+      if (offset + 1 < keys.length) {
+        console.warn(JSON.stringify({
+          event: "ai_api_key_rotated",
+          provider: options.providerName ?? "ai",
+          fromKeyIndex: keyIndex,
+          toKeyIndex: nextIndex,
+          totalKeys: keys.length,
+        }));
+      }
+    }
+  }
+  throw lastError;
+}
+
+let preferredGroqApiKeyIndex = 0;
+
+export async function executeGroqRequestWithApiKeyFallback<T>(
+  apiKeys: string[],
+  request: (apiKey: string) => Promise<T>,
+  startingIndex = preferredGroqApiKeyIndex,
+): Promise<T> {
+  return executeRequestWithApiKeyFallback(apiKeys, request, {
+    providerName: "groq",
+    startingIndex,
+    onActiveKeyIndexChange: (nextIndex) => {
+      preferredGroqApiKeyIndex = nextIndex;
+    },
+  });
 }
 
 function readUsage(value: unknown): AiModelUsage {
@@ -219,43 +393,33 @@ function normalizeCompletion(raw: unknown): {
 }
 
 async function groqTransport(request: AiModelTransportRequest): Promise<unknown> {
-  const apiKey = process.env.GROQ_API_KEY?.trim();
-  if (!apiKey) {
-    throw new AiModelError(
-      "NOT_CONFIGURED",
-      "AI text generation is temporarily unavailable.",
-    );
-  }
-  const body: Record<string, unknown> = {
-    model: request.model,
-    messages: [
-      { role: "system", content: request.system },
-      { role: "user", content: request.user },
-    ],
-    ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
-    [request.maxTokenField]: request.maxTokens,
-    response_format: request.responseFormat,
-    ...(request.reasoning?.effort
-      ? { reasoning_effort: request.reasoning.effort }
-      : {}),
-    ...(request.reasoning?.format
-      ? { reasoning_format: request.reasoning.format }
-      : {}),
-    ...(request.reasoning?.include !== undefined
-      ? { include_reasoning: request.reasoning.include }
-      : {}),
-  };
-  return axios.post(
-    `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
-    body,
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
+  const apiKeys = getGroqApiKeys();
+  return executeGroqRequestWithApiKeyFallback(apiKeys, async (apiKey) => {
+    const body: Record<string, unknown> = {
+      model: request.model,
+      messages: [
+        { role: "system", content: request.system },
+        { role: "user", content: request.user },
+      ],
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+      [request.maxTokenField]: request.maxTokens,
+      response_format: request.responseFormat,
+      ...(request.reasoning?.effort ? { reasoning_effort: request.reasoning.effort } : {}),
+      ...(request.reasoning?.format ? { reasoning_format: request.reasoning.format } : {}),
+      ...(request.reasoning?.include !== undefined ? { include_reasoning: request.reasoning.include } : {}),
+    };
+    return axios.post(
+      `${GROQ_BASE_URL.replace(/\/+$/, "")}/chat/completions`,
+      body,
+      {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        timeout: request.timeoutMs,
       },
-      timeout: request.timeoutMs,
-    },
-  );
+    );
+  });
 }
 
 function hashUserId(userId: string | undefined): string | null {
@@ -268,6 +432,9 @@ function logModelCall(input: {
   requestId: string;
   feature: string;
   userId?: string;
+  taskId?: string;
+  promptId?: string;
+  promptVersion?: string;
   model: string;
   latencyMs: number;
   outcome: string;
@@ -280,6 +447,9 @@ function logModelCall(input: {
     event: "ai_model_call",
     requestId: input.requestId,
     feature: input.feature,
+    taskId: input.taskId ?? null,
+    promptId: input.promptId ?? null,
+    promptVersion: input.promptVersion ?? null,
     userIdHash: hashUserId(input.userId),
     model: input.model,
     latencyMs: input.latencyMs,
@@ -351,7 +521,7 @@ export async function generateChatCompletion(
   let completion: ReturnType<typeof normalizeCompletion> | undefined;
 
   try {
-    if (!requestTransport && !transportOverride && !process.env.GROQ_API_KEY?.trim()) {
+    if (!requestTransport && !transportOverride && getGroqApiKeys().length === 0) {
       throw new AiModelError(
         "NOT_CONFIGURED",
         "AI text generation is temporarily unavailable.",
@@ -399,6 +569,9 @@ export async function generateChatCompletion(
       requestId,
       feature,
       userId: request.userId,
+      taskId: request.taskId,
+      promptId: request.promptId,
+      promptVersion: request.promptVersion,
       model,
       latencyMs: Date.now() - startedAt,
       outcome: "success",
@@ -427,6 +600,9 @@ export async function generateChatCompletion(
       requestId,
       feature,
       userId: request.userId,
+      taskId: request.taskId,
+      promptId: request.promptId,
+      promptVersion: request.promptVersion,
       model,
       latencyMs: Date.now() - startedAt,
       outcome,
@@ -457,7 +633,7 @@ export async function generateJsonText(request: AiModelRequest): Promise<string>
 }
 
 /** Returns parsed JSON. Parsing success does not mean the content is valid. */
-export async function generateJson(request: AiModelRequest): Promise<unknown> {
+export async function generateJson(request: AiJsonRequest): Promise<unknown> {
   const raw = await generateJsonText(request);
   try {
     return JSON.parse(raw);

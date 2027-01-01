@@ -1,3 +1,9 @@
+import {
+  GoogleAdsQuotaCooldownError,
+  parseGoogleAdsRetryDelayMs,
+  runGoogleAdsApiRequest,
+} from "../utils/google-ads-api-request-guard.js";
+
 export type ProviderErrorClass = "retryable" | "terminal" | "rate_limited";
 
 export function classifyProviderHttpError(status: number): ProviderErrorClass {
@@ -8,6 +14,7 @@ export function classifyProviderHttpError(status: number): ProviderErrorClass {
 
 export class ProviderHttpError extends Error {
   readonly errorClass: ProviderErrorClass;
+  readonly statusCode: number;
 
   constructor(
     readonly provider: "googleAds" | "metaAds",
@@ -17,6 +24,7 @@ export class ProviderHttpError extends Error {
   ) {
     super(message);
     this.name = "ProviderHttpError";
+    this.statusCode = httpStatus;
     this.errorClass = classifyProviderHttpError(httpStatus);
   }
 }
@@ -37,6 +45,7 @@ export async function withProviderRetry<T>(
     baseDelayMs?: number;
     getStatus?: (error: unknown) => number | null;
     getRetryAfterSeconds?: (error: unknown) => number | null;
+    shouldRetry?: (error: unknown, status: number | null) => boolean;
   } = {},
 ): Promise<T> {
   const attempts = Math.max(1, options.attempts ?? 3);
@@ -49,6 +58,7 @@ export async function withProviderRetry<T>(
       lastError = error;
       const status = options.getStatus?.(error) ?? null;
       if (status === null || classifyProviderHttpError(status) === "terminal") throw error;
+      if (options.shouldRetry && !options.shouldRetry(error, status)) throw error;
       if (attempt === attempts) throw error;
       const retryAfterSeconds = options.getRetryAfterSeconds?.(error) ?? null;
       const delayMs = retryAfterSeconds === null
@@ -68,13 +78,40 @@ export async function requestProviderResponse(
 ): Promise<Response> {
   const fetcher = options.fetcher ?? fetch;
   return withProviderRetry(async () => {
-    const response = await fetcher(url, init);
+    let response: Response;
+    try {
+      response = provider === "googleAds"
+        ? await runGoogleAdsApiRequest(() => fetcher(url, init))
+        : await fetcher(url, init);
+    } catch (error) {
+      if (provider === "googleAds" && error instanceof GoogleAdsQuotaCooldownError) {
+        throw new ProviderHttpError(
+          provider,
+          429,
+          error.message,
+          error.details.retryAfterSeconds,
+        );
+      }
+      throw error;
+    }
+
     if (!response.ok) {
+      let retryAfterSeconds = parseRetryAfterSeconds(response);
+      let message = `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} returned HTTP ${response.status}.`;
+
+      if (provider === "googleAds" && response.status === 429) {
+        const payload = await response.clone().json().catch(() => null);
+        retryAfterSeconds = Math.ceil(
+          parseGoogleAdsRetryDelayMs(payload, response.headers.get("Retry-After")) / 1_000,
+        );
+        message = `Google Ads developer quota is temporarily exhausted. Retry in approximately ${retryAfterSeconds} seconds.`;
+      }
+
       throw new ProviderHttpError(
         provider,
         response.status,
-        `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} returned HTTP ${response.status}.`,
-        parseRetryAfterSeconds(response),
+        message,
+        retryAfterSeconds,
       );
     }
     return response;
@@ -82,5 +119,10 @@ export async function requestProviderResponse(
     attempts: options.retrySafe ? options.attempts ?? 3 : 1,
     getStatus: (error) => error instanceof ProviderHttpError ? error.httpStatus : null,
     getRetryAfterSeconds: (error) => error instanceof ProviderHttpError ? error.retryAfterSeconds : null,
+    // Google documents explorer/developer quota retry delays in the response
+    // body. Do not immediately retry a rate-limited request; the shared guard
+    // keeps the cooldown for every other Google Ads call in this process.
+    shouldRetry: (error, status) =>
+      !(provider === "googleAds" && status === 429),
   });
 }

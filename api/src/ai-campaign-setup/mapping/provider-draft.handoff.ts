@@ -512,6 +512,38 @@ function mapMetaConfiguration(
     );
   }
 
+  const videoLookupField = providerDraft.fields.find((field) => field.path === "ads[0].creative.video");
+  const videoValue = typeof creativeDraft.video === "string" ? creativeDraft.video.trim() : "";
+  const selectedVideoOption = videoLookupField?.options?.find((option) => option.value === videoValue);
+  let videoThumbnailUrl: string | undefined;
+  if (String(creativeDraft.format ?? "").trim().toUpperCase() === "SINGLE_VIDEO") {
+    if (!videoValue || !/^\d+$/.test(videoValue) || !selectedVideoOption) {
+      throw new ProviderDraftHandoffError(
+        "Select a processed Meta video returned by the currently selected Ad Account.",
+        ["ads[0].creative.video"],
+        400,
+      );
+    }
+    const thumbnailValue = selectedVideoOption.metadata?.thumbnailUrl?.trim() ?? "";
+    try {
+      const thumbnail = new URL(thumbnailValue);
+      if (thumbnail.protocol !== "https:") throw new Error("HTTPS is required.");
+      videoThumbnailUrl = thumbnail.toString();
+    } catch {
+      throw new ProviderDraftHandoffError(
+        "The selected Meta video has no verified HTTPS thumbnail. Refresh the account video list or upload a video and wait for Meta processing to finish.",
+        ["ads[0].creative.video"],
+        409,
+      );
+    }
+  } else if (videoValue) {
+    throw new ProviderDraftHandoffError(
+      "A Meta video asset can only be attached to a Single Video creative.",
+      ["ads[0].creative.video"],
+      400,
+    );
+  }
+
   const creative: Record<string, unknown> = {
     ...(typeof creativeDraft.name === "string" ? { name: creativeDraft.name } : {}),
     ...(typeof identity.pageId === "string" ? { pageId: identity.pageId } : {}),
@@ -526,6 +558,7 @@ function mapMetaConfiguration(
     ...(typeof destination.url === "string" ? { destinationUrl: destination.url } : {}),
     ...(isHttpsImageUrl ? { imageUrl: imageValue } : {}),
     ...(isSelectedMetaAccountImage ? { imageHash: imageValue } : {}),
+    ...(videoValue ? { videoId: videoValue, videoThumbnailUrl } : {}),
   };
 
   configuration.campaign = campaign;

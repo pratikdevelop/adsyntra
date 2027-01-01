@@ -177,7 +177,7 @@ export function evaluateMetaLiveCreationSupport(configurationValue: unknown): Me
       return result(false, "A valid HTTPS Website destination is required for this Meta template.");
     }
   }
-  if (destinationType === "INSTANT_FORM") {
+  if (destinationType?.toUpperCase() === "INSTANT_FORM") {
     const formId = readString(destination, "instantFormId", "instant_form_id") ??
       readString(creative, "instantFormId", "instant_form_id");
     if (!formId || !/^\d+$/.test(formId)) {
@@ -236,7 +236,7 @@ export function evaluateCampaignCreateGate(
     }
     if (
       provider === "googleAds" &&
-      providerCampaignType.trim().toUpperCase() === "APP" &&
+      ["APP", "MULTI_CHANNEL"].includes(providerCampaignType.trim().toUpperCase()) &&
       !validateOnly &&
       process.env.GOOGLE_APP_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true"
     ) {
@@ -256,26 +256,71 @@ export function evaluateCampaignCreateGate(
         allowed: true,
         capability,
         reason: null,
-        warning: `${capability.label} is partially implemented. This request validates configuration only and does not create provider resources. Video and Carousel live paths remain behind separate opt-in flags.${limitationText}`,
+        warning: provider === "metaAds"
+          ? `${capability.label} is partially implemented. This request validates configuration only and does not create provider resources. Video and Carousel live paths remain behind separate opt-in flags.${limitationText}`
+          : `${capability.label} is partially implemented. This request validates configuration only and does not create provider resources.${limitationText}`,
+      };
+    }
+
+    if (
+      provider === "googleAds" &&
+      ["APP", "MULTI_CHANNEL"].includes(providerCampaignType.trim().toUpperCase()) &&
+      process.env.GOOGLE_APP_LIVE_CREATION_ENABLED?.trim().toLowerCase() === "true"
+    ) {
+      return {
+        allowed: true,
+        capability,
+        reason: null,
+        warning: "Google App live campaign creation is enabled via GOOGLE_APP_LIVE_CREATION_ENABLED; provider resource and app-store checks remain enforced.",
       };
     }
 
     if (provider === "metaAds") {
       const configuration = asRecord(configurationValue);
+      const campaign = asRecord(configuration?.campaign);
+      const adSet = asRecord(configuration?.adSet) ?? asRecord(configuration?.ad_set);
       const ad = asRecord(configuration?.ad);
       const creative = asRecord(configuration?.creative) ??
         asRecord(ad?.creativeDraft) ??
         asRecord(ad?.creative_draft);
+      const destination = asRecord(creative?.destination);
+      const promotedObject = asRecord(adSet?.promoted_object) ?? asRecord(adSet?.promotedObject);
       const creativeFormat = (readString(creative, "format", "creativeFormat") ?? "").toUpperCase();
       if (
         creativeFormat === "CATALOG_TEMPLATE" &&
         process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() === "true"
       ) {
+        const buyingType = (readString(campaign, "buyingType", "buying_type") ?? "AUCTION").toUpperCase();
+        const objective = (readString(campaign, "objective") ?? "").toUpperCase();
+        const optimizationGoal = (readString(adSet, "optimization_goal", "optimizationGoal") ?? "").toUpperCase();
+        const destinationType = (
+          readString(adSet, "destination_type", "destinationType") ??
+          readString(destination, "type") ??
+          readString(creative, "destinationType", "destination_type") ??
+          ""
+        ).toUpperCase();
+        const pageId = readString(promotedObject, "page_id", "pageId") ??
+          readString(ad, "pageId", "page_id") ??
+          readString(creative, "pageId", "page_id");
+        if (
+          buyingType === "AUCTION" &&
+          objective === "OUTCOME_SALES" &&
+          optimizationGoal === "LINK_CLICKS" &&
+          destinationType === "WEBSITE" &&
+          Boolean(pageId)
+        ) {
+          return {
+            allowed: true,
+            capability,
+            reason: null,
+            warning: "Meta Catalog Dynamic Product Ads use the separate Catalog/Product Set live-creation gate and retain their own account/resource checks.",
+          };
+        }
         return {
-          allowed: true,
+          allowed: false,
           capability,
-          reason: null,
-          warning: "Meta Catalog Dynamic Product Ads use the separate Catalog/Product Set live-creation gate and retain their own account/resource checks.",
+          reason: "Meta Catalog Dynamic Product Ads live creation requires Auction buying type, OUTCOME_SALES objective, LINK_CLICKS optimization goal, WEBSITE destination, and a Facebook Page ID.",
+          warning: null,
         };
       }
 

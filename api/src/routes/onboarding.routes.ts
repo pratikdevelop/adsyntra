@@ -7,10 +7,10 @@ import { rateLimit } from "express-rate-limit";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import {
   checkAiDraftDailyQuota,
-  recordAiDraftDailyQuotaUsage,
 } from "../ai-campaign-setup/ai-draft-quota.js";
 
 import BusinessProfileModel, { type BusinessProfile } from "../models/business-profile.model.js";
+import { getLatestCurrencyExchangeRate } from "../services/onboarding/currency-exchange-rate.service.js";
 import AdAccountModel from "../models/ad-account.model.js";
 import CampaignModel from "../models/campaign.model.js";
 import {
@@ -21,13 +21,19 @@ import OnboardingRunModel from "../models/onboarding-run.model.js";
 import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
 import { uploadMetaAdsImageAsset } from "../metaadsAPI/services/meta-ads-image-upload.service.js";
+import {
+  uploadMetaAdsVideoAsset,
+  waitForMetaAdsVideoReady,
+} from "../metaadsAPI/services/meta-ads-video-upload.service.js";
 import { discoverMetaAssetReadiness } from "../services/meta-asset-discovery.service.js";
 import { getGoogleAdsAudiences, getGoogleAdsLanguages, searchGoogleAdsLocations } from "../googleadsAPI/services/google-ads-lookups.service.js";
 import { listGoogleAdsAssets } from "../googleadsAPI/services/asset-library.js";
 import { searchMetaDetailedTargeting, searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
 import { listMetaAdsAssets } from "../metaadsAPI/services/asset-library.js";
 import { getAssetContent, syncProviderAsset } from "../services/asset-library.service.js";
+import { getUserConnection } from "../utils/connection-storage.utils.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
+import { computeExistingConnectionsProgress } from "../services/onboarding/onboarding-account-discovery.service.js";
 import {
   parseBusinessProfile,
   type BusinessProfileInput,
@@ -38,6 +44,7 @@ import {
 } from "../services/onboarding/onboarding-run.validation.js";
 import onboardingProviderRoutes from "./onboarding-provider.routes.js";
 import onboardingCreationEligibilityRoutes from "./onboarding-creation-eligibility.routes.js";
+import { upgradeAiCampaignBlueprint } from "../ai-campaign-setup/ai-campaign-setup.validation.js";
 import onboardingProvisioningRoutes from "./onboarding-provisioning.routes.js";
 import {
   aiCampaignSectionContextFingerprint,
@@ -94,15 +101,9 @@ const aiCampaignDraftLimiter = createPerUserAiLimiter({
   message: "Too many AI campaign draft requests. Please wait a moment and try again.",
 });
 
-const providerDraftAssetUploadLimiter = rateLimit({
-  windowMs: 60_000,
+const providerDraftAssetUploadLimiter = createPerUserAiLimiter({
   limit: 8,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many provider asset uploads. Please wait before trying again.",
-  },
+  message: "Too many provider asset uploads. Please wait before trying again.",
 });
 
 function getAuthenticatedUserId(req: Request): string | null {
@@ -268,7 +269,7 @@ async function normalizeOnboardingMetaImage(buffer: Buffer, fileName: string) {
 function appendUploadedAssetOption(
   draft: import("../ai-campaign-setup/mapping/provider-draft.builder.js").ProviderCampaignDraft,
   fieldPath: string,
-  option: { value: string; label: string },
+  option: { value: string; label: string; metadata?: { thumbnailUrl?: string } },
 ) {
   const field = draft.fields.find((item) => item.path === fieldPath);
   if (!field || field.resource !== "ASSET" || field.requirement !== "ACCOUNT_LOOKUP_REQUIRED") {
@@ -714,12 +715,15 @@ async function enrichSelectedAccountDraft(
     name: account.name,
     providerData: account.providerData,
   });
-  const [pixels, customConversions, customAudiences, metaImageAssets] = await Promise.all([
+  const [pixels, customConversions, customAudiences, metaImageAssets, metaVideoAssets] = await Promise.all([
     metaLookup(context, `${context.adAccountId}/adspixels`, "id,name,last_fired_time,creation_time", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/customconversions`, "id,name,custom_event_type,event_source_id,event_source_type,is_archived,is_unavailable", 200).catch(() => []),
     metaLookup(context, `${context.adAccountId}/customaudiences`, "id,name,subtype,operation_status,delivery_status", 200).catch(() => []),
     draft.fields.some((item) => item.path === "ads[0].creative.image")
       ? listMetaAdsAssets(userId, account.externalAccountId, { kind: "IMAGE", limit: 100 }).then((result) => result.assets).catch(() => [])
+      : Promise.resolve([]),
+    draft.fields.some((item) => item.path === "ads[0].creative.video")
+      ? listMetaAdsAssets(userId, account.externalAccountId, { kind: "VIDEO", limit: 100 }).then((result) => result.assets).catch(() => [])
       : Promise.resolve([]),
   ]);
   const metaIncludedValue = draftFieldValue(draft, "adSets[0].targeting.includedGeoLocations");
@@ -814,6 +818,15 @@ async function enrichSelectedAccountDraft(
       };
     })
     .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
+  const metaVideoOptions = metaVideoAssets
+    .filter((item) => item.kind === "VIDEO" && typeof item.videoId === "string" && /^\d+$/.test(item.videoId) &&
+      typeof item.thumbnailUrl === "string" && /^https:\/\//i.test(item.thumbnailUrl))
+    .map((item) => ({
+      value: String(item.videoId),
+      label: [item.name || "Meta account video", item.width && item.height ? item.width + "×" + item.height : "", item.aspectRatio].filter(Boolean).join(" · "),
+      metadata: { thumbnailUrl: String(item.thumbnailUrl) },
+    }))
+    .filter((item, index, all) => all.findIndex((candidate) => candidate.value === item.value) === index);
   const eligiblePages = discovery.pages.items.filter((item) => item.canAdvertise === true);
   const pageOptions = eligiblePages.map((item) => ({ value: item.id, label: `${item.name} · Facebook Page` }));
   const promotedPages = eligiblePages.filter((item) => item.adAccountAssociation === "promoted_under_selected_account");
@@ -825,6 +838,7 @@ async function enrichSelectedAccountDraft(
   let next = applyProviderDraftLookupOptions(draft, [
     { fieldPath: "ads[0].identity.pageId", options: pageOptions, defaultValue: preferredPage, note: discovery.pages.message },
     { fieldPath: "ads[0].creative.image", options: metaImageOptions, defaultValue: undefined, autoSelectSingle: false, note: "Image hashes returned by the selected Meta Ad Account. Choose an image already uploaded to this account; no image upload is performed during onboarding preflight. Upload missing media to the account before returning to this picker." },
+    { fieldPath: "ads[0].creative.video", options: metaVideoOptions, defaultValue: undefined, autoSelectSingle: false, note: "Processed videos returned by the selected Meta Ad Account. Only videos with an HTTPS thumbnail are selectable; the video ID and thumbnail are kept together for the native creative." },
     { fieldPath: "ads[0].identity.instagramActorId", options: instagramOptions, defaultValue: soleOption(instagramOptions), note: discovery.instagramAccounts.message },
     { fieldPath: "ads[0].measurement.pixelOrDatasetId", options: pixelOptions, defaultValue: pixelOptions[0]?.value, note: discovery.pixels.message + " The most recently active eligible Pixel/Dataset is preselected when Meta returns activity metadata." },
     { fieldPath: "adSets[0].targeting.includedGeoResourceIds", options: includedGeoOptions, defaultValue: preselectedMetaIncludedResources, autoSelectSingle: false, note: "Exact, unique City matches for explicitly selected Business Profile locations in the same country are preselected. Review before creation; ambiguous matches remain unselected." },
@@ -1053,6 +1067,119 @@ router.get("/business-profile", async (req: Request, res: Response) => {
   }
 });
 
+router.get(
+  "/business-profile/currency-rate",
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+  async (req: Request, res: Response) => {
+    const clerkUserId = getAuthenticatedUserId(req);
+    if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+    const fromCurrency = String(req.query.from ?? "").trim().toUpperCase();
+    const toCurrency = String(req.query.to ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(fromCurrency) || !/^[A-Z]{3}$/.test(toCurrency)) {
+      return sendError(res, 400, "Provide valid three-letter source and target currency codes.");
+    }
+
+    res.setHeader("Cache-Control", "private, max-age=900");
+    try {
+      const exchangeRate = await getLatestCurrencyExchangeRate(fromCurrency, toCurrency);
+      return res.status(200).json({ success: true, exchangeRate });
+    } catch (error) {
+      console.error("Unable to retrieve a campaign budget exchange rate:", error);
+      return sendError(
+        res,
+        502,
+        "A current exchange rate could not be retrieved. You can still enter the provider account budget manually.",
+      );
+    }
+  },
+);
+
+/**
+ * Fresh Campaign Builder entry point: return only the evidence-backed business
+ * objective from the existing AI blueprint pipeline. This does not create an
+ * onboarding run or persist the generated blueprint.
+ */
+router.post(
+  "/business-profile/ai-objective-recommendation",
+  aiCampaignDraftLimiter,
+  async (req: Request, res: Response) => {
+    const clerkUserId = getAuthenticatedUserId(req);
+    if (!clerkUserId) return sendError(res, 401, "Authentication required.");
+
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
+      if (!profile) {
+        return sendError(res, 409, "Complete and save your Business Profile before requesting an AI objective recommendation.");
+      }
+
+      await checkAiDraftDailyQuota("generation", clerkUserId);
+      const generated = await generateOnboardingAiCampaignDraft({
+        profile: profile as BusinessProfile,
+        requestId: new Types.ObjectId().toString(),
+      });
+      const strategy = generated.blueprint.strategy;
+      const objective = strategy.primaryGoal === "APP_INSTALLS"
+        ? "APP_PROMOTION"
+        : strategy.primaryGoal;
+      const evidenceIds = Array.isArray(strategy.primaryGoalEvidenceIds)
+        ? strategy.primaryGoalEvidenceIds.filter((id): id is string => typeof id === "string")
+        : [];
+      const evidence = evidenceIds.slice(0, 3).map((id) => {
+        const source = generated.blueprint.research.sources?.find((item) => item.id === id);
+        if (typeof source?.title === "string" && source.title.trim()) return source.title.trim();
+        return typeof source?.kind === "string"
+          ? source.kind.replaceAll("_", " ").toLowerCase()
+          : "";
+      }).filter(Boolean);
+      const supportedObjectives = new Set([
+        "SALES",
+        "LEADS",
+        "WEBSITE_TRAFFIC",
+        "BRAND_AWARENESS",
+        "ENGAGEMENT",
+        "APP_PROMOTION",
+      ]);
+      const recommended = supportedObjectives.has(objective) && evidenceIds.length > 0;
+
+      return res.status(200).json({
+        success: true,
+        recommendation: {
+          status: recommended ? "RECOMMENDED" : "NEEDS_MORE_INFORMATION",
+          objective: recommended ? objective : null,
+          rationale: strategy.primaryGoalRationale || "",
+          evidence,
+          unavailableReason: recommended
+            ? null
+            : strategy.primaryGoalRationale ||
+              "The available Business Profile and website evidence did not support a specific campaign objective. Add your product or service, target customer, and purchase or enquiry workflow, then try again.",
+        },
+        metadata: {
+          model: generated.metadata.model,
+          promptVersion: generated.metadata.promptVersion,
+          generatedAt: generated.metadata.generatedAt,
+          researchStatus: generated.metadata.researchStatus,
+        },
+      });
+    } catch (error) {
+      if (error instanceof AiCampaignDraftGenerationError) {
+        if (error.retryAfterSeconds && error.retryAfterSeconds > 0) {
+          res.setHeader("Retry-After", String(Math.ceil(error.retryAfterSeconds)));
+        }
+        return sendError(res, error.statusCode, error.message, error.code);
+      }
+      console.error("Failed to generate a Campaign Builder objective recommendation:", error);
+      return sendError(res, 500, "Unable to generate an AI objective recommendation right now.");
+    }
+  },
+);
+
 async function saveBusinessProfile(req: Request, res: Response) {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
@@ -1155,8 +1282,8 @@ router.post("/runs", async (req: Request, res: Response) => {
       clerkUserId,
       mode: input.mode,
       selectedProviders: [],
-      status: input.mode === "beginner" ? "awaiting_business_profile" : "awaiting_connections",
-      currentStep: input.mode === "beginner" ? "business_profile" : "provider_connection",
+      status: "awaiting_business_profile",
+      currentStep: "business_profile",
       idempotencyKey: input.idempotencyKey,
     });
     return res.status(201).json({ success: true, run, reused: false });
@@ -1201,7 +1328,6 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
     // because the first builder handoff still needs its run ID for consumption.
     const run = await OnboardingRunModel.findOne({
       clerkUserId,
-      mode: "beginner",
       aiCampaignDraft: { $exists: true, $ne: null },
       $or: [
         { "aiCampaignDraftConsumption.providers.googleAds.status": { $exists: false } },
@@ -1247,8 +1373,8 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "AI campaign drafts are unavailable for this onboarding mode.");
     }
 
     // Completing onboarding hands the saved draft off to Campaign Builder.
@@ -1278,20 +1404,26 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       }
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
 
+      const upgradedBlueprint = savedDraft.blueprint
+        ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+        : undefined;
       const recoveredProviderDrafts = recoverSavedProviderDrafts({
         ...savedDraft,
+        ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
         providerDrafts: savedDraft.providerDrafts as AiProviderCampaignDrafts | undefined,
       }, profile as BusinessProfile | null);
-      const recoveredDraft = recoveredProviderDrafts
-        ? {
-            ...savedDraft,
-            providerDrafts: recoveredProviderDrafts,
-            metadata: {
-              ...(savedDraft.metadata ?? {}),
-              generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
-            },
-          }
-        : savedDraft;
+      const recoveredDraft = {
+        ...savedDraft,
+        ...(upgradedBlueprint ? { blueprint: upgradedBlueprint } : {}),
+        ...(recoveredProviderDrafts ? { providerDrafts: recoveredProviderDrafts } : {}),
+        ...(upgradedBlueprint ? {
+          metadata: {
+            ...(savedDraft.metadata ?? {}),
+            schemaVersion: "1.1.0",
+            generatedAt: savedDraft.metadata?.generatedAt ?? new Date().toISOString(),
+          },
+        } : {}),
+      };
       const changed = JSON.stringify(recoveredDraft) !== JSON.stringify(run.aiCampaignDraft);
       if (changed) {
         const savedRun = await OnboardingRunModel.findOneAndUpdate(
@@ -1336,7 +1468,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       {
         _id: req.params.runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
         $or: [
           { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
@@ -1413,7 +1545,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
           businessProfileId: profile._id,
           aiCampaignDraft: generated,
           aiCampaignDraftGeneratedAt: safeGeneratedAt,
-          status: "awaiting_connections",
+          status: claimedRun.status === "awaiting_asset_decisions" ? "awaiting_asset_decisions" : "awaiting_connections",
           currentStep: "ai_campaign_draft",
           aiCampaignDraftGeneration: {
             status: "SUCCEEDED",
@@ -1431,7 +1563,6 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       return sendError(res, 409, "This AI campaign generation lease expired or was replaced. Reload the onboarding session before trying again.");
     }
 
-    await recordAiDraftDailyQuotaUsage("generation", clerkUserId);
     return res.status(200).json({ success: true, draft: savedRun.aiCampaignDraft, reused: false });
   } catch (error) {
     const safeMessage = error instanceof AiCampaignDraftGenerationError
@@ -1498,8 +1629,8 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
   try {
     const initialRun = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).lean().exec();
     if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
-    if (initialRun.mode !== "beginner") {
-      return sendError(res, 409, "AI campaign suggestions can only be retried in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(initialRun.mode)) {
+      return sendError(res, 409, "AI campaign suggestions cannot be retried for this onboarding mode.");
     }
     if (initialRun.status === "completed") {
       return sendError(res, 409, "This onboarding session is already complete.");
@@ -1562,7 +1693,7 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
       {
         _id: runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
         updatedAt: initialRun.updatedAt,
         aiCampaignDraft: { $exists: true, $ne: null },
@@ -1638,7 +1769,12 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
         409,
       );
     }
-    const startingBlueprint = savedDraft.blueprint;
+    const startingBlueprint = upgradeAiCampaignBlueprint(savedDraft.blueprint);
+    const upgradedSavedDraft = {
+      ...savedDraft,
+      blueprint: startingBlueprint,
+      metadata: { ...(savedDraft.metadata ?? {}), schemaVersion: "1.1.0" },
+    };
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
     if (!profile) {
       throw new AiCampaignDraftGenerationError(
@@ -1675,14 +1811,13 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
           409,
         );
       }
-      await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
       return generated;
     };
 
     const targeting = await generateSection("targeting", startingBlueprint);
     const messaging = await generateSection("messaging", targeting.blueprint);
     const retriedAt = new Date().toISOString();
-    const updatedDraft = mergeAiCampaignDraftRetry(savedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
+    const updatedDraft = mergeAiCampaignDraftRetry(upgradedSavedDraft as Parameters<typeof mergeAiCampaignDraftRetry>[0], targeting, messaging, retriedAt);
     const completedAt = new Date();
     const savedRun = await OnboardingRunModel.findOneAndUpdate(
       {
@@ -1825,8 +1960,8 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       clerkUserId,
     }).lean().exec();
     if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
-    if (initialRun.mode !== "beginner") {
-      return sendError(res, 409, "AI section refinement is available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(initialRun.mode)) {
+      return sendError(res, 409, "AI section refinement is unavailable for this onboarding mode.");
     }
     if (initialRun.status === "completed") {
       return sendError(res, 409, "This onboarding session is already complete.");
@@ -1847,7 +1982,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       {
         _id: runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
         aiCampaignDraft: { $exists: true, $ne: null },
         $or: [
@@ -1906,7 +2041,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       refinement: {
         section,
         instruction,
-        existingBlueprint: savedDraft.blueprint,
+        existingBlueprint: upgradeAiCampaignBlueprint(savedDraft.blueprint),
       },
     }, section === "targeting" ? {
       resolveTargetingLocations: (names) =>
@@ -2060,7 +2195,6 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       return sendError(res, 409, "The draft changed while its section was being refined. Reload the latest saved draft; no section was overwritten.");
     }
 
-    await recordAiDraftDailyQuotaUsage("refinement", clerkUserId);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({
       success: true,
@@ -2123,16 +2257,20 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "Selected-account binding is available only for beginner AI campaign setup.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Selected-account binding is unavailable for this onboarding mode.");
     }
 
     const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
       providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
-    const savedBlueprint = savedDraft?.blueprint as AiCampaignBlueprint | undefined;
+    const savedBlueprint = savedDraft?.blueprint
+      ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+      : undefined;
     if (!savedBlueprint || !providerDrafts?.providers) {
       return sendError(res, 409, "Generate the AI campaign draft before resolving connected accounts.");
     }
@@ -2174,7 +2312,7 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
         currency: account.currency,
         timezone: account.timezone,
       });
-      const blueprint = savedDraft.blueprint as AiCampaignBlueprint;
+      const blueprint = savedBlueprint;
       const selectedProviderList = run.selectedProviders ?? [provider];
       const accountDailyBudget = recommendDailyBudget(
         profile as BusinessProfile | null,
@@ -2218,6 +2356,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
 
     const updatedDraft = {
       ...savedDraft,
+      blueprint: savedBlueprint,
+      metadata: { ...(savedDraft?.metadata ?? {}), schemaVersion: "1.1.0" },
       providerDrafts: {
         ...providerDrafts,
         providers: nextProviders,
@@ -2281,15 +2421,20 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "Provider draft editing is available only in the beginner AI campaign setup.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Provider draft editing is unavailable for this onboarding mode.");
     }
 
     const savedDraft = run.aiCampaignDraft as ({
+      blueprint?: AiCampaignBlueprint;
       providerDrafts?: AiProviderCampaignDrafts;
+      metadata?: Record<string, unknown>;
       [key: string]: unknown;
     } | undefined);
     const providerDrafts = savedDraft?.providerDrafts;
+    const savedBlueprint = savedDraft?.blueprint
+      ? upgradeAiCampaignBlueprint(savedDraft.blueprint)
+      : undefined;
     if (!providerDrafts?.providers) {
       return sendError(res, 409, "The provider draft is not available yet. Generate or reload the AI campaign draft first.");
     }
@@ -2330,6 +2475,9 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
         "adSets[0].targeting.audienceThemes",
       ].includes(fieldPath));
     if (shouldRefreshAccountResources) {
+      if (!savedBlueprint) {
+        throw new ProviderDraftFieldUpdateError("The saved AI campaign blueprint is missing. Reload the campaign draft before refreshing account resources.", 409);
+      }
       const profile = await BusinessProfileModel.findOne({ clerkUserId }).lean().exec();
       updatedProviderDraft = await enrichSelectedAccountDraft(
         clerkUserId,
@@ -2342,13 +2490,15 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
           providerData: selectedAccount.providerData as Record<string, unknown> | undefined,
         },
         updatedProviderDraft,
-        (savedDraft as { blueprint: AiCampaignBlueprint }).blueprint,
+        savedBlueprint,
         run.selectedProviders ?? [provider],
         profile as BusinessProfile | null,
       );
     }
     const updatedDraft = {
       ...savedDraft,
+      ...(savedBlueprint ? { blueprint: savedBlueprint } : {}),
+      metadata: { ...(savedDraft?.metadata ?? {}), ...(savedBlueprint ? { schemaVersion: "1.1.0" } : {}) },
       providerDrafts: {
         ...providerDrafts,
         providers: {
@@ -2403,13 +2553,13 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
     return sendError(res, 400, "provider must be googleAds or metaAds.");
   }
   if (typeof body.fieldPath !== "string" || body.fieldPath.length > 160 || !body.fieldPath.trim()) {
-    return sendError(res, 400, "fieldPath must identify a supported provider image field.");
+    return sendError(res, 400, "fieldPath must identify a supported provider media field.");
   }
   if (typeof body.assetId !== "string" || !Types.ObjectId.isValid(body.assetId)) {
     return sendError(res, 400, "assetId must be a valid private Asset Library ID.");
   }
   if (body.confirm !== true) {
-    return sendError(res, 400, "Explicit confirmation is required before uploading a private Asset Library image to a provider account.");
+    return sendError(res, 400, "Explicit confirmation is required before uploading private Asset Library media to a provider account.");
   }
 
   const provider = body.provider as AiCampaignSetupProvider;
@@ -2418,14 +2568,18 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
   if (provider === "googleAds" && !googleFieldType) {
     return sendError(res, 400, "This Google provider draft field does not support private image uploads.");
   }
-  if (provider === "metaAds" && fieldPath !== "ads[0].creative.image") {
-    return sendError(res, 400, "This Meta provider draft field does not support private image uploads.");
+  const isMetaVideoUpload = provider === "metaAds" && fieldPath === "ads[0].creative.video";
+  const isMetaImageUpload = provider === "metaAds" && fieldPath === "ads[0].creative.image";
+  if (provider === "metaAds" && !isMetaImageUpload && !isMetaVideoUpload) {
+    return sendError(res, 400, "This Meta provider draft field does not support private media uploads.");
   }
 
   try {
     const run = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") return sendError(res, 409, "Provider draft asset uploads are available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Provider draft asset uploads are unavailable for this onboarding mode.");
+    }
 
     const savedDraft = run.aiCampaignDraft as ({
       blueprint?: AiCampaignBlueprint;
@@ -2442,10 +2596,20 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
     if (provider === "googleAds" && ["PREVIEW_ONLY", "BLOCKED"].includes(currentProviderDraft.status)) {
       return sendError(res, 409, "Provider media upload is unavailable for a preview-only or blocked Google campaign draft.");
     }
+    if (isMetaVideoUpload && process.env.META_VIDEO_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
+      return sendError(res, 409, "Meta Single Video asset uploads are disabled until META_VIDEO_LIVE_CREATION_ENABLED=true is intentionally enabled for controlled testing.");
+    }
     if (provider === "metaAds") {
       const metaCreativeFormat = String(currentProviderDraft.fields.find((item) => item.path === "ads[0].creative.format")?.value ?? "").toUpperCase();
-      if (currentProviderDraft.liveCreateScope !== "GUARDED_META_SINGLE_IMAGE" || metaCreativeFormat !== "SINGLE_IMAGE") {
-        return sendError(res, 409, "Private image upload is enabled only for the guarded Meta Single Image campaign path.");
+      const expectedFormat = isMetaVideoUpload ? "SINGLE_VIDEO" : "SINGLE_IMAGE";
+      const supportedScope = isMetaVideoUpload
+        ? currentProviderDraft.liveCreateScope === "GUARDED_META_FORMAT"
+        : currentProviderDraft.liveCreateScope === "GUARDED_META_SINGLE_IMAGE" ||
+          currentProviderDraft.liveCreateScope === "GUARDED_META_FORMAT";
+      if (!supportedScope || metaCreativeFormat !== expectedFormat) {
+        return sendError(res, 409, isMetaVideoUpload
+          ? "Private video upload is enabled only for a guarded Meta Single Video campaign path. Check the server's META_VIDEO_LIVE_CREATION_ENABLED gate."
+          : "Private image upload is enabled only for the guarded Meta Single Image campaign path.");
       }
     }
     if (provider === "googleAds" && googleFieldType &&
@@ -2475,24 +2639,75 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
 
     const storedAsset = await getAssetContent(clerkUserId, body.assetId);
     const sourceAsset = storedAsset.asset;
-    if (!["IMAGE", "LOGO"].includes(sourceAsset.kind) || !storedAsset.mimeType.toLowerCase().startsWith("image/")) {
-      return sendError(res, 400, "Choose an image or logo stored in your private Asset Library.");
-    }
-    if (sourceAsset.kind === "LOGO" && sourceAsset.origin === "AI_STUDIO" && sourceAsset.reviewStatus !== "APPROVED") {
-      return sendError(res, 409, "Approve this AI-generated logo in the Asset Library before uploading it to an advertising account.");
-    }
     const expectsLogo = googleFieldType === "LOGO" || googleFieldType === "LANDSCAPE_LOGO";
-    if (provider === "googleAds" && expectsLogo !== (sourceAsset.kind === "LOGO")) {
-      return sendError(res, 400, expectsLogo ? "Choose a LOGO asset for this provider slot." : "Choose an IMAGE asset for this provider slot.");
+    if (isMetaVideoUpload) {
+      if (sourceAsset.kind !== "VIDEO" || !storedAsset.mimeType.toLowerCase().startsWith("video/")) {
+        return sendError(res, 400, "Choose a VIDEO asset stored in your private Asset Library for a Meta Single Video creative.");
+      }
+      if (sourceAsset.origin === "AI_STUDIO" && sourceAsset.reviewStatus !== "APPROVED") {
+        return sendError(res, 409, "Approve this AI-generated video in the Asset Library before uploading it to an advertising account.");
+      }
+    } else {
+      if (!["IMAGE", "LOGO"].includes(sourceAsset.kind) || !storedAsset.mimeType.toLowerCase().startsWith("image/")) {
+        return sendError(res, 400, "Choose an image or logo stored in your private Asset Library.");
+      }
+      if (sourceAsset.kind === "LOGO" && sourceAsset.origin === "AI_STUDIO" && sourceAsset.reviewStatus !== "APPROVED") {
+        return sendError(res, 409, "Approve this AI-generated logo in the Asset Library before uploading it to an advertising account.");
+      }
+      if (provider === "googleAds" && expectsLogo !== (sourceAsset.kind === "LOGO")) {
+        return sendError(res, 400, expectsLogo ? "Choose a LOGO asset for this provider slot." : "Choose an IMAGE asset for this provider slot.");
+      }
     }
 
     const originalBuffer = await readFile(storedAsset.absolutePath);
-    if (!originalBuffer.length) return sendError(res, 400, "The selected Asset Library image is empty.");
+    if (!originalBuffer.length) return sendError(res, 400, "The selected Asset Library media file is empty.");
 
-    let option: { value: string; label: string };
+    let option: { value: string; label: string; metadata?: { thumbnailUrl?: string } };
     let syncWarning: string | null = null;
 
-    if (provider === "googleAds" && googleFieldType) {
+    if (isMetaVideoUpload) {
+      const context = await getMetaAdsCreationContext(clerkUserId, selectedAccount.externalAccountId);
+      const uploaded = await uploadMetaAdsVideoAsset(context, {
+        buffer: originalBuffer,
+        fileName: sourceAsset.originalFileName || sourceAsset.name,
+        mimeType: storedAsset.mimeType,
+        title: sourceAsset.name,
+      });
+      const ready = await waitForMetaAdsVideoReady(context, uploaded.videoId);
+      option = {
+        value: ready.videoId,
+        label: [sourceAsset.name, "Meta video", "processed"].join(" · "),
+        metadata: { thumbnailUrl: ready.thumbnailUrl },
+      };
+      try {
+        await syncProviderAsset({
+          ownerUserId: clerkUserId,
+          name: sourceAsset.name,
+          kind: "VIDEO",
+          provider: "metaAds",
+          accountId: selectedAccount.externalAccountId,
+          accountName: selectedAccount.name,
+          assetId: ready.videoId,
+          assetType: "VIDEO",
+          resourceName: null,
+          mimeType: storedAsset.mimeType,
+          sizeBytes: storedAsset.sizeBytes,
+          width: sourceAsset.width ?? null,
+          height: sourceAsset.height ?? null,
+          aspectRatio: sourceAsset.aspectRatio ?? null,
+          imageHash: null,
+          videoId: ready.videoId,
+          mediaUrl: null,
+          thumbnailUrl: ready.thumbnailUrl,
+          textContent: null,
+          providerCreative: null,
+          providerExtension: null,
+          platformTargets: ["metaAds"],
+        });
+      } catch (error) {
+        syncWarning = error instanceof Error ? error.message : "The Meta video was uploaded but could not be synchronized into the Asset Library.";
+      }
+    } else if (provider === "googleAds" && googleFieldType) {
       const normalized = await normalizeOnboardingGoogleImage(
         originalBuffer,
         sourceAsset.originalFileName || sourceAsset.name,
@@ -2621,14 +2836,22 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       uploadedResource: option,
       draft: savedRun.aiCampaignDraft,
       warning: syncWarning,
-      notice: "The selected private image was uploaded to the currently selected provider account and attached to this draft. No campaign, ad group, Ad Set, creative or ad was created.",
+      notice: "The selected private media asset was uploaded to the currently selected provider account and attached to this draft. No campaign, ad group, Ad Set, creative or ad was created.",
     });
   } catch (error) {
     const statusCode = error && typeof error === "object" && typeof (error as Record<string, unknown>).statusCode === "number"
       ? (error as { statusCode: number }).statusCode
       : 500;
     console.error("AI campaign provider asset upload failed:", error instanceof Error ? error.message : "unknown error");
-    return sendError(res, statusCode, error instanceof Error ? error.message : "Unable to upload this Asset Library image to the selected provider account.");
+    return sendError(
+      res,
+      statusCode,
+      statusCode >= 500
+        ? "Unable to upload this Asset Library media asset to the selected provider account."
+        : error instanceof Error
+          ? error.message
+          : "Unable to upload this Asset Library media asset to the selected provider account.",
+    );
   }
 });
 
@@ -2647,8 +2870,8 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       clerkUserId,
     }).lean().exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "AI provider-draft validation is available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "AI provider-draft validation is unavailable for this onboarding mode.");
     }
 
     const savedDraft = run.aiCampaignDraft as ({
@@ -2671,7 +2894,15 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
         isSelected: true,
         status: "active",
       }).select("externalAccountId").lean().exec();
-      if (!selectedAccount || !boundAccountId || selectedAccount.externalAccountId !== boundAccountId) {
+      if (!selectedAccount || !boundAccountId) {
+        return sendError(
+          res,
+          409,
+          "Connect and select an active " + (provider === "googleAds" ? "Google Ads" : "Meta Ads") +
+            " account before running provider preflight.",
+        );
+      }
+      if (selectedAccount.externalAccountId !== boundAccountId) {
         return sendError(
           res,
           409,
@@ -2681,7 +2912,7 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       }
     }
     const validationRequest = buildProviderDraftValidationRequest({
-      blueprint: savedDraft.blueprint,
+      blueprint: upgradeAiCampaignBlueprint(savedDraft.blueprint),
       providerDrafts: savedDraft.providerDrafts,
       providers,
     });
@@ -2712,11 +2943,17 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
   if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   let input;
+  const hasNonEmptyBody = req.body !== undefined && (
+    typeof req.body !== "object" ||
+    req.body === null ||
+    Array.isArray(req.body) ||
+    Object.keys(req.body).length > 0
+  );
   try {
     input = parseUpdateOnboardingRun(req.body ?? {});
   } catch (error) {
     // An empty body is valid when the user is continuing with the saved platform choices.
-    if (req.body && Object.keys(req.body).length > 0) {
+    if (hasNonEmptyBody) {
       return sendError(res, 400, error instanceof Error ? error.message : "Invalid provider selection.");
     }
     input = {};
@@ -2725,14 +2962,31 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") return sendError(res, 409, "This step is available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Unsupported onboarding mode.");
+    }
+    if (["completed", "failed", "blocked"].includes(run.status)) {
+      return sendError(res, 409, `Onboarding run cannot return to provider connections from status "${run.status}".`);
+    }
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
     if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
     if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
     if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
     run.businessProfileId = profile._id;
-    run.status = "awaiting_connections";
-    run.currentStep = "provider_connection";
+    if (run.mode === "existing_accounts" && (run.selectedProviders ?? []).length > 0) {
+      const existingProgress = await computeExistingConnectionsProgress(
+        clerkUserId,
+        run.selectedProviders,
+        run.discoveredProviders ?? [],
+      );
+      run.connectedProviders = existingProgress.connectedProviders;
+      run.discoveredProviders = existingProgress.discoveredProviders;
+      run.status = existingProgress.progress.status;
+      run.currentStep = existingProgress.progress.currentStep;
+    } else {
+      run.status = "awaiting_connections";
+      run.currentStep = "provider_connection";
+    }
     await run.save();
     return res.status(200).json({ success: true, run });
   } catch (error) {
@@ -2745,21 +2999,37 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
   const clerkUserId = getAuthenticatedUserId(req);
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
   if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
-  if (req.body && Object.keys(req.body).length > 0) return sendError(res, 400, "This completion endpoint does not accept a request body.");
+  if (
+    req.body !== undefined &&
+    (
+      typeof req.body !== "object" ||
+      req.body === null ||
+      Array.isArray(req.body) ||
+      Object.keys(req.body).length > 0
+    )
+  ) {
+    return sendError(res, 400, "This completion endpoint does not accept a request body.");
+  }
 
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") return sendError(res, 409, "Only beginner onboarding can be completed without provider connections.");
+    if (["failed", "blocked"].includes(run.status)) {
+      return sendError(res, 409, `Onboarding run cannot be completed from status "${run.status}".`);
+    }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
+
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Unsupported onboarding mode.");
+    }
     if (
       run.aiCampaignDraftGeneration?.status === "GENERATING" &&
       !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftGeneration)
     ) {
       return sendError(res, 409, "Your AI campaign draft is still being generated. Wait for it to finish before completing onboarding.");
     }
-
-    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
 
     const generationToInvalidate = run.aiCampaignDraftGeneration?.status === "GENERATING"
       ? {
@@ -2776,7 +3046,8 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
       {
         _id: req.params.runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
+        status: { $nin: ["failed", "blocked"] },
         $or: [
           { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
           { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
@@ -2819,7 +3090,25 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     }
 
     const finalRun = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).lean().exec();
-    return res.status(200).json({ success: true, run: finalRun ?? completedRun, connectionsDeferred: true });
+    const resolvedRun = finalRun ?? completedRun;
+    const selected = resolvedRun.selectedProviders ?? [];
+    let connectionsDeferred = true;
+    if (selected.length > 0) {
+      const connection = await getUserConnection(clerkUserId);
+      const allReady = selected.every((provider) => {
+        const providerConn = provider === "google"
+          ? connection?.providers.googleAds
+          : connection?.providers.metaAds;
+        return Boolean(
+          resolvedRun.connectedProviders?.includes(provider) &&
+          resolvedRun.discoveredProviders?.includes(provider) &&
+          providerConn?.connected &&
+          providerConn.selectedAccountId,
+        );
+      });
+      connectionsDeferred = !allReady;
+    }
+    return res.status(200).json({ success: true, run: resolvedRun, connectionsDeferred });
   } catch (error) {
     console.error("Failed to complete beginner onboarding:", error);
     return sendError(res, 500, "Unable to complete onboarding right now.");
@@ -2857,17 +3146,32 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
 
+    if (["completed", "failed", "blocked"].includes(run.status)) {
+      return sendError(res, 409, `Onboarding run cannot be updated after reaching status "${run.status}".`);
+    }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
+    run.businessProfileId = profile._id;
+    if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
+    if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
+
     if (run.mode === "beginner") {
-      const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-      if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
-      run.businessProfileId = profile._id;
-      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
-      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
       run.status = "awaiting_connections";
-      run.currentStep = "ai_campaign_draft";
+      run.currentStep = "provider_connection";
     } else {
-      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
-      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
+      if ((run.selectedProviders ?? []).length === 0) {
+        return sendError(res, 400, "Choose Google Ads, Meta Ads, or both.");
+      }
+      const existingProgress = await computeExistingConnectionsProgress(
+        clerkUserId,
+        run.selectedProviders,
+        run.discoveredProviders ?? [],
+      );
+      run.connectedProviders = existingProgress.connectedProviders;
+      run.discoveredProviders = existingProgress.discoveredProviders;
+      run.status = existingProgress.progress.status;
+      run.currentStep = existingProgress.progress.currentStep;
     }
 
     await run.save();

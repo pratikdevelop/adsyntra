@@ -17,6 +17,7 @@ import aiCreativeRouter from "./routes/ai-creative.routes.js";
 import audiencesRouter from "./routes/audiences.routes.js";
 import overviewRouter from './routes/overview.routes.js';
 import campaignInsightsRouter from "./routes/campaign-insights.routes.js";
+import aiDecisionEventsRouter from "./routes/ai-decision-events.routes.js";
 import conversionsRouter from './routes/conversions.routes.js';
 
 import userSettingsRouter from "./routes/user-settings.routes.js";
@@ -196,6 +197,7 @@ app.use("/api/audiences", audiencesRouter);
 app.use("/api/overview", overviewRouter);
 app.use("/api/campaign-insights", createLimiter("RATE_LIMIT_AI_PER_MIN", 15));
 app.use("/api/campaign-insights", campaignInsightsRouter);
+app.use("/api/ai-decision-events", aiDecisionEventsRouter);
 app.use("/api/conversions", conversionsRouter);
 app.use("/api/user-settings", userSettingsRouter);
 app.use("/api/billing", billingRouter);

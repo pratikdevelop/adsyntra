@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
+import { getServerApiBaseUrl } from "@/lib/api-base-url";
 
 export async function POST(request: Request) {
   try {
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
+    const backendUrl = getServerApiBaseUrl();
     const response = await axios.post(
       `${backendUrl}/api/campaign-templates/keyword-assistance`,
       body,

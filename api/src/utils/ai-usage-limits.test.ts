@@ -6,7 +6,9 @@ import express from "express";
 import { fakeClerkAuth } from "../test-utils/fake-clerk-auth.js";
 import {
   InMemoryAiUsageStore,
+  checkDailyAiQuota,
   consumeDailyAiQuota,
+  purgeDailyAiQuotaForUser,
   createDailyAiQuota,
   createPerUserAiLimiter,
 } from "./ai-usage-limits.js";
@@ -115,4 +117,28 @@ test("consumeDailyAiQuota falls back to the default for invalid env values and n
   const result = await consumeDailyAiQuota("u", { scope: "s", envVar: "X_UNSET", defaultLimit: 1, store: { increment: async () => { throw new Error("down"); } } });
   console.error = original;
   assert.equal(result.allowed, true);
+});
+
+test("daily quota purge removes one owner's hashed counters without affecting another user", async () => {
+  const store = new InMemoryAiUsageStore();
+  const options = {
+    scope: "retention-test",
+    envVar: "UNSET_RETENTION_TEST_LIMIT",
+    defaultLimit: 10,
+    store,
+    now: () => new Date("2026-12-28T10:00:00.000Z"),
+  };
+  await consumeDailyAiQuota("retention-owner-a", options);
+  await consumeDailyAiQuota("retention-owner-b", options);
+
+  assert.equal((await checkDailyAiQuota("retention-owner-a", options)).used, 1);
+  assert.equal((await checkDailyAiQuota("retention-owner-b", options)).used, 1);
+  assert.equal(await purgeDailyAiQuotaForUser("retention-owner-a", store), true);
+  assert.equal((await checkDailyAiQuota("retention-owner-a", options)).used, 0);
+  assert.equal((await checkDailyAiQuota("retention-owner-b", options)).used, 1);
+});
+
+test("daily quota purge reports when a backing store does not support owner deletion", async () => {
+  const unsupportedStore = { increment: async () => 1 };
+  assert.equal(await purgeDailyAiQuotaForUser("retention-owner", unsupportedStore), false);
 });

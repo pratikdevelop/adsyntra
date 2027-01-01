@@ -1,10 +1,13 @@
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
+
 export async function authenticatedApiRequest(
     endpoint: string,
     token: string,
     options: RequestInit = {},
 ) {
+    const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
     const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_URL}${endpoint}`,
+        `${getClientApiBaseUrl()}${normalizedEndpoint}`,
         {
             ...options,
             headers: {
@@ -15,13 +18,21 @@ export async function authenticatedApiRequest(
         },
     );
 
-    const data = await response.json();
+    const rawText = await response.text();
+    let data: { message?: string } | null = null;
+    if (rawText) {
+        try {
+            data = JSON.parse(rawText) as { message?: string };
+        } catch {
+            data = null;
+        }
+    }
 
     if (!response.ok) {
         throw new Error(
-            data.message || `API Error: ${response.status}`,
+            data?.message || `API Error: ${response.status}`,
         );
     }
 
-    return data;
+    return data ?? {};
 }

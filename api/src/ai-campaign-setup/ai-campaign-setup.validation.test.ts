@@ -4,6 +4,7 @@ import exampleBlueprint from "./schemas/ai-campaign-blueprint.v1.example.json" w
 import {
   AiCampaignSetupValidationError,
   createUserInputEvidenceSource,
+  upgradeAiCampaignBlueprint,
   validateAiCampaignBlueprint,
   validateAiCampaignSetupIntake,
 } from "./ai-campaign-setup.validation.js";
@@ -22,6 +23,141 @@ const trustedEvidence = [createUserInputEvidenceSource(intake, new Date("2026-11
 function blueprintFixture(): AiCampaignBlueprint {
   return structuredClone(exampleBlueprint) as AiCampaignBlueprint;
 }
+
+test("upgrades saved v1.0 drafts without inventing reach or frequency", () => {
+  const legacy = structuredClone(blueprintFixture()) as unknown as {
+    schemaVersion: string;
+    messaging: Record<string, unknown>;
+    planningForecast?: unknown;
+    providerRecommendations: AiCampaignBlueprint["providerRecommendations"];
+    [key: string]: unknown;
+  };
+  legacy.schemaVersion = "1.0.0";
+  delete legacy.messaging.longHeadlines;
+  delete legacy.planningForecast;
+  delete (legacy.strategy as Record<string, unknown>).primaryGoalRationale;
+  delete (legacy.strategy as Record<string, unknown>).primaryGoalEvidenceIds;
+  const upgraded = upgradeAiCampaignBlueprint(legacy);
+  assert.equal(upgraded.schemaVersion, "1.2.0");
+  assert.deepEqual(upgraded.messaging.longHeadlines, []);
+  assert.equal(upgraded.planningForecast.providerEstimates.googleAds.reach.minimum, null);
+  assert.equal(upgraded.planningForecast.providerEstimates.metaAds.frequency.maximum, null);
+});
+
+test("normalizes directional reach and frequency only with trusted budget and explicit target markets", () => {
+  const blueprint = blueprintFixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "SEARCH",
+  };
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_AWARENESS",
+    destination: "WEBSITE",
+  };
+  const google = blueprint.planningForecast.providerEstimates.googleAds;
+  google.status = "DIRECTIONAL";
+  google.budgetSharePercent = 50;
+  google.impressions = { minimum: 10_000, maximum: 20_000 };
+  google.reach = { minimum: 4_000, maximum: 8_000 };
+  google.frequency = { minimum: 1.5, maximum: 3 };
+  google.confidence = 0.8;
+  google.assumptions = ["Illustrative delivery allocation."];
+  const meta = blueprint.planningForecast.providerEstimates.metaAds;
+  meta.status = "DIRECTIONAL";
+  meta.budgetSharePercent = 50;
+  meta.impressions = { minimum: 12_000, maximum: 24_000 };
+  meta.reach = { minimum: 5_000, maximum: 12_000 };
+  meta.frequency = { minimum: 1.5, maximum: 3 };
+  meta.confidence = 0.45;
+  meta.assumptions = ["Illustrative auction assumptions."];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    trustedPlanningBudgetAmount: 30_000,
+    trustedPlanningCurrencyCode: "INR",
+    hasSubstantiveBusinessContext: true,
+    trustedPlanningTargetMarkets: ["Indore", "Ujjain"],
+  });
+
+  assert.equal(validated.planningForecast.monthlyBudgetAmount, 30_000);
+  assert.equal(validated.planningForecast.currencyCode, "INR");
+  assert.equal(validated.planningForecast.periodDays, 30);
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.status, "NOT_AVAILABLE_FOR_CAMPAIGN_TYPE");
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.reach.maximum, null);
+  assert.equal(validated.planningForecast.providerEstimates.metaAds.status, "DIRECTIONAL");
+  assert.equal(validated.planningForecast.providerEstimates.metaAds.budgetSharePercent, 100);
+  assert.equal(validated.planningForecast.providerEstimates.metaAds.confidence, 0.45);
+});
+
+test("allows directional Google Display estimates with trusted planning inputs", () => {
+  const blueprint = blueprintFixture();
+  blueprint.providerRecommendations.googleAds = {
+    ...blueprint.providerRecommendations.googleAds,
+    recommended: true,
+    campaignType: "DISPLAY",
+  };
+  const estimate = blueprint.planningForecast.providerEstimates.googleAds;
+  estimate.status = "DIRECTIONAL";
+  estimate.budgetSharePercent = 40;
+  estimate.impressions = { minimum: 25_000, maximum: 50_000 };
+  estimate.reach = { minimum: 10_000, maximum: 25_000 };
+  estimate.frequency = { minimum: 1.5, maximum: 2.5 };
+  estimate.confidence = 0.45;
+  estimate.assumptions = ["Illustrative Display auction and frequency assumptions."];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    hasSubstantiveBusinessContext: true,
+    trustedPlanningBudgetAmount: 30_000,
+    trustedPlanningCurrencyCode: "INR",
+    trustedPlanningTargetMarkets: ["Indore", "Ujjain"],
+  });
+
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.status, "DIRECTIONAL");
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.budgetSharePercent, 100);
+  assert.equal(validated.planningForecast.providerEstimates.googleAds.reach.maximum, 25_000);
+  assert.equal(validated.planningForecast.currencyCode, "INR");
+});
+
+test("leaves reach and frequency unavailable if budget or explicit target markets are missing", () => {
+  const blueprint = blueprintFixture();
+  blueprint.providerRecommendations.metaAds = {
+    ...blueprint.providerRecommendations.metaAds,
+    recommended: true,
+    objective: "OUTCOME_AWARENESS",
+    destination: "WEBSITE",
+  };
+  const estimate = blueprint.planningForecast.providerEstimates.metaAds;
+  estimate.status = "DIRECTIONAL";
+  estimate.budgetSharePercent = 100;
+  estimate.impressions = { minimum: 10_000, maximum: 20_000 };
+  estimate.reach = { minimum: 4_000, maximum: 8_000 };
+  estimate.frequency = { minimum: 1.5, maximum: 3 };
+  estimate.confidence = 0.4;
+  estimate.assumptions = ["Illustrative delivery scenario."];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake,
+    trustedEvidenceSources: trustedEvidence,
+    trustedPlanningBudgetAmount: null,
+    trustedPlanningCurrencyCode: "INR",
+    hasSubstantiveBusinessContext: true,
+    trustedPlanningTargetMarkets: [],
+  });
+  const estimateAfterValidation = validated.planningForecast.providerEstimates.metaAds;
+  assert.equal(estimateAfterValidation.status, "INSUFFICIENT_INPUT");
+  assert.equal(estimateAfterValidation.reach.minimum, null);
+  assert.equal(estimateAfterValidation.frequency.maximum, null);
+  assert.equal(estimateAfterValidation.budgetSharePercent, 0);
+  assert.equal(validated.planningForecast.currencyCode, "INR");
+  assert.ok(estimateAfterValidation.limitations.some((item) => item.includes("monthly planning budget")));
+  assert.ok(estimateAfterValidation.limitations.some((item) => item.includes("target markets")));
+});
 
 test("validates and normalizes minimal business intake without a website", () => {
   assert.deepEqual(intake, {
@@ -662,9 +798,107 @@ test("allows account-free intake without a primary goal and preserves UNKNOWN", 
 
   const blueprint = blueprintFixture();
   blueprint.strategy.primaryGoal = "UNKNOWN";
+  blueprint.strategy.primaryGoalRationale = "The supplied business information does not establish a clear conversion outcome, so no objective is recommended yet.";
+  blueprint.strategy.primaryGoalEvidenceIds = [];
   const validated = validateAiCampaignBlueprint(blueprint, {
     intake: noGoalIntake,
     trustedEvidenceSources: [source],
   });
   assert.equal(validated.strategy.primaryGoal, "UNKNOWN");
+});
+
+test("accepts an AI-recommended business objective only when a trusted website or substantive profile source supports it", () => {
+  const noGoalIntake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: "https://example.com",
+    industry: "Online retail",
+  });
+  const userSource = createUserInputEvidenceSource(noGoalIntake, new Date("2026-11-30T00:00:00.000Z"));
+  const websiteSource = {
+    id: "website-product-1",
+    kind: "WEBSITE_PRODUCT" as const,
+    url: "https://example.com/products",
+    title: "Product catalogue",
+    retrievedAt: "2026-11-30T00:00:00.000Z",
+    summary: "Product pages show an online catalogue and a purchase path.",
+    trustLevel: "HIGH" as const,
+  };
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.strategy.primaryGoalRationale = "The website presents a product catalogue and a direct purchase path, so Sales best matches the evidenced business outcome.";
+  blueprint.strategy.primaryGoalEvidenceIds = [websiteSource.id];
+
+  const validated = validateAiCampaignBlueprint(blueprint, {
+    intake: noGoalIntake,
+    trustedEvidenceSources: [userSource, websiteSource],
+    hasSubstantiveBusinessContext: false,
+  });
+  assert.equal(validated.strategy.primaryGoal, "SALES");
+  assert.deepEqual(validated.strategy.primaryGoalEvidenceIds, ["website-product-1"]);
+});
+
+test("does not accept a low-trust website source as sole evidence for an AI objective", () => {
+  const noGoalIntake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: "https://example.com",
+    industry: "Online retail",
+  });
+  const userSource = createUserInputEvidenceSource(noGoalIntake, new Date("2026-11-30T00:00:00.000Z"));
+  const lowTrustWebsiteSource = {
+    id: "website-unverified-1",
+    kind: "WEBSITE_PRODUCT" as const,
+    url: "https://example.com/products",
+    title: "Unverified product listing",
+    retrievedAt: "2026-11-30T00:00:00.000Z",
+    summary: "A low-trust scraped listing with no verified purchase path.",
+    trustLevel: "LOW" as const,
+  };
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.strategy.primaryGoalRationale = "The website seems to list a product, so Sales may be an appropriate objective.";
+  blueprint.strategy.primaryGoalEvidenceIds = [lowTrustWebsiteSource.id];
+
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake: noGoalIntake,
+    trustedEvidenceSources: [userSource, lowTrustWebsiteSource],
+    hasSubstantiveBusinessContext: false,
+  }), AiCampaignSetupValidationError);
+});
+
+test("rejects AI objective guesses based only on business name or industry labels", () => {
+  const noGoalIntake = validateAiCampaignSetupIntake({
+    businessName: "Acme Demo Store",
+    websiteUrl: null,
+    industry: "Online retail",
+  });
+  const source = createUserInputEvidenceSource(noGoalIntake, new Date("2026-11-30T00:00:00.000Z"));
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.strategy.primaryGoalRationale = "The business name sounds like a store, so Sales seems like the best objective.";
+  blueprint.strategy.primaryGoalEvidenceIds = [source.id];
+
+  assert.throws(() => validateAiCampaignBlueprint(blueprint, {
+    intake: noGoalIntake,
+    trustedEvidenceSources: [source],
+    hasSubstantiveBusinessContext: false,
+  }), AiCampaignSetupValidationError);
+});
+
+test("keeps advertiser-selected objectives distinct from AI-inferred recommendations", () => {
+  const blueprint = blueprintFixture();
+  blueprint.strategy.primaryGoal = "SALES";
+  blueprint.strategy.primaryGoalRationale = "The advertiser-selected Sales goal is preserved for review.";
+  blueprint.strategy.primaryGoalEvidenceIds = ["user-1"];
+
+  assert.throws(
+    () => validateAiCampaignBlueprint(blueprint, {
+      intake,
+      trustedEvidenceSources: trustedEvidence,
+    }),
+    (error: unknown) => error instanceof AiCampaignSetupValidationError
+      && error.issues.some((issue) =>
+        issue.path === "$.strategy.primaryGoalEvidenceIds"
+        && issue.message.includes("advertiser-selected objective"),
+      ),
+  );
 });

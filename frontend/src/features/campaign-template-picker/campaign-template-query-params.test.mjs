@@ -8,7 +8,7 @@ import {
 
 test("forwards every supported campaign brief input through the authenticated API proxy", () => {
   const source = new URLSearchParams(
-    "businessDescription=Retailer&businessName=Northstar&businessModel=ONLINE_ONLY&industry=APPAREL_FASHION&productOrService=Clothing&targetCustomer=Young+adults&differentiator=Verified+fit&workflow=Shop+online&offer=Confirmed+offer&objective=SALES&q=collection&provider=googleAds",
+    "businessDescription=Retailer&businessName=Northstar&businessModel=ONLINE_ONLY&industry=APPAREL_FASHION&productOrService=Clothing&targetCustomer=Young+adults&differentiator=Verified+fit&workflow=Shop+online&offer=Confirmed+offer&objective=SALES&q=collection&provider=googleAds&browseAll=1",
   );
   const forwarded = copyAllowedCampaignTemplateQueryParams(source);
 
@@ -17,6 +17,7 @@ test("forwards every supported campaign brief input through the authenticated AP
   assert.ok(CAMPAIGN_TEMPLATE_PROXY_QUERY_KEYS.includes("differentiator"));
   assert.ok(CAMPAIGN_TEMPLATE_PROXY_QUERY_KEYS.includes("workflow"));
   assert.ok(CAMPAIGN_TEMPLATE_PROXY_QUERY_KEYS.includes("offer"));
+  assert.ok(CAMPAIGN_TEMPLATE_PROXY_QUERY_KEYS.includes("browseAll"));
 });
 
 test("does not forward unrecognised query parameters to the API", () => {

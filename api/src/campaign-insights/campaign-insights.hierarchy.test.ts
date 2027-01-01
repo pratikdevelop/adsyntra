@@ -29,6 +29,7 @@ test("ranks the best Meta ad and ad set by ROAS when conversion value is availab
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.equal(result.rankingMetric, "roas");
   assert.equal(result.bestAdSet?.id, "set-1");
@@ -53,8 +54,38 @@ test("creates evidence-based creative and efficiency recommendations for weak en
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
+    scope: {
+      accountId: "1234567890",
+      campaignId: "campaign-1",
+      reportingPeriod: {
+        since: "2026-12-01",
+        until: "2026-12-07",
+        timezone: "Asia/Kolkata",
+        currency: "INR",
+        attributionSetting: null,
+        source: {
+          endpoint: "Google Ads API GoogleAdsService.Search",
+          metricLevel: "campaign",
+          apiVersion: "v26",
+          attributionReportTime: null,
+        },
+        freshness: "fresh",
+        fetchedAt: "2026-12-08T00:00:00.000Z",
+      },
+    },
   });
-  assert.ok(result.recommendations.some((item) => item.category === "creative" && item.metric === "ctr"));
+  const creativeRecommendation = result.recommendations.find((item) => item.category === "creative" && item.metric === "ctr");
+  assert.ok(creativeRecommendation);
+  assert.equal(creativeRecommendation.provider, "googleAds");
+  assert.equal(creativeRecommendation.accountId, "1234567890");
+  assert.equal(creativeRecommendation.campaignId, "campaign-1");
+  assert.equal(creativeRecommendation.status, "suggested");
+  assert.equal(creativeRecommendation.sampleSufficiency, "sufficient");
+  assert.equal(creativeRecommendation.proposedAction.type, "review_creative");
+  assert.equal(creativeRecommendation.evidence[0]?.metric, "ctr");
+  assert.equal(creativeRecommendation.reportingPeriod?.since, "2026-12-01");
+  assert.ok(creativeRecommendation.sourceEndpoint?.includes("Google Ads"));
   assert.ok(result.recommendations.some((item) => item.category === "efficiency" && item.metric === "cpa"));
   assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
 });
@@ -76,6 +107,7 @@ test("flags high CPC and low ROAS against campaign averages", () => {
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.ok(result.recommendations.some((item) => item.title === "Cost per click is above the campaign average"));
   assert.ok(result.recommendations.some((item) => item.title === "Return on ad spend is below the campaign average"));
@@ -96,6 +128,7 @@ test("flags a potential scaling candidate only when entity ROAS and conversion v
     previousAdRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.ok(result.recommendations.some((item) => item.title === "Potential scaling candidate"));
   assert.equal(result.recommendations.every((item) => item.advisoryOnly), true);
@@ -136,11 +169,40 @@ test("ranks Google Performance Max asset groups separately", () => {
     previousAssetGroupRows: [],
     currentPartial: false,
     previousPartial: false,
+    conversionMetricsComparable: true,
   });
   assert.equal(result.bestAssetGroup?.id, "asset-group-1");
   assert.equal(result.assetGroups.length, 2);
   assert.ok(result.limitations.some((item) => item.includes("individual asset-level performance")));
 });
+test("withholds conversion-based hierarchy recommendations when attribution comparability is unresolved", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [
+      { adGroup: { id: "group-1", name: "Weak group" }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [
+      { adGroup: { id: "group-1", name: "Weak group" }, adGroupAd: { ad: { id: "ad-1", name: "Weak ad" } }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+    conversionMetricsComparable: false,
+  });
+
+  assert.equal(result.recommendations.some((item) => ["cpa", "roas", "conversions"].includes(item.metric)), false);
+  assert.ok(result.limitations.some((item) => /attribution settings are not verified as comparable/i.test(item)));
+  assert.equal(result.adSets[0]?.metrics.cpa, null);
+  assert.equal(result.adSets[0]?.metrics.roas, null);
+  assert.equal(result.ads[0]?.metrics.cpa, null);
+  assert.equal(result.ads[0]?.metrics.roas, null);
+});
+
 test("keeps rankings visible but withholds recommendations for partial provider data", () => {
   const result = buildCampaignHierarchyAnalysis({
     provider: "metaAds",
@@ -161,4 +223,58 @@ test("keeps rankings visible but withholds recommendations for partial provider 
   assert.equal(result.bestAd?.id, "ad-1");
   assert.equal(result.recommendations.length, 0);
   assert.match(result.limitations.join(" "), /partial/);
+});
+
+test("defaults to withholding hierarchy efficiency metrics until attribution comparability is verified", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "googleAds",
+    objective: "SALES",
+    campaignMetrics: buildCampaignInsightMetrics([
+      { metrics: { costMicros: "100000000", impressions: "10000", clicks: "500", conversions: "20", conversionsValue: "800" } },
+    ], "googleAds"),
+    currentAdSetRows: [
+      { adGroup: { id: "group-default", name: "Default guard group" }, metrics: { costMicros: "60000000", impressions: "3000", clicks: "50", conversions: "3", conversionsValue: "60" } },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+  });
+
+  assert.equal(result.rankingMetric, "conversions");
+  assert.equal(result.adSets[0]?.metrics.cpa, null);
+  assert.equal(result.adSets[0]?.metrics.roas, null);
+  assert.equal(result.recommendations.some((item) => item.metric === "cpa" || item.metric === "roas"), false);
+});
+
+test("applies the campaign objective when normalizing Meta hierarchy conversion events", () => {
+  const result = buildCampaignHierarchyAnalysis({
+    provider: "metaAds",
+    objective: "OUTCOME_SALES",
+    campaignMetrics: campaignMetrics(),
+    currentAdSetRows: [
+      {
+        adset_id: "lead-only-set",
+        adset_name: "Lead-only set",
+        spend: "40",
+        impressions: "2000",
+        clicks: "80",
+        inline_link_clicks: "60",
+        actions: [{ action_type: "lead", value: "4" }],
+        action_values: [{ action_type: "lead", value: "200" }],
+      },
+    ],
+    previousAdSetRows: [],
+    currentAdRows: [],
+    previousAdRows: [],
+    currentPartial: false,
+    previousPartial: false,
+    conversionMetricsComparable: true,
+  });
+
+  assert.equal(result.adSets[0]?.metrics.conversions, null);
+  assert.equal(result.adSets[0]?.metrics.conversionValue, null);
+  assert.equal(result.adSets[0]?.metrics.cpa, null);
+  assert.equal(result.adSets[0]?.metrics.roas, null);
 });

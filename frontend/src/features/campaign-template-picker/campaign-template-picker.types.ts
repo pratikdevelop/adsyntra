@@ -13,10 +13,31 @@ export type CampaignTemplateIndustry =
   | "REAL_ESTATE"
   | "SAAS"
   | "HOSPITALITY"
-  | "GENERAL";
+  | "HEALTHCARE"
+  | "BEAUTY"
+  | "SPORTS"
+  | "FOOD_AND_BEVERAGE"
+  | "TRAVEL"
+  | "AUTOMOTIVE"
+  | "HOME_SERVICES"
+  | "FINANCIAL_SERVICES"
+  | "LEGAL_SERVICES"
+  | "PET_CARE"
+  | "GENERAL"
+  | "OTHER";
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
-export type CampaignTemplateVerticalId = "APPAREL_FASHION" | "ECOMMERCE_GENERAL" | "LOCAL_SERVICES" | "EDUCATION" | "REAL_ESTATE" | "SAAS" | "HOSPITALITY" | "GENERAL_FALLBACK";
+export type CampaignTemplateVerticalId =
+  | "APPAREL_FASHION"
+  | "ECOMMERCE_GENERAL"
+  | "LOCAL_SERVICES"
+  | "HEALTHCARE"
+  | "BEAUTY_FITNESS"
+  | "EDUCATION"
+  | "REAL_ESTATE"
+  | "SAAS"
+  | "HOSPITALITY"
+  | "GENERAL_FALLBACK";
 export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
 export interface CampaignTemplateMessageAngle { id: string; label: string; angle: string; proofRequired: string[]; }
 export interface CampaignTemplateAudienceSegment { id: string; label: string; intent: string; rationale: string; exclusionsToConsider: string[]; }
@@ -74,6 +95,30 @@ export interface CampaignTemplateMarketingPlaybook {
     inputType: "ADVERTISER_INPUT" | "ACCOUNT_RESOURCE" | "OPTIONAL_CONFIRMATION";
   }>;
   placeholderInputs?: CampaignTemplatePlaceholderInput[];
+  bestFor?: string[];
+  avoidIf?: string[];
+  mustCustomize?: string[];
+  googleAssetsStarter?: {
+    sitelinks: Array<{ text: string; description?: string }>;
+    callouts: string[];
+  };
+  metaCopyVariants?: Array<{
+    label: string;
+    primaryText: string;
+    headline: string;
+    angle: string;
+  }>;
+  aspectRatioBriefs?: Array<{
+    ratio: "1:1" | "4:5" | "9:16" | "1.91:1";
+    placements: string;
+    guidance: string;
+  }>;
+  budgetAndBiddingStarter?: {
+    googleBidding: string;
+    metaBidStrategy: string;
+    budgetNote: string;
+    policyNote?: string;
+  };
   measurement: { primaryOutcome: string; supportingMetrics: string[]; trackingRequirements: string[] };
 }
 
@@ -512,7 +557,18 @@ export const CAMPAIGN_TEMPLATE_INDUSTRY_LABELS: Record<CampaignTemplateIndustry,
   REAL_ESTATE: "Real estate",
   SAAS: "Software & SaaS",
   HOSPITALITY: "Hospitality",
+  HEALTHCARE: "Healthcare",
+  BEAUTY: "Beauty & salon",
+  SPORTS: "Fitness & sports",
+  FOOD_AND_BEVERAGE: "Food & beverage",
+  TRAVEL: "Travel",
+  AUTOMOTIVE: "Automotive",
+  HOME_SERVICES: "Home services",
+  FINANCIAL_SERVICES: "Financial services",
+  LEGAL_SERVICES: "Legal services",
+  PET_CARE: "Pet care",
   GENERAL: "All businesses",
+  OTHER: "Other",
 };
 
 

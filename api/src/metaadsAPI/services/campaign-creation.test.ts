@@ -6,6 +6,7 @@ import {
   normalizeMetaCarouselCards,
   isRetryableMetaAdSetFailure,
   MetaAdsCampaignCreationError,
+  getMetaCityRadiusValidationError,
 } from "./campaign-creation.js";
 
 test("Meta Carousel preserves advertiser order and normalizes HTTPS links", () => {
@@ -143,4 +144,17 @@ test("Meta Ad Set retry allows the known pre-request objective ReferenceError on
   assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", "1234567890", true), false);
   assert.equal(isRetryableMetaAdSetFailure("partial", "Provider returned an incomplete result", null, false), false);
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Creative: objective is not defined"), false);
+});
+
+
+test("Meta city radius validation enforces distance-unit-specific provider bounds", () => {
+  assert.equal(getMetaCityRadiusValidationError(17, "kilometer"), null);
+  assert.equal(getMetaCityRadiusValidationError(80, "kilometer"), null);
+  assert.match(getMetaCityRadiusValidationError(10, "kilometer") ?? "", /between 17 and 80 kilometers/);
+  assert.match(getMetaCityRadiusValidationError(81, "kilometer") ?? "", /between 17 and 80 kilometers/);
+  assert.equal(getMetaCityRadiusValidationError(10, "mile"), null);
+  assert.equal(getMetaCityRadiusValidationError(50, "mile"), null);
+  assert.match(getMetaCityRadiusValidationError(9, "mile") ?? "", /between 10 and 50 miles/);
+  assert.match(getMetaCityRadiusValidationError(51, "mile") ?? "", /between 10 and 50 miles/);
+  assert.match(getMetaCityRadiusValidationError(17, "yards") ?? "", /must use kilometer or mile/);
 });

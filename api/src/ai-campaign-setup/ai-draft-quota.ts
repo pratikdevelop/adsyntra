@@ -1,6 +1,6 @@
 import { AiCampaignDraftGenerationError } from "./blueprint-generation.service.js";
+import { checkAiTaskQuota } from "../ai/ai-gateway.js";
 import {
-  checkDailyAiQuota,
   consumeDailyAiQuota,
   recordDailyAiQuotaUsage,
   type AiUsageStore,
@@ -48,7 +48,13 @@ export async function checkAiDraftDailyQuota(
   options: { store?: AiUsageStore; now?: () => Date } = {},
 ): Promise<void> {
   const quota = QUOTAS[kind];
-  const result = await checkDailyAiQuota(userId, { ...quota, ...options });
+  const taskId = kind === "generation"
+    ? "campaign-setup.blueprint-generation"
+    : "campaign-setup.section-refinement";
+  const result = await checkAiTaskQuota(taskId, userId, {
+    ...(options.store ? { usageStore: options.store } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  });
   if (!result.allowed) {
     throw new AiCampaignDraftGenerationError(
       quota.message,

@@ -1,0 +1,78 @@
+
+1. Meta Ads Creative & Asset Types Master Table (Marketing API)
+
+
+Creative Format	API Root Spec & Sub-Object	Core Media & Text Asset Fields	Destination / Interactive Fields	Notes for Integration
+Single Image (Link Ad)
+	object_story_spec.link_data	image_hash (or picture), message (primary text), name (headline), description (link description), caption (display link)	link (destination URL), call_to_action ({ type, value: { link, app_link, lead_gen_form_id } })	Most common static ad; requires page_id (and optional instagram_user_id).
+Single Video
+	object_story_spec.video_data	video_id, image_hash / image_url (thumbnail), message (primary text), title (headline), link_description	call_to_action ({ type, value: { link, ... } })	video_id must be uploaded to /advideos on the same ad account first.
+Carousel (Multi-Card)
+	object_story_spec.link_data with child_attachments	Array of 2–10 cards; each card takes image_hash or video_id, name (card headline), description, plus root message	Per-card link and call_to_action, plus fallback root link	Supports multi_share_optimized (auto-reorder cards) and multi_share_end_card.
+Collection & Instant Experience
+	object_story_spec.template_data or link_data + collection_thumbnails	Hero media (image_hash or video_id), message, name (headline), plus Instant Experience canvas (page_id / canvas_id) or product set	Opens full-screen Instant Experience (link / canvas URL)	Mobile-only format pairing 1 hero asset with product tiles.
+Advantage+ Catalog (Dynamic Product Ads)
+	object_story_spec.template_data or product_data	Dynamic template tags ({{product.name}}, {{product.price}}, {{product.brand}}) in message, name, description	link + product_set_id (set on the Ad Set promoted_object)	Media is pulled dynamically from your Meta Commerce Catalog.
+Dynamic Creative / Flexible Format / Placement Customization
+	asset_feed_spec	Arrays of assets: images (up to 10), videos (up to 10), bodies (up to 5 primary texts), titles (up to 5 headlines), descriptions (up to 5), ad_formats (SINGLE_IMAGE, SINGLE_VIDEO, CAROUSEL, AUTOMATIC_FORMAT)	link_urls (array), call_to_action_types (array), optional asset_customization_rules (via adlabels)	Used when testing multiple copy/media variants or mapping 4:5 Feed vs. 9:16 Stories/Reels crops in one creative.
+Boosted / Existing Organic Post
+	object_story_id (or effective_object_story_id)	None (inherits media and caption directly from the published Facebook/Instagram post)	Optional call_to_action override on dark/boosted posts	Mutually exclusive with object_story_spec.
+Photo-Only Post (Page Engagement)
+	object_story_spec.photo_data	image_hash (or url), caption (post text)	None (no external link button unless converted to link_data)	Used mainly for Engagement / Page post campaigns.
+Lead Gen Form Ad
+	object_story_spec.link_data or video_data + asset_feed_spec	Standard image, video, or carousel media + text fields	call_to_action.value.lead_gen_form_id (Instant Form ID)	Requires a Lead objective campaign and an active Instant Form (/<PAGE_ID>/leadgen_forms).
+Click-to-Message (Messenger / WhatsApp / IG Direct)
+	object_story_spec.link_data or video_data	Standard image, video, or carousel media + text fields	call_to_action.type (MESSAGE_PAGE, WHATSAPP_MESSAGE, INSTAGRAM_MESSAGE) + page_welcome_message	Destination routes to chat thread instead of an external website.
+Partnership Ads (Branded Content)
+	object_story_spec or instagram_story_id + branded_content_sponsor_page_id	Creator's post or dual-header media + text	Standard link / call_to_action	Runs under both brand and creator handles.
+Playable Ads (App Promotion)
+	object_story_spec.video_data with playable_asset_id	HTML5 playable bundle (playable_asset_id) + intro video (video_id) + text	App Store / Google Play URL (application_id on Ad Set)	Restricted to APP_INSTALLS / App Promotion campaigns.
+
+
+Creative Format / Feature	API Root Spec & Sub-Object	Core Media & Text Asset Fields	Destination / Interactive Fields	Notes for Integration
+Advantage+ Creative Enhancements
+	degrees_of_freedom_spec.creative_features_spec	Standard image/video + text fields (enroll_status: "OPT_IN" | "OPT_OUT")	Controls standard_enhancements, image_templates, text_generation, music, 3d_animation, product_extensions	Required in newer Graph API versions; leaving it out triggers API warnings or forces defaults.
+Click-to-Call Ads
+	object_story_spec.link_data or video_data	Standard image or video + message, name	call_to_action.type: "CALL_NOW" with value: { link: "tel:+1234567890" }	Used under Traffic, Leads, or Sales objectives with a phone call destination.
+Slideshow Ads (Video-from-Images)
+	object_story_spec.video_data	video_id generated via /act_<ID>/advideos using slideshow_spec (images_urls, duration_ms, transition_ms)	Standard call_to_action ({ type, value: { link } })	Rendered as a lightweight video asset on Meta's backend before attaching to AdCreative.
+Text-Only Status Post (Legacy / Engagement)
+	object_story_spec.text_data	message (plain text only, no image or video)	None	Legacy Page post format; rarely used for paid ads, mostly seen when syncing older posts.
+Poll Ads (Interactive Stories / Feed)
+	object_story_spec.video_data or link_data + poll_spec	Video or image + question + options (2 poll choices, up to 25 chars each)	Optional link per poll option or root call_to_action	Supported on mobile Feed and Stories placements; availability varies by Graph API version.
+Offer / Event / Reminder Ads
+	object_story_spec.link_data / video_data	Image/video + message, name	call_to_action.type (GET_OFFER, EVENT_RSVP, REMIND_ME) + offer_id / event_id	Ties an ad creative to a scheduled event, product drop, or Page offer.
+Catalog Carousel / Multi-Product
+	object_story_spec.template_data	Dynamic catalog fields ({{product.name}}, {{product.price}}) + optional multi_share_end_card	link + product_set_id on Ad Set	Distinct from static link_data carousels because cards auto-populate from a Commerce Catalog.
+
+
+
+
+// Googe ads Assets list 
+
+
+AdvertisingChannelType	Allowed AssetType / Feed Sources	Allowed AssetFieldType Values	Required Linkage / API Mechanism
+SEARCH
+	TEXT, SITELINK, CALLOUT, STRUCTURED_SNIPPET, CALL, PRICE, PROMOTION, LEAD_FORM, MOBILE_APP, IMAGE, BUSINESS_MESSAGE	HEADLINE, DESCRIPTION, BUSINESS_NAME, BUSINESS_LOGO, SITELINK, CALLOUT, STRUCTURED_SNIPPET, CALL, PRICE, PROMOTION, LEAD_FORM, MOBILE_APP, AD_IMAGE, BUSINESS_MESSAGE, TEXT_DISCLAIMER	AdGroupAd (RSA inline) + CustomerAsset / CampaignAsset / AdGroupAsset / *AssetSet
+PERFORMANCE_MAX
+	TEXT, IMAGE, YOUTUBE_VIDEO, MEDIA_BUNDLE, CALL_TO_ACTION, HOTEL_PROPERTY, plus account/campaign extensions & Merchant Center/Location feeds	HEADLINE, LONG_HEADLINE, DESCRIPTION, BUSINESS_NAME, MARKETING_IMAGE, SQUARE_MARKETING_IMAGE, PORTRAIT_MARKETING_IMAGE, LOGO, LANDSCAPE_LOGO, YOUTUBE_VIDEO, CALL_TO_ACTION_SELECTION, HOTEL_PROPERTY, plus extensions	AssetGroupAsset + CampaignAsset + CampaignAssetSet
+DEMAND_GEN
+	TEXT, IMAGE, YOUTUBE_VIDEO, DEMAND_GEN_CAROUSEL_CARD, CALL_TO_ACTION, plus optional product feeds	HEADLINE, LONG_HEADLINE, DESCRIPTION, BUSINESS_NAME, LOGO, MARKETING_IMAGE, SQUARE_MARKETING_IMAGE, PORTRAIT_MARKETING_IMAGE, DEMAND_GEN_CAROUSEL_CARD, YOUTUBE_VIDEO, CALL_TO_ACTION	AdGroupAd (demand_gen_*_ad)
+DISPLAY
+	TEXT, IMAGE, MEDIA_BUNDLE, YOUTUBE_VIDEO, CALL_TO_ACTION, extensions, dynamic remarketing feeds	HEADLINE, LONG_HEADLINE, DESCRIPTION, BUSINESS_NAME, MARKETING_IMAGE, SQUARE_MARKETING_IMAGE, PORTRAIT_MARKETING_IMAGE, LOGO, LANDSCAPE_LOGO, CLASSIC_DISPLAY_IMAGE, MEDIA_BUNDLE, YOUTUBE_VIDEO, CALL_TO_ACTION	AdGroupAd + CampaignAsset + CampaignAssetSet
+MULTI_CHANNEL (App)
+	TEXT, IMAGE, YOUTUBE_VIDEO, MEDIA_BUNDLE (plus app store listing data)	HEADLINE, DESCRIPTION, MARKETING_IMAGE, SQUARE_MARKETING_IMAGE, PORTRAIT_MARKETING_IMAGE, YOUTUBE_VIDEO, MEDIA_BUNDLE	AdGroupAd (app_ad / app_engagement_ad)
+HOTEL
+	HOTEL_CALLOUT, BOOK_ON_GOOGLE (plus Hotel Center feeds)	HOTEL_CALLOUT, BOOK_ON_GOOGLE	CampaignAsset / AdGroupAsset
+TRAVEL
+	HOTEL_PROPERTY, DYNAMIC_TRAVEL, DYNAMIC_HOTELS_AND_RENTALS (shared travel/hotel feed structures)	HOTEL_PROPERTY (primarily routed via Travel PMax / Search travel flows)	CampaignAssetSet / AssetGroupAsset
+SHOPPING
+	Google Merchant Center product feed (not standard creative AssetFieldType slots)	None (feed-driven product ads)	Merchant Center link + Campaign / AdGroupAd (shopping_product_ad)
+VIDEO
+	YOUTUBE_VIDEO (plus companion banners / video ad info)	YOUTUBE_VIDEO (read/reporting-heavy; limited write support across video subtypes)	AdGroupAd (video_*_ad)
+LOCAL_SERVICES
+	None (driven by Google Business Profile, reviews, and verification records)	None	Read-only campaign/lead resources & ProvideLeadFeedback
+SMART
+	TEXT (simplified campaign/ad text + Business Profile sync)	HEADLINE, DESCRIPTION, BUSINESS_NAME (legacy/simplified surface)	SmartCampaignSetting / AdGroupAd
+LOCAL
+	Legacy (superseded by PERFORMANCE_MAX with LOCATION asset sets)	Legacy	Read-only compatibility; use PERFORMANCE_MAX + CampaignAssetSet (LOCATION_SYNC)

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { generateJsonText, isAiModelConfigured } from "../ai/ai-model.adapter.js";
+import { isAiModelConfigured } from "../ai/ai-model.adapter.js";
+import { clearAiTaskCacheForTests, executeAiTask } from "../ai/ai-gateway.js";
 import {
   searchCampaignTemplates,
   type CampaignTemplateQuery,
@@ -145,37 +146,13 @@ function fallbackResult(
   };
 }
 
-const RANKING_MEMO_TTL_MS = 60_000;
-const RANKING_MEMO_MAX_ENTRIES = 100;
-const rankingMemo = new Map<string, { raw: string; expiresAt: number }>();
-
-function rankingMemoKey(facts: unknown, candidateIds: string[]): string {
-  return createHash("sha256").update(JSON.stringify({ facts, candidateIds })).digest("hex");
+function rankingMemoKey(facts: unknown, candidates: unknown, catalogVersion: string): string {
+  return createHash("sha256").update(JSON.stringify({ facts, candidates, catalogVersion })).digest("hex");
 }
 
-function readRankingMemo(key: string): string | undefined {
-  const entry = rankingMemo.get(key);
-  if (!entry) return undefined;
-  if (entry.expiresAt <= Date.now()) {
-    rankingMemo.delete(key);
-    return undefined;
-  }
-  return entry.raw;
-}
-
-function writeRankingMemo(key: string, raw: string): void {
-  rankingMemo.delete(key);
-  rankingMemo.set(key, { raw, expiresAt: Date.now() + RANKING_MEMO_TTL_MS });
-  while (rankingMemo.size > RANKING_MEMO_MAX_ENTRIES) {
-    const oldest = rankingMemo.keys().next().value;
-    if (oldest === undefined) break;
-    rankingMemo.delete(oldest);
-  }
-}
-
-/** Test seam: clears the short-lived re-ranking memo. */
+/** Test seam: clears the bounded shared AI task cache. */
 export function clearRankingMemoForTests(): void {
-  rankingMemo.clear();
+  clearAiTaskCacheForTests();
 }
 
 export interface CampaignTemplateAiRankingPayload {
@@ -222,14 +199,21 @@ export async function searchCampaignTemplatesWithRecommendations(
   };
 
   try {
-    let raw: string | undefined;
+    let validated: ValidatedAiRanking | null = null;
     if (requestRanking) {
-      raw = await requestRanking(userPayload);
+      const raw = await requestRanking(userPayload);
+      validated = validateAiTemplateRankingResponse(raw, candidateIds, facts);
     } else {
-      const memoKey = rankingMemoKey(facts, candidateIds);
-      raw = readRankingMemo(memoKey);
-      if (raw === undefined) {
-        raw = await generateJsonText({
+      if (!dependencies.userId?.trim()) return base;
+      const memoKey = rankingMemoKey(
+        facts,
+        candidates.map(templateCandidate),
+        base.catalogVersion,
+      );
+      const taskResult = await executeAiTask<ValidatedAiRanking>({
+        taskId: "campaign-template.ranking",
+        userId: dependencies.userId,
+        request: {
           system: systemPrompt,
           user: userPayload as unknown as Record<string, unknown>,
           temperature: 0,
@@ -237,12 +221,17 @@ export async function searchCampaignTemplatesWithRecommendations(
           timeoutMs: 4_500,
           feature: "campaign_template_ranking",
           userId: dependencies.userId,
-        });
-        writeRankingMemo(memoKey, raw);
-      }
+        },
+        cache: { key: memoKey, ttlMs: 60_000 },
+        validate: (raw) => {
+          const parsed = validateAiTemplateRankingResponse(raw, candidateIds, facts);
+          return parsed
+            ? { valid: true, value: parsed }
+            : { valid: false, reason: "The template ranking response referenced an unknown candidate or unsupported advertiser evidence." };
+        },
+      });
+      validated = taskResult.value;
     }
-    if (typeof raw !== "string") return base;
-    const validated = validateAiTemplateRankingResponse(raw, candidateIds, facts);
     if (!validated) return base;
 
     const aiIds = validated.ranked.map(item => item.templateId);

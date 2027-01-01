@@ -21,10 +21,12 @@ import {
   type AssetProvider,
   type AssetReviewStatus,
   type GoogleCreativePackRecord,
+  type ProviderExtensionContent,
 } from "../models/asset.model.js";
 
 import {
   AssetLibraryServiceError,
+  createExtensionAsset,
   createTextAsset,
   createUploadedAsset,
   deleteAsset,
@@ -143,7 +145,17 @@ const upload = multer({
 function getAuthenticatedUserId(
   req: Request,
 ): string | undefined {
-  return getAuth(req).userId ?? undefined;
+  const auth = getAuth(req);
+  return auth.isAuthenticated && auth.userId ? auth.userId : undefined;
+}
+
+function requireAuthenticatedUserMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!requireAuthenticatedUser(req, res)) return;
+  next();
 }
 
 function requireAuthenticatedUser(
@@ -433,14 +445,22 @@ function parseGooglePack(
 
   if (
     !isString(pack.campaignType) ||
+    pack.campaignType.length > 100 ||
     !isString(pack.formatLabel) ||
+    pack.formatLabel.length > 200 ||
     !isString(pack.finalUrl) ||
+    pack.finalUrl.length > 2048 ||
+    !/^https?:\/\//i.test(pack.finalUrl) ||
     !isStringArray(pack.headlines) ||
     !isStringArray(pack.longHeadlines) ||
     !isStringArray(pack.descriptions) ||
+    pack.headlines.length > 50 ||
+    pack.longHeadlines.length > 50 ||
+    pack.descriptions.length > 50 ||
+    [...pack.headlines, ...pack.longHeadlines, ...pack.descriptions].some((t) => t.length > 500) ||
     (
       pack.subFormat !== undefined &&
-      !isString(pack.subFormat)
+      (!isString(pack.subFormat) || pack.subFormat.length > 100)
     ) ||
     (
       pack.imageUrl !== undefined &&
@@ -1004,6 +1024,7 @@ router.get(
 
 router.post(
   "/upload",
+  requireAuthenticatedUserMiddleware,
   uploadSingleFile,
   async (req: Request, res: Response) => {
     const userId = requireAuthenticatedUser(req, res);
@@ -1104,6 +1125,10 @@ router.post(
       const platformTargets = parsePlatformTargets(
         req.body?.platformTargets,
       );
+      const idempotencyKey =
+        typeof req.body?.idempotencyKey === "string"
+          ? req.body.idempotencyKey
+          : undefined;
 
       const prompt =
         typeof req.body?.prompt === "string"
@@ -1123,6 +1148,7 @@ router.post(
         origin: origin as AssetOrigin | undefined,
         prompt,
         platformTargets,
+        idempotencyKey,
       });
 
       return res.status(201).json({
@@ -1205,6 +1231,10 @@ router.post(
         typeof body.prompt === "string"
           ? body.prompt
           : undefined;
+      const idempotencyKey =
+        typeof body.idempotencyKey === "string"
+          ? body.idempotencyKey
+          : undefined;
 
       const asset = await createTextAsset({
         ownerUserId: userId,
@@ -1214,11 +1244,97 @@ router.post(
         platformTargets,
         googlePack,
         prompt,
+        idempotencyKey,
       });
 
       return res.status(201).json({
         success: true,
         message: "Text asset saved successfully.",
+        asset,
+      });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  },
+);
+
+/* -------------------------------------------------------------------------- */
+/* POST /api/assets/extension                                                 */
+/* -------------------------------------------------------------------------- */
+
+router.post(
+  "/extension",
+  async (req: Request, res: Response) => {
+    const userId = requireAuthenticatedUser(req, res);
+    if (!userId) return;
+
+    try {
+      const body = req.body ?? {};
+      const name = typeof body.name === "string" ? body.name : "";
+      const origin = parseOptionalEnum(body.origin, ASSET_ORIGINS, "asset origin");
+      const platformTargets = parsePlatformTargets(body.platformTargets);
+      const prompt = typeof body.prompt === "string" ? body.prompt : undefined;
+      const idempotencyKey =
+        typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
+
+      const rawExtension = body.providerExtension;
+      if (!rawExtension || typeof rawExtension !== "object" || Array.isArray(rawExtension)) {
+        throw new AssetLibraryServiceError("providerExtension must be an object.");
+      }
+
+      const candidate = rawExtension as Record<string, unknown>;
+      const extensionType =
+        typeof candidate.extensionType === "string"
+          ? candidate.extensionType.trim().toUpperCase()
+          : "";
+      if (extensionType !== "CALLOUT") {
+        throw new AssetLibraryServiceError("AI Studio currently creates standalone Google Callout extensions only.");
+      }
+
+      const calloutText =
+        typeof candidate.text === "string" ? candidate.text.trim() : "";
+      if (!calloutText || calloutText.length > 25) {
+        throw new AssetLibraryServiceError("A Google Callout must contain 1–25 characters.");
+      }
+
+      const providerExtension: ProviderExtensionContent = {
+        extensionType: "CALLOUT",
+        text: calloutText,
+        linkText: null,
+        description1: null,
+        description2: null,
+        header: null,
+        values: [],
+        phoneNumber: null,
+        promotionTarget: null,
+        promotionCode: null,
+        discountType: null,
+        discountValue: null,
+        occasion: null,
+        currencyCode: null,
+        priceAmount: null,
+        priceQualifier: null,
+        businessName: null,
+        headline: null,
+        description: null,
+        privacyPolicyUrl: null,
+        finalUrl: null,
+        fieldNames: [],
+      };
+
+      const asset = await createExtensionAsset({
+        ownerUserId: userId,
+        name,
+        providerExtension,
+        origin: origin as AssetOrigin | undefined,
+        platformTargets,
+        prompt,
+        idempotencyKey,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Google Ads extension asset saved successfully.",
         asset,
       });
     } catch (error) {

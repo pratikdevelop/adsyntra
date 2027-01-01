@@ -1,4 +1,9 @@
 import {
+  GoogleAdsQuotaCooldownError,
+  parseGoogleAdsRetryDelayMs,
+  runGoogleAdsApiRequest,
+} from "../utils/google-ads-api-request-guard.js";
+import {
   classifyProviderHttpError,
   parseRetryAfterSeconds,
   withProviderRetry,
@@ -14,6 +19,7 @@ export class GoogleAdsApiRequestError extends Error {
   readonly requestId: string | null;
   readonly errorClass: ProviderErrorClass;
   readonly retryAfterSeconds: number | null;
+  readonly statusCode: number;
 
   constructor(input: {
     message: string;
@@ -26,6 +32,7 @@ export class GoogleAdsApiRequestError extends Error {
     super(input.message);
     this.name = "GoogleAdsApiRequestError";
     this.httpStatus = input.httpStatus;
+    this.statusCode = input.httpStatus;
     this.apiCode = input.apiCode;
     this.apiStatus = input.apiStatus;
     this.requestId = input.requestId ?? null;
@@ -84,17 +91,29 @@ export async function requestGoogleAdsJson<T>(
   }
   const retrySafe = (input.method ?? "GET") === "GET" || input.validateOnly === true;
   return withProviderRetry(async () => {
-    const response = await fetcher(input.url, {
-      method: input.method ?? "GET",
-      headers: {
-        Authorization: "Bearer " + accessToken,
-        ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      ...(input.body !== undefined ? { body: JSON.stringify(input.body) } : {}),
-      signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
-    });
+    let response: Response;
+    try {
+      response = await runGoogleAdsApiRequest(() => fetcher(input.url, {
+        method: input.method ?? "GET",
+        headers: {
+          Authorization: "Bearer " + accessToken,
+          ...(input.loginCustomerId ? { "login-customer-id": input.loginCustomerId.replace(/-/g, "") } : {}),
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        ...(input.body !== undefined ? { body: JSON.stringify(input.body) } : {}),
+        signal: AbortSignal.timeout(input.timeoutMs ?? 30_000),
+      }));
+    } catch (error) {
+      if (error instanceof GoogleAdsQuotaCooldownError) {
+        throw new GoogleAdsApiRequestError({
+          message: error.message,
+          httpStatus: 429,
+          retryAfterSeconds: error.details.retryAfterSeconds,
+        });
+      }
+      throw error;
+    }
 
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) {
@@ -115,7 +134,9 @@ export async function requestGoogleAdsJson<T>(
         apiCode,
         apiStatus,
         requestId,
-        retryAfterSeconds: parseRetryAfterSeconds(response),
+        retryAfterSeconds: response.status === 429
+          ? Math.ceil(parseGoogleAdsRetryDelayMs(payload, response.headers.get("Retry-After")) / 1_000)
+          : parseRetryAfterSeconds(response),
       });
     }
     return payload as T;
@@ -123,6 +144,7 @@ export async function requestGoogleAdsJson<T>(
     attempts: retrySafe ? 3 : 1,
     getStatus: (error) => error instanceof GoogleAdsApiRequestError ? error.httpStatus : null,
     getRetryAfterSeconds: (error) => error instanceof GoogleAdsApiRequestError ? error.retryAfterSeconds : null,
+    shouldRetry: (_error, status) => status !== 429,
   });
 }
 

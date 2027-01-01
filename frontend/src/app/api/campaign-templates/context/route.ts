@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
+import { getServerApiBaseUrl } from "@/lib/api-base-url";
 
 async function getBackendAuth() {
   const { userId, getToken } = await auth();
@@ -14,7 +15,7 @@ async function getBackendAuth() {
   }
 
   return {
-    backendUrl: process.env.BACKEND_API_URL || "http://localhost:5000",
+    backendUrl: getServerApiBaseUrl(),
     token,
   };
 }
@@ -34,9 +35,13 @@ export async function GET() {
     });
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      const status =
+        error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
+          ? 504
+          : error.response?.status || 502;
       return NextResponse.json(
         error.response?.data || { success: false, message: "Unable to load saved Template Finder details." },
-        { status: error.response?.status || 502 },
+        { status },
       );
     }
     return NextResponse.json(
@@ -78,9 +83,13 @@ export async function PUT(request: Request) {
     });
   } catch (error) {
     if (axios.isAxiosError(error)) {
+      const status =
+        error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
+          ? 504
+          : error.response?.status || 502;
       return NextResponse.json(
         error.response?.data || { success: false, message: "Unable to save Template Finder details." },
-        { status: error.response?.status || 502 },
+        { status },
       );
     }
     return NextResponse.json(

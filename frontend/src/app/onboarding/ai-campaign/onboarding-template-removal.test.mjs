@@ -7,9 +7,9 @@ const beginnerPage = readSource("../beginner/page.tsx");
 const previewPage = readSource("./page.tsx");
 const onboardingRoutes = readSource("../../../../../api/src/routes/onboarding.routes.ts");
 
-test("beginner onboarding saves business details and opens AI campaign preview directly", () => {
-  assert.match(beginnerPage, /router\.push\(`\/onboarding\/ai-campaign\?onboardingRunId=/);
-  assert.doesNotMatch(beginnerPage, /advance-to-connections|router\.push\(`\/onboarding\/assets/);
+test("onboarding saves business details and routes to ads account connectivity instead of AI draft", () => {
+  assert.match(beginnerPage, /router\.push\(`\/onboarding\/assets\?onboardingRunId=/);
+  assert.doesNotMatch(beginnerPage, /router\.push\(`\/onboarding\/ai-campaign/);
   assert.doesNotMatch(beginnerPage, /Choose Template|template selection/i);
 });
 
@@ -23,7 +23,11 @@ test("legacy onboarding template IDs are accepted but do not alter or regenerate
   assert.match(onboardingRoutes, /Object\.keys\(body\)\.find\(\(key\) => key !== "templateId"\)/);
   assert.match(onboardingRoutes, /Accept the retired onboarding field[\s\S]{0,150}template IDs no longer alter or regenerate the saved AI draft/);
   assert.doesNotMatch(onboardingRoutes, /applyOnboardingTemplateToGeneratedDraft|templateApplied/);
-  assert.ok(onboardingRoutes.indexOf("if (run.aiCampaignDraft)") < onboardingRoutes.indexOf("generateOnboardingAiCampaignDraft({"));
+  const draftEndpoint = onboardingRoutes.slice(
+    onboardingRoutes.indexOf('router.post("/runs/:runId/ai-campaign-draft"'),
+    onboardingRoutes.indexOf('router.post("/runs/:runId/ai-campaign-draft/retry"'),
+  );
+  assert.ok(draftEndpoint.indexOf("if (run.aiCampaignDraft)") < draftEndpoint.indexOf("generateOnboardingAiCampaignDraft({"));
 });
 
 test("Campaign Builder retains independent campaign template handoff support", () => {

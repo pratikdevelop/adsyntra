@@ -35,7 +35,13 @@ test("deduplicates provider selection and validates the primary goal", () => {
   );
 });
 
-test("requires at least one supported provider when provider selection is supplied", () => {
-  assert.throws(() => parseUpdateOnboardingRun({ selectedProviders: [] }), /Select at least one supported provider/);
-  assert.throws(() => parseUpdateOnboardingRun({ selectedProviders: ["tiktok"] }), /Select at least one supported provider/);
+test("accepts optional empty provider selection and rejects unsupported providers", () => {
+  assert.deepEqual(
+    parseUpdateOnboardingRun({ selectedProviders: [] }),
+    { selectedProviders: [] },
+  );
+  assert.throws(
+    () => parseUpdateOnboardingRun({ selectedProviders: ["tiktok"] }),
+    /selectedProviders may contain only google or meta/,
+  );
 });

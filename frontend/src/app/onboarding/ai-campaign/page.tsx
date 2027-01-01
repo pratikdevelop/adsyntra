@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listAssets, type LibraryAsset } from "@/lib/asset-library-api";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 import AiCreativeStudio from "./ai-creative-studio";
 import type {
   AiCampaignCreativeDraft,
   AiCampaignCreativeGeneration,
 } from "./ai-creative-studio.types";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+const API_BASE_URL = getClientApiBaseUrl();
 
 interface BusinessProfile {
   businessName: string;
@@ -183,6 +184,7 @@ interface OnboardingRunResponse {
   success?: boolean;
   run?: {
     mode?: string;
+    status?: string;
     primaryGoal?: string;
     selectedProviders?: string[];
     aiCampaignDraft?: DraftEnvelope | null;
@@ -408,6 +410,7 @@ export default function OnboardingAiCampaignPage() {
   const [draft, setDraft] = useState<DraftEnvelope | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [runCompleted, setRunCompleted] = useState(false);
   const [retryingSuggestions, setRetryingSuggestions] = useState(false);
   const [suggestionRetryUsed, setSuggestionRetryUsed] = useState(false);
   const [suggestionRetryRequestId, setSuggestionRetryRequestId] = useState<string | null>(null);
@@ -522,6 +525,12 @@ export default function OnboardingAiCampaignPage() {
         ]);
         if (!runResponse.ok || !runPayload.run) throw new Error(runPayload.message || "Unable to load your onboarding session.");
         if (runPayload.run.mode !== "beginner") throw new Error("This AI draft step is available only in beginner onboarding.");
+        if (runPayload.run.status === "completed") {
+          setRunCompleted(true);
+          setProfile(profilePayload.profile ?? null);
+          setPageError("This onboarding session has already been handed off. Continue from Campaign Builder or start a new campaign from your workspace.");
+          return;
+        }
         if (!profileResponse.ok || !profilePayload.profile) throw new Error(profilePayload.message || "Save your Business Profile before generating a campaign draft.");
         const retryState = runPayload.run.aiCampaignDraftRetry;
         setSuggestionRetryUsed(retryState?.status === "SUCCEEDED");
@@ -857,6 +866,9 @@ export default function OnboardingAiCampaignPage() {
   };
 
   const blueprint = draft?.blueprint;
+  const hasResolvedAccountForPreflight = Object.values(draft?.providerDrafts?.providers ?? {}).some((providerDraft) =>
+    providerDraft.fields.some((field) => field.path === "campaign.providerAccountId" && field.state === "RESOLVED" && Boolean(field.value)),
+  );
   const goal = blueprint?.strategy.primaryGoal === "UNKNOWN" ? "Choose during review" : statusLabel(blueprint?.strategy.primaryGoal);
 
   if (!isLoaded || loading) {
@@ -876,10 +888,16 @@ export default function OnboardingAiCampaignPage() {
       <div className="mx-auto max-w-6xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
+            href={
+              !runId
+                ? "/onboarding"
+                : afterConnections
+                  ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`
+                  : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`
+            }
             className="text-sm font-medium text-slate-500 hover:text-slate-900"
           >
-            {afterConnections ? "← Back to Connectivity" : "← Back to Business Details"}
+            {!runId ? "← Back to onboarding" : afterConnections ? "← Back to Connectivity" : "← Back to Business Details"}
           </Link>
           <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">{afterConnections ? "Step 3 of 3 · Campaign preview" : "Campaign preview"}</span>
         </div>
@@ -1141,12 +1159,16 @@ export default function OnboardingAiCampaignPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h4 className="text-xs font-bold text-slate-900">Read-only provider preflight</h4>
-                        <p className="mt-1 text-[11px] leading-5 text-slate-600">Checks the saved provider configuration and account prerequisites. This does not create or modify campaigns.</p>
+                        <p className="mt-1 text-[11px] leading-5 text-slate-600">
+                          {hasResolvedAccountForPreflight
+                            ? "Checks the saved provider configuration and account prerequisites. This does not create or modify campaigns."
+                            : "Connect and select an advertising account first to run provider preflight checks."}
+                        </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => void runProviderPreflight()}
-                        disabled={providerPreflightLoading || resolvingAccounts}
+                        disabled={providerPreflightLoading || resolvingAccounts || !hasResolvedAccountForPreflight}
                         className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {providerPreflightLoading ? "Checking providers…" : "Run provider preflight"}
@@ -1388,31 +1410,44 @@ export default function OnboardingAiCampaignPage() {
           </section>
         )}
 
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Link
-            href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
+            href={
+              !runId
+                ? "/onboarding"
+                : afterConnections
+                  ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`
+                  : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`
+            }
             className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
-            {afterConnections ? "Back to Connectivity" : "Back to Business Details"}
+            {!runId ? "Back to onboarding" : afterConnections ? "Back to Connectivity" : "Back to Business Details"}
           </Link>
-          <button type="button" onClick={() => void finishOnboarding(true)} disabled={!draft || continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-            {continuing ? "Opening Campaign Builder…" : "Continue with AI draft in Campaign Builder"}
-          </button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            {runId && !runCompleted && !afterConnections && (
+              <button type="button" onClick={() => void continueToConnections()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+                {continuing ? "Opening account setup…" : "Connect ad accounts first"}
+              </button>
+            )}
+            {runId && !runCompleted && afterConnections && (
+              <button type="button" onClick={() => void finishOnboarding()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+                {continuing ? "Opening Campaign Creation…" : "Finish onboarding · Go to Campaign Creation"}
+              </button>
+            )}
+            {runCompleted ? (
+              <Link href="/dashboard/campaigns/new" className="rounded-xl bg-blue-600 px-6 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
+                Open Campaign Builder
+              </Link>
+            ) : (
+              <button type="button" onClick={() => void finishOnboarding(true)} disabled={!draft || continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+                {continuing ? "Opening Campaign Builder…" : "Continue with AI draft in Campaign Builder"}
+              </button>
+            )}
+          </div>
         </div>
-        {!afterConnections ? (
-          <div className="mt-3 flex justify-end">
-            <button type="button" onClick={() => void continueToConnections()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
-              {continuing ? "Opening account setup…" : "Connect ad accounts first"}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3 flex justify-end">
-            <button type="button" onClick={() => void finishOnboarding()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
-              {continuing ? "Opening Campaign Creation…" : "Finish onboarding · Go to Campaign Creation"}
-            </button>
-          </div>
+        {draft && !runCompleted && (
+          <p className="mt-4 text-center text-xs leading-5 text-slate-500">Your AI draft is saved on this onboarding run. Continue to Campaign Builder to review and edit it. No campaign is created or published in this preview.</p>
         )}
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">Your AI draft is saved on this onboarding run. Continue to Campaign Builder to review and edit it, or connect advertising accounts first. No campaign is created or published in this preview.</p>
       </div>
     </main>
   );

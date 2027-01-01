@@ -16,9 +16,12 @@ type OnboardingGoal = "SALES" | "LEADS" | "STORE_VISITS" | "APP_INSTALLS" | "AWA
 // type OnboardingProvider = "google" | "meta";
 type OnboardingProvider = ChannelProvider;
 
+type OnboardingMode = "beginner" | "existing_accounts";
+
 interface OnboardingRunResponse {
   run?: {
-    mode?: string;
+    mode?: OnboardingMode;
+    status?: string;
     primaryGoal?: OnboardingGoal;
     selectedProviders?: OnboardingProvider[];
   } | null;
@@ -97,6 +100,8 @@ export default function BeginnerOnboardingPage() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
 
   const [runId, setRunId] = useState("");
+  const [runMode, setRunMode] = useState<OnboardingMode>("beginner");
+  const [runClosed, setRunClosed] = useState(false);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -186,13 +191,16 @@ useEffect(() => {
         ]);
 
         if (cancelled) return;
-        if (runResponse.run?.mode !== "beginner") {
-          throw new Error("This onboarding session is not a beginner setup. Return to the welcome screen.");
+        const mode = runResponse.run?.mode;
+        if (mode !== "beginner" && mode !== "existing_accounts") {
+          throw new Error("This onboarding session is invalid. Return to the welcome screen.");
         }
+        setRunMode(mode);
+        setRunClosed(["completed", "failed", "blocked"].includes(runResponse.run?.status ?? ""));
         setPrimaryGoal(runResponse.run?.primaryGoal ?? "");
 const savedProviders = runResponse.run?.selectedProviders ?? [];
 setSelectedProviders(savedProviders);
-setProvidersManuallySelected(savedProviders.length > 0);
+setProvidersManuallySelected(savedProviders.length > 0 || mode === "existing_accounts");
         if (!profileResponse.profile) return;
         const profile = profileResponse.profile;
         setBusinessName(profile.businessName ?? "");
@@ -259,6 +267,14 @@ setProvidersManuallySelected(savedProviders.length > 0);
 
     if (!runId) {
       setError("Your onboarding session is missing. Return to the welcome screen and start again.");
+      return;
+    }
+    if (runClosed) {
+      setError("This onboarding session is already closed. Return to the welcome screen or your workspace.");
+      return;
+    }
+    if (runMode === "existing_accounts" && selectedProviders.length === 0) {
+      setError("Select Google Ads, Meta Ads, or both to connect your existing accounts.");
       return;
     }
     if (!businessModel) {
@@ -349,7 +365,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
         }),
       });
 
-      router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}`);
+      router.push(`/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -376,16 +392,29 @@ setProvidersManuallySelected(savedProviders.length > 0);
           <Link href="/onboarding" className="text-sm font-medium text-slate-500 hover:text-slate-900">
             ← Change onboarding path
           </Link>
-          <span className="text-xs font-semibold text-slate-500">Business profile</span>
+          <span className="text-xs font-semibold text-slate-500">
+            {runMode === "beginner" ? "Step 1 of 3 · Business details" : "Step 1 of 2 · Business details"}
+          </span>
         </div>
 
         <header className="mb-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">Beginner setup</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">
+            {runMode === "beginner" ? "Guided setup" : "Account setup"}
+          </p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">Let’s understand your business</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600">
-            Share a few details once. AdSyntra will use them to guide your platform setup and prepare relevant advertising workflows. You can update these details later.
+            Share a few details once. AdSyntra will save your business profile and then take you to connect your advertising accounts. You can update these details later.
           </p>
         </header>
+
+        {runClosed && (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <span>This onboarding session is already closed.</span>
+            <Link href="/dashboard" className="font-semibold text-amber-950 underline">
+              Go to workspace →
+            </Link>
+          </div>
+        )}
 
         {error && <div role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
         <form onSubmit={saveAndContinue} className="space-y-7">
@@ -584,29 +613,18 @@ setProvidersManuallySelected(savedProviders.length > 0);
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-            <h2 className="text-lg font-bold text-slate-900">Recommended advertising channels <span className="text-xs font-medium text-slate-400">Optional</span></h2>
-            <p className="mt-1 text-sm text-slate-500">These are planning suggestions only. You do not need to connect Google Ads or Meta during onboarding.</p>
-            {/* <p className="mt-1 text-sm text-slate-500">Choose Google, Meta, or both. AdSyntra will guide setup for the platforms you select.</p>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              {PROVIDERS.map((provider) => {
-                const checked = selectedProviders.includes(provider.id);
-                return (
-                  <label key={provider.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${checked ? "border-blue-300 bg-blue-50/60" : "border-slate-200 hover:border-slate-300"}`}>
-                    <input type="checkbox" checked={checked} onChange={() => toggleProvider(provider.id)} className="mt-1 h-4 w-4 accent-blue-600" />
-                    <span>
-                      <span className="block text-sm font-semibold text-slate-900">{provider.label}</span>
-                      <span className="mt-1 block text-xs leading-5 text-slate-500">{provider.description}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div> */}
+            <h2 className="text-lg font-bold text-slate-900">Advertising platforms <span className="text-xs font-medium text-slate-400">{runMode === "existing_accounts" ? "Required" : "Optional"}</span></h2>
+            <p className="mt-1 text-sm text-slate-500">
+              {runMode === "existing_accounts"
+                ? "Confirm the advertising platforms you want to connect on the next step."
+                : "Choose an advertising goal above and a business type in Business details to see channel suggestions, or select platforms manually below."}
+            </p>
 
             {!channelRecommendation && (
-              <p className="mt-4 text-sm text-slate-500">Choose an advertising goal above to see channel suggestions, or skip it and let the AI help you decide later.</p>
+              <p className="mt-3 text-sm text-slate-500">Select both a business type above and an advertising goal to view tailored channel suggestions.</p>
             )}
             {channelRecommendation && (
-  <section className="rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-7">
+  <section className="mt-4 rounded-2xl border border-blue-200 bg-blue-50/60 p-5 sm:p-7">
     <p className="text-xs font-bold uppercase tracking-[0.16em] text-blue-700">
       AdSyntra channel suggestion
     </p>
@@ -638,7 +656,7 @@ setProvidersManuallySelected(savedProviders.length > 0);
   </section>
 )}
 
-<section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+<section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
   <div className="flex flex-wrap items-start justify-between gap-3">
     <div>
       <h2 className="text-lg font-bold text-slate-900">
@@ -705,15 +723,15 @@ setProvidersManuallySelected(savedProviders.length > 0);
             <Link href="/onboarding" className="inline-flex justify-center rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               Back
             </Link>
-            <button type="submit" disabled={saving} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-              {saving ? "Saving your details…" : "Save and explore AI campaigns"}
+            <button type="submit" disabled={saving || runClosed} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+              {saving ? "Saving your details…" : "Save and connect ad accounts"}
               {!saving && <span aria-hidden="true">→</span>}
             </button>
           </div>
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-slate-500">
-          Your business profile powers AI campaign recommendations. Connect an advertising account later, only when you are ready to create or publish campaigns on that platform.
+          Your business details are saved once and reused across your workspace. Next, you can connect your advertising accounts — nothing is published during onboarding.
         </p>
       </div>
     </main>

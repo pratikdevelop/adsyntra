@@ -8,10 +8,10 @@ import {
 testCase("returns an identity rate without calling the provider", async () => {
   clearCurrencyExchangeRateCacheForTests();
   let calls = 0;
-  const result = await getLatestCurrencyExchangeRate("INR", "inr", async () => {
+  const result = await getLatestCurrencyExchangeRate("INR", "inr", (async () => {
     calls += 1;
     throw new Error("The provider must not be called for identical currencies.");
-  } as typeof fetch);
+  }) as typeof fetch);
 
   assert.equal(result.rate, 1);
   assert.equal(result.fromCurrency, "INR");

@@ -7,12 +7,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import MetaAssetReadinessPanel from "@/app/dashboard/onboarding/assets/MetaAssetReadinessPanel";
 import GoogleAdsAccessReadinessPanel from "@/app/dashboard/onboarding/assets/GoogleAdsAccessReadinessPanel";
 import ProviderAccountCreationEligibilityPanel from "@/app/dashboard/onboarding/assets/ProviderAccountCreationEligibilityPanel";
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
+
+const API_BASE_URL = getClientApiBaseUrl();
 
 type OnboardingProvider = "google" | "meta";
 interface OnboardingRun {
   mode?: "beginner" | "existing_accounts";
+  businessProfileId?: string | null;
   selectedProviders?: OnboardingProvider[];
   connectedProviders?: OnboardingProvider[];
   discoveredProviders?: OnboardingProvider[];
@@ -267,7 +269,16 @@ export default function OnboardingAssetReadinessPage() {
 
     void readInventory()
       .then((nextSnapshot) => {
-        if (!cancelled) applyInventory(nextSnapshot);
+        if (cancelled) return;
+        if (
+          nextSnapshot.run.status === "awaiting_business_profile" ||
+          nextSnapshot.run.currentStep === "business_profile" ||
+          !nextSnapshot.run.businessProfileId
+        ) {
+          router.replace(`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`);
+          return;
+        }
+        applyInventory(nextSnapshot);
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
@@ -281,7 +292,7 @@ export default function OnboardingAssetReadinessPage() {
     return () => {
       cancelled = true;
     };
-  }, [applyInventory, isLoaded, isSignedIn, readInventory, runId]);
+  }, [applyInventory, isLoaded, isSignedIn, readInventory, router, runId]);
 
   const selectedProviders = snapshot?.run.selectedProviders ?? [];
   const isBeginnerJourney = snapshot?.run.mode === "beginner";
@@ -489,11 +500,29 @@ export default function OnboardingAssetReadinessPage() {
     }
   };
 
-  const continueToDashboard = () => {
+  const continueToDashboard = async () => {
     if (isBeginnerJourney) {
       router.push(`/onboarding/ai-campaign?onboardingRunId=${encodeURIComponent(runId)}&afterConnections=1`);
-    } else {
+      return;
+    }
+
+    try {
+      setFinishingSetup(true);
+      setError("");
+      const token = await getToken();
+      if (!token) throw new Error("Unable to get your authentication token.");
+      const response = await fetch(API_BASE_URL + "/api/onboarding/runs/" + encodeURIComponent(runId) + "/complete", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(payload.message || "Unable to complete onboarding.");
       router.push("/dashboard");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to complete onboarding.");
+    } finally {
+      setFinishingSetup(false);
     }
   };
 
@@ -551,10 +580,10 @@ export default function OnboardingAssetReadinessPage() {
       <div className="mx-auto max-w-5xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={isBeginnerJourney ? `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}` : "/onboarding"}
+            href={`/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
             className="text-sm font-medium text-slate-500 hover:text-slate-900"
           >
-            {isBeginnerJourney ? "← Back to Business Details" : "← Back to Get Started"}
+            ← Back to Business Details
           </Link>
           <button
             type="button"
@@ -567,7 +596,7 @@ export default function OnboardingAssetReadinessPage() {
         </div>
 
         <header className="mb-8">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">{isBeginnerJourney ? "Step 2 of 3 · Connectivity" : "Provider connections and account setup"}</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-600">{isBeginnerJourney ? "Step 2 of 3 · Connectivity" : "Step 2 of 2 · Connectivity"}</p>
           <h1 className="mt-2 text-3xl font-bold tracking-tight text-slate-950">
             {isBeginnerJourney ? "Let’s connect your advertising platforms" : "Connect your advertising accounts"}
           </h1>
@@ -640,7 +669,7 @@ export default function OnboardingAssetReadinessPage() {
                   <div
                     key={provider}
                     title={PROVIDER_DETAILS[provider].title}
-                    className={"h-2 flex-1 rounded-full " + (isProviderComplete(provider) ? "bg-emerald-500" : provider === activeProvider ? "bg-blue-600" : "bg-slate-200")}
+                    className={"h-2 flex-1 rounded-full " + (isProviderComplete(provider) ? "bg-emerald-500" : provider === activeProvider ? "bg-blue-200" : "bg-slate-200")}
                   />
                 ))}
               </div>
@@ -706,7 +735,7 @@ export default function OnboardingAssetReadinessPage() {
                           <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
                             <p className="text-sm font-semibold text-slate-900">Step 1 · Connect {details.title}</p>
                             <p className="mt-1 text-xs leading-5 text-slate-600">
-                              Sign in with the Google or Facebook identity that owns or manages the advertising account. AdSyntra will request only the access needed to read your assets and manage ads through the permissions you grant.
+                              Sign in with the {provider === "google" ? "Google" : "Facebook"} identity that owns or manages the advertising account. AdSyntra will request only the access needed to read your assets and manage ads through the permissions you grant.
                             </p>
                             <button
                               type="button"
@@ -905,9 +934,9 @@ export default function OnboardingAssetReadinessPage() {
               </div>
               <button
                 type="button"
-                onClick={continueToDashboard}
+                onClick={() => void continueToDashboard()}
                 disabled={finishingSetup}
-                className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800"
+                className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
               >
                 {finishingSetup ? "Opening…" : isBeginnerJourney ? "Review campaign configuration" : "Continue to Dashboard"}
               </button>

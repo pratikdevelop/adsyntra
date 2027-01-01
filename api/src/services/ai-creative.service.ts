@@ -1787,6 +1787,10 @@ type GeneratedCopyLimits = {
     cardHeadlines: number;
     cardDescriptions: number;
     cardCallToActions: number;
+    headlineMaxCharacters: number;
+    descriptionMaxCharacters: number;
+    cardHeadlineMaxCharacters: number;
+    cardDescriptionMaxCharacters: number;
 };
 
 function getCarouselCardCount(
@@ -1810,6 +1814,10 @@ function emptyCopyLimits(): GeneratedCopyLimits {
         cardHeadlines: 0,
         cardDescriptions: 0,
         cardCallToActions: 0,
+        headlineMaxCharacters: 30,
+        descriptionMaxCharacters: 90,
+        cardHeadlineMaxCharacters: 40,
+        cardDescriptionMaxCharacters: 90,
     };
 }
 
@@ -1867,6 +1875,7 @@ function getGeneratedCopyLimits(
             cardHeadlines: target.adFormat === "CAROUSEL" ? cardCount : 0,
             cardDescriptions: 0,
             cardCallToActions: target.adFormat === "CAROUSEL" ? cardCount : 0,
+            cardHeadlineMaxCharacters: 40,
         };
     }
     if (target?.platform === "metaAds") {
@@ -1876,6 +1885,10 @@ function getGeneratedCopyLimits(
             headlines: isCarousel ? 0 : Math.min(optionCount, 5),
             descriptions: isCarousel ? 0 : Math.min(optionCount, 5),
             primaryTexts: Math.min(optionCount, 5),
+            headlineMaxCharacters: 40,
+            descriptionMaxCharacters: 30,
+            cardHeadlineMaxCharacters: 40,
+            cardDescriptionMaxCharacters: 30,
             cardHeadlines: isCarousel ? cardCount : 0,
             cardDescriptions: isCarousel ? cardCount : 0,
             cardCallToActions: isCarousel ? cardCount : 0,
@@ -1925,16 +1938,16 @@ function normalizeGeneratedCopy(
         primaryTexts: 5,
     },
 ): GeneratedCopy {
-    const headlineFallback = String(parsed.headline ?? "").trim().slice(0, 30);
+    const headlineFallback = String(parsed.headline ?? "").trim().slice(0, limits.headlineMaxCharacters);
     const primaryTextFallback = String(parsed.primaryText ?? "").trim().slice(0, 500);
     const longHeadlineFallback = String(parsed.longHeadline ?? "").trim().slice(0, 90);
 
-    const headlines = normalizeStringArray(parsed.headlines, 30, limits.headlines);
+    const headlines = normalizeStringArray(parsed.headlines, limits.headlineMaxCharacters, limits.headlines);
     if (!headlines.length && headlineFallback && limits.headlines > 0) headlines.push(headlineFallback);
     const longHeadlines = normalizeStringArray(parsed.longHeadlines, 90, limits.longHeadlines);
     if (!longHeadlines.length && longHeadlineFallback && limits.longHeadlines > 0) longHeadlines.push(longHeadlineFallback);
-    const descriptions = normalizeStringArray(parsed.descriptions, 90, limits.descriptions);
-    const singleDescription = String(parsed.description ?? "").trim().slice(0, 90);
+    const descriptions = normalizeStringArray(parsed.descriptions, limits.descriptionMaxCharacters, limits.descriptions);
+    const singleDescription = String(parsed.description ?? "").trim().slice(0, limits.descriptionMaxCharacters);
     if (!descriptions.length && singleDescription && limits.descriptions > 0) descriptions.push(singleDescription);
     const primaryTexts = normalizeStringArray(parsed.primaryTexts, 500, limits.primaryTexts);
     if (!primaryTexts.length && primaryTextFallback && limits.primaryTexts > 0) primaryTexts.push(primaryTextFallback);
@@ -1946,8 +1959,8 @@ function normalizeGeneratedCopy(
     const googleCallouts = [...new Set(normalizeStringArray(parsed.googleCallouts, 25, 10))].slice(0, 10);
     const displayPath1 = fitAdText(String(parsed.displayPath1 ?? "").trim(), 15) || undefined;
     const displayPath2 = displayPath1 ? (fitAdText(String(parsed.displayPath2 ?? "").trim(), 15) || undefined) : undefined;
-    const cardHeadlines = normalizeStringArray(parsed.cardHeadlines, 30, limits.cardHeadlines);
-    const cardDescriptions = normalizeStringArray(parsed.cardDescriptions, 90, limits.cardDescriptions);
+    const cardHeadlines = normalizeStringArray(parsed.cardHeadlines, limits.cardHeadlineMaxCharacters, limits.cardHeadlines);
+    const cardDescriptions = normalizeStringArray(parsed.cardDescriptions, limits.cardDescriptionMaxCharacters, limits.cardDescriptions);
     const cardCallToActions = normalizeAllowedCallToActions(parsed.cardCallToActions, limits.cardCallToActions);
 
     return {

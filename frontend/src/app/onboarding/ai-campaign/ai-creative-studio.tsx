@@ -3,6 +3,7 @@
 import { useAuth } from "@clerk/nextjs";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 
 import type {
   AiCampaignCreativeDraft,
@@ -10,7 +11,7 @@ import type {
   AiCampaignCreativePlatform,
 } from "./ai-creative-studio.types";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000").replace(/\/+$/, "");
+const API_BASE_URL = getClientApiBaseUrl();
 
 interface Props {
   runId: string;
@@ -545,6 +546,11 @@ export default function AiCreativeStudio({
       {!creative && !generating && !error && initialGeneration?.status === "FAILED" && (
         <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
           {initialGeneration.lastError || "The campaign draft creative could not be generated."}
+        </p>
+      )}
+      {!creative && !generating && !error && initialGeneration?.status !== "SUCCEEDED" && initialGeneration?.status !== "FAILED" && (
+        <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+          No generated creative preview is attached to this draft yet. You can generate or upload ad creative assets inside Campaign Builder.
         </p>
       )}
       {!creative && !generating && rateLimitFailure && (

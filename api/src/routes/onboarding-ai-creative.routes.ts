@@ -292,9 +292,9 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     const run = await OnboardingRunModel.findOne({
       _id: runId,
       clerkUserId,
-      mode: "beginner",
+      mode: { $in: ["beginner", "existing_accounts"] },
     }).exec();
-    if (!run) return sendError(res, 404, "Beginner onboarding run not found.");
+    if (!run) return sendError(res, 404, "Onboarding run not found.");
 
     const currentDraft = asRecord(run.aiCampaignDraft);
     const existingCreative = asRecord(currentDraft.aiCreative);
@@ -345,7 +345,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       {
         _id: runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         "aiCampaignDraft": { $exists: true, $ne: null },
         $or: [
           { "aiCampaignDraft.creativeGeneration.status": { $exists: false } },

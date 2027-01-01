@@ -31,7 +31,9 @@ import { listGoogleAdsAssets } from "../googleadsAPI/services/asset-library.js";
 import { searchMetaDetailedTargeting, searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
 import { listMetaAdsAssets } from "../metaadsAPI/services/asset-library.js";
 import { getAssetContent, syncProviderAsset } from "../services/asset-library.service.js";
+import { getUserConnection } from "../utils/connection-storage.utils.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
+import { computeExistingConnectionsProgress } from "../services/onboarding/onboarding-account-discovery.service.js";
 import {
   parseBusinessProfile,
   type BusinessProfileInput,
@@ -1280,8 +1282,8 @@ router.post("/runs", async (req: Request, res: Response) => {
       clerkUserId,
       mode: input.mode,
       selectedProviders: [],
-      status: input.mode === "beginner" ? "awaiting_business_profile" : "awaiting_connections",
-      currentStep: input.mode === "beginner" ? "business_profile" : "provider_connection",
+      status: "awaiting_business_profile",
+      currentStep: "business_profile",
       idempotencyKey: input.idempotencyKey,
     });
     return res.status(201).json({ success: true, run, reused: false });
@@ -1326,7 +1328,6 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
     // because the first builder handoff still needs its run ID for consumption.
     const run = await OnboardingRunModel.findOne({
       clerkUserId,
-      mode: "beginner",
       aiCampaignDraft: { $exists: true, $ne: null },
       $or: [
         { "aiCampaignDraftConsumption.providers.googleAds.status": { $exists: false } },
@@ -1372,8 +1373,8 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "AI campaign drafts in onboarding are available for the beginner setup path.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "AI campaign drafts are unavailable for this onboarding mode.");
     }
 
     // Completing onboarding hands the saved draft off to Campaign Builder.
@@ -1467,7 +1468,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
       {
         _id: req.params.runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
         $or: [
           { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
@@ -1544,7 +1545,7 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
           businessProfileId: profile._id,
           aiCampaignDraft: generated,
           aiCampaignDraftGeneratedAt: safeGeneratedAt,
-          status: "awaiting_connections",
+          status: claimedRun.status === "awaiting_asset_decisions" ? "awaiting_asset_decisions" : "awaiting_connections",
           currentStep: "ai_campaign_draft",
           aiCampaignDraftGeneration: {
             status: "SUCCEEDED",
@@ -1628,8 +1629,8 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
   try {
     const initialRun = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).lean().exec();
     if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
-    if (initialRun.mode !== "beginner") {
-      return sendError(res, 409, "AI campaign suggestions can only be retried in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(initialRun.mode)) {
+      return sendError(res, 409, "AI campaign suggestions cannot be retried for this onboarding mode.");
     }
     if (initialRun.status === "completed") {
       return sendError(res, 409, "This onboarding session is already complete.");
@@ -1692,7 +1693,7 @@ router.post("/runs/:runId/ai-campaign-draft/retry", aiCampaignDraftLimiter, asyn
       {
         _id: runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
         updatedAt: initialRun.updatedAt,
         aiCampaignDraft: { $exists: true, $ne: null },
@@ -1959,8 +1960,8 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       clerkUserId,
     }).lean().exec();
     if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
-    if (initialRun.mode !== "beginner") {
-      return sendError(res, 409, "AI section refinement is available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(initialRun.mode)) {
+      return sendError(res, 409, "AI section refinement is unavailable for this onboarding mode.");
     }
     if (initialRun.status === "completed") {
       return sendError(res, 409, "This onboarding session is already complete.");
@@ -1981,7 +1982,7 @@ router.post("/runs/:runId/ai-campaign-draft/refine-section", aiCampaignDraftLimi
       {
         _id: runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
         aiCampaignDraft: { $exists: true, $ne: null },
         $or: [
@@ -2256,8 +2257,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "Selected-account binding is available only for beginner AI campaign setup.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Selected-account binding is unavailable for this onboarding mode.");
     }
 
     const savedDraft = run.aiCampaignDraft as ({
@@ -2420,8 +2421,8 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "Provider draft editing is available only in the beginner AI campaign setup.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Provider draft editing is unavailable for this onboarding mode.");
     }
 
     const savedDraft = run.aiCampaignDraft as ({
@@ -2576,7 +2577,9 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
   try {
     const run = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") return sendError(res, 409, "Provider draft asset uploads are available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Provider draft asset uploads are unavailable for this onboarding mode.");
+    }
 
     const savedDraft = run.aiCampaignDraft as ({
       blueprint?: AiCampaignBlueprint;
@@ -2867,8 +2870,8 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       clerkUserId,
     }).lean().exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") {
-      return sendError(res, 409, "AI provider-draft validation is available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "AI provider-draft validation is unavailable for this onboarding mode.");
     }
 
     const savedDraft = run.aiCampaignDraft as ({
@@ -2891,7 +2894,15 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
         isSelected: true,
         status: "active",
       }).select("externalAccountId").lean().exec();
-      if (!selectedAccount || !boundAccountId || selectedAccount.externalAccountId !== boundAccountId) {
+      if (!selectedAccount || !boundAccountId) {
+        return sendError(
+          res,
+          409,
+          "Connect and select an active " + (provider === "googleAds" ? "Google Ads" : "Meta Ads") +
+            " account before running provider preflight.",
+        );
+      }
+      if (selectedAccount.externalAccountId !== boundAccountId) {
         return sendError(
           res,
           409,
@@ -2951,7 +2962,9 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") return sendError(res, 409, "This step is available only in beginner onboarding.");
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Unsupported onboarding mode.");
+    }
     if (["completed", "failed", "blocked"].includes(run.status)) {
       return sendError(res, 409, `Onboarding run cannot return to provider connections from status "${run.status}".`);
     }
@@ -2960,8 +2973,20 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
     if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
     if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
     run.businessProfileId = profile._id;
-    run.status = "awaiting_connections";
-    run.currentStep = "provider_connection";
+    if (run.mode === "existing_accounts" && (run.selectedProviders ?? []).length > 0) {
+      const existingProgress = await computeExistingConnectionsProgress(
+        clerkUserId,
+        run.selectedProviders,
+        run.discoveredProviders ?? [],
+      );
+      run.connectedProviders = existingProgress.connectedProviders;
+      run.discoveredProviders = existingProgress.discoveredProviders;
+      run.status = existingProgress.progress.status;
+      run.currentStep = existingProgress.progress.currentStep;
+    } else {
+      run.status = "awaiting_connections";
+      run.currentStep = "provider_connection";
+    }
     await run.save();
     return res.status(200).json({ success: true, run });
   } catch (error) {
@@ -2989,9 +3014,15 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
-    if (run.mode !== "beginner") return sendError(res, 409, "Only beginner onboarding can be completed without provider connections.");
     if (["failed", "blocked"].includes(run.status)) {
       return sendError(res, 409, `Onboarding run cannot be completed from status "${run.status}".`);
+    }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
+
+    if (!["beginner", "existing_accounts"].includes(run.mode)) {
+      return sendError(res, 409, "Unsupported onboarding mode.");
     }
     if (
       run.aiCampaignDraftGeneration?.status === "GENERATING" &&
@@ -2999,9 +3030,6 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     ) {
       return sendError(res, 409, "Your AI campaign draft is still being generated. Wait for it to finish before completing onboarding.");
     }
-
-    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
 
     const generationToInvalidate = run.aiCampaignDraftGeneration?.status === "GENERATING"
       ? {
@@ -3018,7 +3046,7 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
       {
         _id: req.params.runId,
         clerkUserId,
-        mode: "beginner",
+        mode: { $in: ["beginner", "existing_accounts"] },
         status: { $nin: ["failed", "blocked"] },
         $or: [
           { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
@@ -3062,7 +3090,25 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     }
 
     const finalRun = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).lean().exec();
-    return res.status(200).json({ success: true, run: finalRun ?? completedRun, connectionsDeferred: true });
+    const resolvedRun = finalRun ?? completedRun;
+    const selected = resolvedRun.selectedProviders ?? [];
+    let connectionsDeferred = true;
+    if (selected.length > 0) {
+      const connection = await getUserConnection(clerkUserId);
+      const allReady = selected.every((provider) => {
+        const providerConn = provider === "google"
+          ? connection?.providers.googleAds
+          : connection?.providers.metaAds;
+        return Boolean(
+          resolvedRun.connectedProviders?.includes(provider) &&
+          resolvedRun.discoveredProviders?.includes(provider) &&
+          providerConn?.connected &&
+          providerConn.selectedAccountId,
+        );
+      });
+      connectionsDeferred = !allReady;
+    }
+    return res.status(200).json({ success: true, run: resolvedRun, connectionsDeferred });
   } catch (error) {
     console.error("Failed to complete beginner onboarding:", error);
     return sendError(res, 500, "Unable to complete onboarding right now.");
@@ -3104,17 +3150,28 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
       return sendError(res, 409, `Onboarding run cannot be updated after reaching status "${run.status}".`);
     }
 
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
+    run.businessProfileId = profile._id;
+    if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
+    if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
+
     if (run.mode === "beginner") {
-      const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-      if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
-      run.businessProfileId = profile._id;
-      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
-      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
       run.status = "awaiting_connections";
-      run.currentStep = "ai_campaign_draft";
+      run.currentStep = "provider_connection";
     } else {
-      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
-      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
+      if ((run.selectedProviders ?? []).length === 0) {
+        return sendError(res, 400, "Choose Google Ads, Meta Ads, or both.");
+      }
+      const existingProgress = await computeExistingConnectionsProgress(
+        clerkUserId,
+        run.selectedProviders,
+        run.discoveredProviders ?? [],
+      );
+      run.connectedProviders = existingProgress.connectedProviders;
+      run.discoveredProviders = existingProgress.discoveredProviders;
+      run.status = existingProgress.progress.status;
+      run.currentStep = existingProgress.progress.currentStep;
     }
 
     await run.save();

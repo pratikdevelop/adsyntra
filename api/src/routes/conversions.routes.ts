@@ -160,12 +160,11 @@ async function googleSearch<T = JsonRecord>(
     const message = specificMessages.length
       ? specificMessages.join(" | ")
       : (asRecord(payload.error).message ?? `Google Ads API returned HTTP ${response.status}.`);
-    console.error("Google Ads conversion GAQL request failed:", {
-      customerId: context.customerId,
+    console.error("Google Ads conversion reporting request failed.", {
       apiVersion: context.apiVersion,
-      query,
       requestId: payload.requestId ?? asRecord(payload.error).requestId ?? null,
-      error: payload.error ?? payload,
+      httpStatus: response.status,
+      errorCount: specificMessages.length,
     });
     throw new ConversionRouteError(
       message,
@@ -309,8 +308,10 @@ async function getGoogleConversionData(userId: string, accountId: string, rangeF
   } catch (error) {
     // Keep the conversion-action inventory visible even when a reporting
     // query is temporarily unavailable or rejected for field compatibility.
-    metricsError = error instanceof Error ? error.message : "Google conversion metrics could not be loaded.";
-    console.warn("Google conversion metrics query failed:", metricsError);
+    metricsError = "Google Ads conversion metrics are temporarily unavailable. The conversion-action inventory remains available.";
+    console.warn("Google conversion metrics query failed.", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
   }
 
   const metricMap = new Map<string, JsonRecord>();

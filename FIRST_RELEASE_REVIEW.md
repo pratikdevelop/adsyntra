@@ -24,6 +24,12 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 ## P0 — Critical Blockers
 
 ### P0-1. Frontend API Base URL Mismatch & Hardcoded `localhost:5000` in Client Code
+**Current branch source recheck — 1 Jan 2027: SOURCE-LEVEL FIXES PRESENT; runtime verification deferred.**
+
+- `api.ts`, `campaign-api.ts`, `onboarding-gate.ts`, and the campaign detail page now use shared client/server API base URL resolvers. Client callers use `NEXT_PUBLIC_API_BASE_URL` / `NEXT_PUBLIC_API_URL`; server callers additionally prefer `BACKEND_API_URL`.
+- `getCampaigns()` now propagates sanitized API/token failures as thrown errors instead of returning an `Error` object as a successful result. Raw Axios response bodies are no longer logged from this helper. Commit: [`8d50b7d`](https://github.com/pratikdevelop/adsyntra/commit/8d50b7d32645666b3572b45212efc6ef5c52c868).
+- **Remaining verification:** deployed environment variable values and browser campaign list/detail requests have not been exercised. Do not mark runtime-ready based on source inspection alone.
+
 - **Locations:**
   - `frontend/src/lib/api.ts:6-10` — Uses `${process.env.NEXT_PUBLIC_API_URL}${endpoint}` without checking `NEXT_PUBLIC_API_BASE_URL` or validating a non-empty base URL.
   - `frontend/src/lib/campaign-api.ts:55-64` — Runs in client components (`campaigns/page.tsx:1034`, `[provider]/[campaignId]/page.tsx:1640`) but reads server-only `process.env.BACKEND_API_URL || "http://localhost:5000"`. In the browser, `BACKEND_API_URL` is always `undefined`, forcing every campaign list/detail fetch to hit `http://localhost:5000` in production. Also `getAuthToken()` (`33-53`) returns an `Error` instance on catch instead of throwing, so `getCampaigns()` sends `axios.get(...)` with no `Authorization` header before returning `Error`.

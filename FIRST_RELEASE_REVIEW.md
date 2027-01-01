@@ -86,14 +86,20 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 ## P1 — High-Priority Security, State, Proxy & Reliability Issues
 
 ### P1-1. Campaign Create & Retry Idempotency / Double-Submit / State Lock Bugs
-- **Backend (`api/src/routes/campaign.routes.ts`):**
-  - `3126-3189, 3214-3228`: `validateOnly: true` persists `idempotencyKey`, poisoning a subsequent live submit with the same key; all-provider `502` failure also retains `idempotencyKey`, replaying `200 reused: true` on retry; concurrent same-key requests throw unhandled `E11000` (`500`). Also `3332-3336` skips `AdAccountModel` active-account verification for Google (unlike Meta `5314-5326`), and `10057, 10300, 10515, 2874, 8907, 10708` omit `status: "active"` when looking up selected accounts.
-  - `10078-10134, 10320-10405, 10535-10604`: Meta `POST /rename`, `POST /status`, `DELETE /delete/:provider/:campaignId` do not verify local campaign/account ownership *before* calling Meta API, allowing mutations of external campaigns accessible to the OAuth token.
-  - `10420-10428, 10620-10631`: `POST /status` and `DELETE` fail to update `providerData.deliveryStatus` / `providerData.providerStatus`, leaving stale status in `POST /edit-configuration` (`9839`).
-  - `6954-6996` (`/meta/ad-set/retry`), `8263-8275` (`/meta/ad/reconcile`), `8520-8595` (`/meta/ad/retry`), `8840-8847` (`/meta/ad/retry`): Missing lease-cleanup / stale-lease reclaim / validation error mapping (`502` instead of `400`).
-- **Frontend:**
-  - `frontend/src/app/dashboard/campaigns/new/page.tsx:11742-11810`: `submitCampaignRequest` lacks a synchronous `useRef` in-flight guard and persists a new `requestId` carelessly without locking rapid double-clicks.
-  - `frontend/src/components/campaign-insights/CampaignInsightsPanel.tsx:961, 1080, 1101, 1164, 1178, 1263, 1275, 1322, 1338`: State-only submit guards (double-click race), fresh random `Idempotency-Key` on every click (defeating retries), `onCampaignUpdated`/`requestReport` inside `try` after completion banner (`1116, 1193-1194, 1301-1302`), missing `range` dep (`891`), missing `isLoaded`/`isSignedIn` guard on `loadAiDecisionEvents` (`899`), and unvalidated `<a href={item.sourceUrl}>` (`2032`).
+
+**Current branch source recheck — 1 Jan 2027: PARTIALLY MITIGATED; focused idempotency review remains open. Do not use the historical line references below as current findings without rechecking the source.**
+
+**Already present in current source:**
+- Validate-only campaign requests no longer persist the idempotency key on the Campaign document.
+- The campaign create path catches duplicate-key (E11000) races and returns a conflict rather than an unhandled 500.
+- Google campaign creation verifies the requested Google account is active and owner-scoped; selected account lookups in the reviewed routes now include `status: "active"`.
+- Campaign status and delete flows update both local provider status fields after provider success.
+- Campaign Builder submission uses a synchronous shared `campaignSubmittingRef` guard, set before the first awaited token request; Campaign Insights mutation flows use dedicated in-flight refs and retain idempotency keys across retries.
+- Meta Ad Set, Creative and Ad retries have conditional state claims, two-minute stale-lease recovery, existing-resource checks and terminal-state persistence. The read-only Ad reconciliation route releases its claim on no-match and on caught errors.
+
+**Fixed in this pass:** Meta campaign rename, status, delete and paused-campaign configuration edits now fetch the provider campaign's `account_id` and compare it to the active AdSyntra account before any mutation. Missing ownership proof or a mismatch blocks the change with HTTP 409. This protects against a connected Meta token mutating a campaign from a different ad account. Commits: [2dd3443](https://github.com/pratikdevelop/adsyntra/commit/2dd34431223e547887d1225c182dc90ef9ef091c), [ab6f9aa](https://github.com/pratikdevelop/adsyntra/commit/ab6f9aa6de9105b71b8494dbd61bc345233edec8). Meta's official Campaign object reference identifies `account_id` as the ad account that owns the campaign. https://developers.facebook.com/docs/marketing-api/reference/adcampaigngroup/
+
+**Still open for focused review:** confirm the intended retry/replay semantics after an ambiguous all-provider create outcome, and whether all create/recovery routes return the most specific validation error status. No test execution or runtime verification was performed in this pass per user instruction.
 
 ### P1-2. Leaked Debug UI, Internal IDs & Raw Backend Errors
 - **Frontend UI & Proxy Routes:**

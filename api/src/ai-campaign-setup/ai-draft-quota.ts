@@ -43,7 +43,7 @@ export async function enforceAiDraftDailyQuota(
       ...options,
       failClosed: true,
     });
-  } catch (error) {
+  } catch {
     throw new AiCampaignDraftGenerationError(
       "AI usage limits are temporarily unavailable. Your saved draft is unchanged; please retry shortly.",
       503,

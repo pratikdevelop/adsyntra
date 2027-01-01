@@ -517,16 +517,28 @@ function sendError(res: Response, error: unknown) {
   const statusCode = typeof candidate.statusCode === "number" && candidate.statusCode >= 400 && candidate.statusCode <= 599
     ? candidate.statusCode
     : 500;
-  if (statusCode >= 500) console.error("Conversion tracking route error:", error);
+  if (statusCode >= 500) {
+    console.error("Conversion tracking route failed.", {
+      errorName: error instanceof Error ? error.name : typeof error,
+      statusCode,
+    });
+  }
+
+  // Provider payloads can contain account/resource identifiers and verbose
+  // request diagnostics. Preserve our own validation messages, but never
+  // forward a raw provider response body to the browser.
+  const hasProviderDetails = candidate.details !== undefined;
+  const message = statusCode >= 500
+    ? "Conversion tracking request failed."
+    : hasProviderDetails
+      ? "The advertising provider rejected this conversion request. Review the selected account and conversion details, then try again."
+      : typeof candidate.message === "string" && candidate.message.length <= 300
+        ? candidate.message
+        : "Conversion tracking request failed.";
+
   return res.status(statusCode).json({
     success: false,
-    message:
-      statusCode >= 500
-        ? "Conversion tracking request failed."
-        : typeof candidate.message === "string"
-          ? candidate.message
-          : "Conversion tracking request failed.",
-    ...(statusCode < 500 && candidate.details ? { details: candidate.details } : {}),
+    message,
   });
 }
 

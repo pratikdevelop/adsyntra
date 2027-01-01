@@ -1857,6 +1857,7 @@ function getGoogleCopyLimits(
             headlines: Math.min(optionCount, 5),
             longHeadlines: isVideo ? 1 : Math.min(optionCount, 5),
             descriptions: Math.min(optionCount, 5),
+            headlineMaxCharacters: 40,
         };
     }
     return { ...empty, headlines: Math.min(optionCount, 5), longHeadlines: Math.min(optionCount, 5), descriptions: Math.min(optionCount, 5) };

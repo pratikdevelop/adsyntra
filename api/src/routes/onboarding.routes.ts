@@ -3249,7 +3249,7 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     const selected = resolvedRun.selectedProviders ?? [];
     let connectionsDeferred = true;
     if (selected.length > 0) {
-      const connection = await getUserConnection(clerkUserId);
+      const connection = await getUserConnection(clerkUserId, { includeTokens: false });
       const allReady = selected.every((provider) => {
         const providerConn = provider === "google"
           ? connection?.providers.googleAds

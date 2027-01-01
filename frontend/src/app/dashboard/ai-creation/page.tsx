@@ -2237,7 +2237,7 @@ function Page() {
       return;
     }
 
-    if (!mediaOnly && !creativeCapabilityRegistry) {
+    if ((!mediaOnly || (creativeKind === "VIDEO" && selectedPlatforms.length > 0)) && !creativeCapabilityRegistry) {
       setGenerationError(
         creativeCapabilityRegistryError ||
           "Creative format requirements are not available yet. Refresh the page and retry.",
@@ -2275,6 +2275,22 @@ function Page() {
         );
         return;
       }
+    }
+
+    if (
+      mediaOnly &&
+      creativeKind === "VIDEO" &&
+      selectedPlatforms.includes("googleAds") &&
+      !(
+        googleCampaignType === "PERFORMANCE_MAX" ||
+        (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "VIDEO_RESPONSIVE")
+      ) &&
+      !selectedPlatforms.includes("metaAds")
+    ) {
+      setGenerationError(
+        "Google Ads video-only generation supports Performance Max or Demand Gen (Video Responsive) only. Select one of those formats, or select Meta Ads to prepare a Meta single-video storyboard.",
+      );
+      return;
     }
 
     generationLockRef.current = true;
@@ -2366,7 +2382,7 @@ function Page() {
         assetRequests.push({ capabilityId, requirementId, requestedCount: 1, mediaType: "VIDEO", aspectRatio });
       };
 
-      if (!mediaOnly && creativeKind === "VIDEO" && selectedPlatforms.includes("googleAds")) {
+      if (creativeKind === "VIDEO" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "PERFORMANCE_MAX") {
           const capabilityId = "google-performance-max-video-assets";
           addTarget(capabilityId);
@@ -2434,7 +2450,6 @@ function Page() {
       }
 
       if (
-        !mediaOnly &&
         creativeKind === "VIDEO" &&
         selectedPlatforms.includes("metaAds")
       ) {
@@ -2484,10 +2499,10 @@ function Page() {
         creativeStyle,
         aspectRatio: creativeAspectRatio,
         googleAspectRatio: googleNeedsVisual ? googleCreativeAspectRatio : creativeAspectRatio,
-        campaignType: googleCampaignType,
+        campaignType: selectedPlatforms.includes("googleAds") ? googleCampaignType : undefined,
         campaignObjective: campaignObjective || undefined,
         demandGenFormat: googleDemandGenFormat,
-        platforms: mediaOnly ? [] : selectedPlatforms,
+        platforms: selectedPlatforms,
         numberOfVariations,
         copyOptionCount: mediaOnly ? undefined : copyOptionCount,
         textOnly,
@@ -2645,7 +2660,7 @@ function Page() {
         requestedCount: data.requestedCount ?? numberOfVariations,
         generatedCount: data.generatedCount ?? readyVariations.length,
         failedCount: data.failedCount ?? 0,
-        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type !== "VIDEO").length,
+        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length + readyAssets.filter((item) => item.mediaType === "VIDEO" && (item.motionSceneMedia?.length ?? 0) < STORYBOARD_FRAME_LABELS.length).length,
       });
 
       const baseNotice = data.message ||
@@ -2667,8 +2682,12 @@ function Page() {
         ? ` ${nonMp4VideoCount} video(s) were rendered in a non-MP4 format by this browser; preview is available, but convert them to MP4 before uploading to Meta or Google Ads.`
         : "";
       if (mediaOnly) {
+        const campaignVideoStoryboardCount = readyAssets.filter((asset) => asset.mediaType === "VIDEO").length;
+        const readyStandaloneVideoCount = readyVariations.filter((variation) => variation.media?.type === "VIDEO").length;
         setGenerationNotice(creativeKind === "VIDEO"
-          ? "Generated " + readyVariations.length + " silent motion-video asset(s) without ad copy." + videoReferenceNotice + videoFormatNotice
+          ? campaignVideoStoryboardCount
+            ? `Prepared ${campaignVideoStoryboardCount} campaign video storyboard(s) without ad copy. Review the frames and explicitly render each silent motion video locally before saving it.${videoReferenceNotice}`
+            : `Generated ${readyStandaloneVideoCount} silent motion-video asset(s) without ad copy.${videoReferenceNotice}${videoFormatNotice}`
           : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
       } else if (creativeKind === "VIDEO") {
         const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
@@ -3481,7 +3500,7 @@ function Page() {
                 </select>
                 {mediaOnly && (
                   <p className="mt-1 text-[10px] leading-4 text-emerald-700">
-                    Only the media file is generated. No ad copy or platform-specific pack is created.
+                    Only the media is generated. The selected platform's video requirements shape the storyboard; no ad copy or platform copy pack is created.
                   </p>
                 )}
               </div>
@@ -3534,12 +3553,14 @@ function Page() {
               </div>
             )}
 
-            {!mediaOnly && selectedPlatforms.includes("googleAds") && (
+            {(!mediaOnly || creativeKind === "VIDEO") && selectedPlatforms.includes("googleAds") && (
               <div className="mt-5 space-y-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Google Ads output</h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    The generated copy pack will match the selected Google campaign format.
+                    {mediaOnly
+                      ? "Select the Google video format for which the storyboard asset is being prepared. No ad copy will be generated."
+                      : "The generated copy pack will match the selected Google campaign format."}
                   </p>
                 </div>
 
@@ -3667,7 +3688,7 @@ function Page() {
             <button
               type="button"
               onClick={generateCreativeVariations}
-              disabled={isGenerating || loadingConnections || (!mediaOnly && loadingCreativeCapabilityRegistry) || !isLoaded || !isSignedIn}
+              disabled={isGenerating || loadingConnections || ((!mediaOnly || (creativeKind === "VIDEO" && selectedPlatforms.length > 0)) && loadingCreativeCapabilityRegistry) || !isLoaded || !isSignedIn}
               className={`mt-5 w-full rounded-xl px-5 py-3 text-sm font-semibold text-white transition ${
                 isGenerating || loadingConnections || !isLoaded || !isSignedIn
                   ? "cursor-not-allowed bg-violet-400"
@@ -3677,10 +3698,10 @@ function Page() {
               {isGenerating ? "Generating creatives…" : "✦ Generate AI creatives"}
             </button>
 
-            {!mediaOnly && loadingCreativeCapabilityRegistry && (
+            {(!mediaOnly || (creativeKind === "VIDEO" && selectedPlatforms.length > 0)) && loadingCreativeCapabilityRegistry && (
               <p className="mt-3 text-xs text-slate-500">Loading supported Google Ads and Meta Ads creative formats…</p>
             )}
-            {!mediaOnly && creativeCapabilityRegistryError && (
+            {(!mediaOnly || (creativeKind === "VIDEO" && selectedPlatforms.length > 0)) && creativeCapabilityRegistryError && (
               <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-800">
                 Creative format requirements could not be loaded: {creativeCapabilityRegistryError}
               </p>

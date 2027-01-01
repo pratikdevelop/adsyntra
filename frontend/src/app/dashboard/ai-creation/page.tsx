@@ -1882,6 +1882,9 @@ function Page() {
             showTextOverlay: false,
           });
           registerMotionObjectUrl(media.url);
+          if (asset.media.type === "VIDEO") {
+            revokeMotionObjectUrl(asset.media.url);
+          }
           updatedAsset = {
             ...updatedStoryboard,
             media,
@@ -1905,9 +1908,11 @@ function Page() {
       ));
       setSavedGeneratedAssetIds((current) => current.filter((id) => id !== asset.id));
       setAssetSaveMessage(
-        savedGeneratedAssetIds.includes(asset.id)
-          ? `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated and the updated silent video was rebuilt. Other frames were preserved; approve and save this version to replace the Asset Library draft.`
-          : `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated and the updated silent video was rebuilt automatically.`,
+        updatedAsset.media.type === "VIDEO"
+          ? savedGeneratedAssetIds.includes(asset.id)
+            ? `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated and the updated silent video was rebuilt. Other frames were preserved; approve and save this version to update the Asset Library draft.`
+            : `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated and the updated silent video was rebuilt automatically.`
+          : "The storyboard frame was regenerated, but automatic video rebuilding failed. Use Retry video render before approval.",
       );
     } catch (error) {
       setAssetSaveMessage(error instanceof Error ? error.message : "Unable to regenerate this storyboard frame.");
@@ -2644,49 +2649,54 @@ function Page() {
       setGenerationNotice(
         "Storyboard frames are ready. Automatically assembling the silent video previews…",
       );
-      const readyCampaignAssets: GeneratedCreativeAsset[] = await Promise.all(
-        readyAssets.map(async (asset) => {
-          if (asset.mediaType !== "VIDEO") return asset;
-          const frames = STORYBOARD_FRAME_LABELS.map((_, index) =>
-            getStoryboardFrameMedia(asset, index),
-          ).filter((frame): frame is GeneratedMedia =>
-            Boolean(frame?.url) && !frame.isPlaceholder,
-          );
-          if (frames.length === 0) {
-            return {
-              ...asset,
-              mediaGenerationError:
-                asset.mediaGenerationError || "No usable storyboard frame was generated, so the video could not be assembled.",
-            };
-          }
+      const readyCampaignAssets: GeneratedCreativeAsset[] = [];
+      for (const asset of readyAssets) {
+        if (asset.mediaType !== "VIDEO") {
+          readyCampaignAssets.push(asset);
+          continue;
+        }
+        const frames = STORYBOARD_FRAME_LABELS.map((_, index) =>
+          getStoryboardFrameMedia(asset, index),
+        ).filter((frame): frame is GeneratedMedia =>
+          Boolean(frame?.url) && !frame.isPlaceholder,
+        );
+        if (frames.length === 0) {
+          readyCampaignAssets.push({
+            ...asset,
+            mediaGenerationError:
+              asset.mediaGenerationError || "No usable storyboard frame was generated, so the video could not be assembled.",
+          });
+          continue;
+        }
 
-          try {
-            const media = await renderMotionVideo({
-              imageUrl: frames[0].url,
-              imageUrls: frames.map((frame) => frame.url),
-              aspectRatio: toMotionVideoAspectRatio(frames[0].aspectRatio),
-              headline: "",
-              callToAction: "",
-              durationSeconds: videoDurationSeconds,
-              showTextOverlay: false,
-            });
-            registerMotionObjectUrl(media.url);
-            return {
-              ...asset,
-              media,
-              mediaGenerationError: undefined,
-              mediaRevisionId: crypto.randomUUID(),
-            };
-          } catch (error) {
-            return {
-              ...asset,
-              mediaGenerationError: error instanceof Error
-                ? `Automatic video rendering failed: ${error.message.slice(0, 400)}`
-                : "Automatic video rendering failed. Retry the render before approval.",
-            };
-          }
-        }),
-      );
+        try {
+          // Render videos sequentially so multi-ratio formats do not launch
+          // several memory-intensive MediaRecorder/Canvas sessions at once.
+          const media = await renderMotionVideo({
+            imageUrl: frames[0].url,
+            imageUrls: frames.map((frame) => frame.url),
+            aspectRatio: toMotionVideoAspectRatio(frames[0].aspectRatio),
+            headline: "",
+            callToAction: "",
+            durationSeconds: videoDurationSeconds,
+            showTextOverlay: false,
+          });
+          registerMotionObjectUrl(media.url);
+          readyCampaignAssets.push({
+            ...asset,
+            media,
+            mediaGenerationError: undefined,
+            mediaRevisionId: crypto.randomUUID(),
+          });
+        } catch (error) {
+          readyCampaignAssets.push({
+            ...asset,
+            mediaGenerationError: error instanceof Error
+              ? `Automatic video rendering failed: ${error.message.slice(0, 400)}`
+              : "Automatic video rendering failed. Retry the render before approval.",
+          });
+        }
+      }
 
       const validCapabilityCopies = Array.isArray(data.generatedCapabilityCopies)
         ? data.generatedCapabilityCopies.filter(

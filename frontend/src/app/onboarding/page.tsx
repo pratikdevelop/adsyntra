@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserButton, useAuth } from "@clerk/nextjs";
+import { useAuth } from "@clerk/nextjs";
 import { useEffect, useState } from "react";
 
 import { authenticatedApiRequest } from "@/lib/api";
@@ -181,7 +181,7 @@ export default function OnboardingWelcomePage() {
       );
 
       router.push(
-        `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`,
+        `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`,
       );
     } catch (cause) {
       setError(
@@ -220,12 +220,9 @@ export default function OnboardingWelcomePage() {
           ) : (
             <span />
           )}
-          <div className="flex items-center gap-3">
-            <span className="rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-semibold text-blue-700">
-              AdSyntra onboarding
-            </span>
-            <UserButton />
-          </div>
+          <span className="rounded-full border border-blue-100 bg-white px-3 py-1 text-xs font-semibold text-blue-700">
+            AdSyntra onboarding
+          </span>
         </div>
 
         {gate?.state === "IN_PROGRESS" && gate.resume?.path && (
@@ -380,7 +377,7 @@ export default function OnboardingWelcomePage() {
             </fieldset>
 
             <p className="mt-4 text-xs leading-5 text-slate-500">
-              Next, share your business details once, then connect and select your Google or Meta ad accounts.
+              You can connect one platform now and add the other later from Phase 3 · Business asset discovery.
             </p>
 
             <button

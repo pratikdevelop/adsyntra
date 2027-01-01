@@ -261,7 +261,7 @@ export function evaluateGoogleAccountCreationEligibility(input: {
 
   const directManagers = input.accounts.filter((account) =>
     account.isManager === true &&
-    account.source === "DIRECT_ACCESS",
+    (!account.source || account.source === "DIRECT_ACCESS"),
   );
   const managers = directManagers.filter((account) =>
     normalizedText(account.accountStatus) === "ENABLED",

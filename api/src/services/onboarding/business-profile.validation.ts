@@ -235,12 +235,6 @@ function validateCurrency(value: unknown): string {
   if (!/^[A-Z]{3}$/.test(currency)) {
     throw new Error("currency must be a three-letter ISO 4217 code, such as INR or USD.");
   }
-  if (typeof Intl.supportedValuesOf === "function") {
-    const supported = Intl.supportedValuesOf("currency");
-    if (!supported.includes(currency)) {
-      throw new Error("currency must be a supported ISO 4217 currency code.");
-    }
-  }
   try {
     new Intl.NumberFormat("en", { style: "currency", currency }).format(1);
   } catch {

@@ -390,7 +390,7 @@ function baseFields(
       note: [
         "AdSyntra shared business outcome; not a provider API field by itself.",
         blueprint.strategy.primaryGoalRationale,
-        (blueprint.strategy.primaryGoalEvidenceIds?.length ?? 0)
+        blueprint.strategy.primaryGoalEvidenceIds.length
           ? "AI recommendation grounded in the cited Business Profile / website evidence; advertiser confirmation is required."
           : "Preserved advertiser-selected objective; review and confirm before provider setup.",
       ].filter(Boolean).join(" "),

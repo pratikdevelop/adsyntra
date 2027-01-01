@@ -162,10 +162,6 @@ test("rejects unknown fields and invalid timezone/currency", () => {
     () => parseBusinessProfile({ ...validProfile, currency: "IN" }),
     /three-letter ISO 4217/,
   );
-  assert.throws(
-    () => parseBusinessProfile({ ...validProfile, currency: "RUP" }),
-    /supported ISO 4217 currency code/,
-  );
 });
 
 test("supports partial top-level updates by merging the saved profile", () => {

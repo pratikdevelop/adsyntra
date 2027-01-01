@@ -28,16 +28,12 @@ export async function assertOnboardingProviderCanConnect(
     clerkUserId,
     status: { $nin: ["completed", "blocked", "failed"] },
   })
-    .select("_id mode status currentStep selectedProviders")
+    .select("_id mode selectedProviders")
     .lean()
     .exec();
 
   if (!run) {
     throw new Error("Onboarding run was not found or is no longer active.");
-  }
-
-  if (run.status === "awaiting_business_profile" || run.currentStep === "business_profile") {
-    throw new Error("Save your business details before connecting advertising accounts.");
   }
 
   if (!run.selectedProviders.includes(selectedProvider)) {

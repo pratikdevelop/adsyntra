@@ -31,9 +31,7 @@ import { listGoogleAdsAssets } from "../googleadsAPI/services/asset-library.js";
 import { searchMetaDetailedTargeting, searchMetaLocales, searchMetaLocations } from "../metaadsAPI/services/targeting.js";
 import { listMetaAdsAssets } from "../metaadsAPI/services/asset-library.js";
 import { getAssetContent, syncProviderAsset } from "../services/asset-library.service.js";
-import { getUserConnection } from "../utils/connection-storage.utils.js";
 import { getProviderAccessToken } from "../utils/provider-token.utils.js";
-import { computeExistingConnectionsProgress } from "../services/onboarding/onboarding-account-discovery.service.js";
 import {
   parseBusinessProfile,
   type BusinessProfileInput,
@@ -1282,8 +1280,8 @@ router.post("/runs", async (req: Request, res: Response) => {
       clerkUserId,
       mode: input.mode,
       selectedProviders: [],
-      status: "awaiting_business_profile",
-      currentStep: "business_profile",
+      status: input.mode === "beginner" ? "awaiting_business_profile" : "awaiting_connections",
+      currentStep: input.mode === "beginner" ? "business_profile" : "provider_connection",
       idempotencyKey: input.idempotencyKey,
     });
     return res.status(201).json({ success: true, run, reused: false });
@@ -2893,15 +2891,7 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
         isSelected: true,
         status: "active",
       }).select("externalAccountId").lean().exec();
-      if (!selectedAccount || !boundAccountId) {
-        return sendError(
-          res,
-          409,
-          "Connect and select an active " + (provider === "googleAds" ? "Google Ads" : "Meta Ads") +
-            " account before running provider preflight.",
-        );
-      }
-      if (selectedAccount.externalAccountId !== boundAccountId) {
+      if (!selectedAccount || !boundAccountId || selectedAccount.externalAccountId !== boundAccountId) {
         return sendError(
           res,
           409,
@@ -2999,67 +2989,19 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+    if (run.mode !== "beginner") return sendError(res, 409, "Only beginner onboarding can be completed without provider connections.");
     if (["failed", "blocked"].includes(run.status)) {
       return sendError(res, 409, `Onboarding run cannot be completed from status "${run.status}".`);
     }
-
-    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
-
-    if (run.mode === "existing_accounts") {
-      const selected = run.selectedProviders ?? [];
-      if (selected.length === 0) {
-        return sendError(res, 409, "Select at least one advertising platform before completing onboarding.");
-      }
-
-      const connection = await getUserConnection(clerkUserId);
-      for (const provider of selected) {
-        const providerLabel = provider === "google" ? "Google Ads" : "Meta Ads";
-        const providerConn = provider === "google"
-          ? connection?.providers.googleAds
-          : connection?.providers.metaAds;
-        if (!run.connectedProviders?.includes(provider) || !providerConn?.connected) {
-          return sendError(res, 409, `Connect ${providerLabel} before completing onboarding.`);
-        }
-        if (!run.discoveredProviders?.includes(provider)) {
-          return sendError(res, 409, `Complete ${providerLabel} account discovery before completing onboarding.`);
-        }
-        if (!providerConn.selectedAccountId) {
-          return sendError(res, 409, `Select a ${providerLabel} account before completing onboarding.`);
-        }
-      }
-
-      const completedExistingRun = await OnboardingRunModel.findOneAndUpdate(
-        {
-          _id: req.params.runId,
-          clerkUserId,
-          mode: "existing_accounts",
-          status: { $nin: ["failed", "blocked"] },
-        },
-        {
-          $set: {
-            businessProfileId: profile._id,
-            status: "completed",
-            currentStep: "workspace",
-          },
-        },
-        { new: true, runValidators: true },
-      ).lean().exec();
-
-      if (!completedExistingRun) {
-        return sendError(res, 409, "The onboarding session could not be completed. Reload and try again.");
-      }
-
-      return res.status(200).json({ success: true, run: completedExistingRun, connectionsDeferred: false });
-    }
-
-    if (run.mode !== "beginner") return sendError(res, 409, "Unsupported onboarding mode.");
     if (
       run.aiCampaignDraftGeneration?.status === "GENERATING" &&
       !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftGeneration)
     ) {
       return sendError(res, 409, "Your AI campaign draft is still being generated. Wait for it to finish before completing onboarding.");
     }
+
+    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+    if (!profile) return sendError(res, 409, "Save the business profile before completing onboarding.");
 
     const generationToInvalidate = run.aiCampaignDraftGeneration?.status === "GENERATING"
       ? {
@@ -3162,28 +3104,17 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
       return sendError(res, 409, `Onboarding run cannot be updated after reaching status "${run.status}".`);
     }
 
-    const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
-    if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
-    run.businessProfileId = profile._id;
-    if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
-    if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
-
     if (run.mode === "beginner") {
+      const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
+      if (!profile) return sendError(res, 409, "Save your business profile before continuing.");
+      run.businessProfileId = profile._id;
+      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
+      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
       run.status = "awaiting_connections";
-      run.currentStep = "provider_connection";
+      run.currentStep = "ai_campaign_draft";
     } else {
-      if ((run.selectedProviders ?? []).length === 0) {
-        return sendError(res, 400, "Choose Google Ads, Meta Ads, or both.");
-      }
-      const existingProgress = await computeExistingConnectionsProgress(
-        clerkUserId,
-        run.selectedProviders,
-        run.discoveredProviders ?? [],
-      );
-      run.connectedProviders = existingProgress.connectedProviders;
-      run.discoveredProviders = existingProgress.discoveredProviders;
-      run.status = existingProgress.progress.status;
-      run.currentStep = existingProgress.progress.currentStep;
+      if (input.primaryGoal) run.primaryGoal = input.primaryGoal;
+      if (input.selectedProviders) run.selectedProviders = input.selectedProviders;
     }
 
     await run.save();

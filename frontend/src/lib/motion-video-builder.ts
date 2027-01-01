@@ -250,6 +250,7 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
       ...(mimeType ? { mimeType } : {}),
     };
     recorder = new MediaRecorder(recordingStream, recorderOptions);
+    const chunks: BlobPart[] = [];
 
     let observedChunkMimeType = "";
     const stopped = new Promise<Blob>((resolve, reject) => {

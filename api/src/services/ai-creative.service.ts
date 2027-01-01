@@ -3176,9 +3176,15 @@ export async function generateCreativeVariations(
                     );
                 }
 
-                console.log(
-                    `[${generationId}] Variation ${index + 1}: primary ${creativeKind.toLowerCase()} generated.`,
-                );
+                if (creativeKind === "VIDEO") {
+                    console.log(
+                        `[${generationId}] Variation ${index + 1}: motion storyboard prepared (${motionSceneMedia.length}/3 frames).`,
+                    );
+                } else if (primaryMedia) {
+                    console.log(
+                        `[${generationId}] Variation ${index + 1}: primary image generated.`,
+                    );
+                }
             }
 
             // Step 3: Generate a separate Google-specific rendition only
@@ -3325,7 +3331,9 @@ export async function generateCreativeVariations(
                 `[${generationId}] Variation ${index + 1} completed.`,
                 {
                     id: variation.id,
-                    hasPrimaryMedia: Boolean(variation.media),
+                    hasPrimaryMedia: Boolean(variation.media ?? variation.motionSourceMedia),
+                    hasRenderedVideo: variation.media?.type === "VIDEO",
+                    storyboardFrameCount: variation.motionSceneMedia?.length ?? 0,
                     hasGoogleMedia: Boolean(googleMedia),
                     hasGooglePack: Boolean(variation.googlePack),
                     hasMetaPack: Boolean(variation.metaPack),

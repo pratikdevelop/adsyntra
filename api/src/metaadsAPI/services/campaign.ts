@@ -95,6 +95,76 @@ function normalizeAdAccountId(adAccountId: string): string {
 	);
 }
 
+export class MetaCampaignAccountOwnershipError extends Error {
+	readonly statusCode = 409;
+
+	constructor(message: string) {
+		super(message);
+		this.name = "MetaCampaignAccountOwnershipError";
+	}
+}
+
+/**
+ * Verify provider-side ownership before any campaign mutation. Local campaign
+ * records are not sufficient: a connected Meta identity may access multiple
+ * ad accounts, so every mutation must match the user's currently selected
+ * active AdSyntra account.
+ */
+async function assertMetaCampaignOwnedByAccount(
+	campaignId: string,
+	selectedAdAccountId: string,
+	accessToken: string,
+): Promise<void> {
+	if (!/^\d+$/.test(campaignId)) {
+		throw new MetaCampaignAccountOwnershipError("A valid Meta campaign ID is required.");
+	}
+
+	let selectedAccountResource: string;
+	try {
+		selectedAccountResource = normalizeAdAccountId(selectedAdAccountId);
+	} catch {
+		throw new MetaCampaignAccountOwnershipError("The selected Meta ad account ID is invalid. Refresh account selection and try again.");
+	}
+
+	const url = new URL(`https://graph.facebook.com/${apiVersion}/${campaignId}`);
+	url.searchParams.set("fields", "account_id");
+
+	const response = await requestProviderResponse(
+		"metaAds",
+		url,
+		{
+			method: "GET",
+			headers: {
+				Authorization: `Bearer ${accessToken}`,
+				Accept: "application/json",
+			},
+			signal: AbortSignal.timeout(20_000),
+		},
+		{ retrySafe: true },
+	);
+
+	const payload: unknown = await response.json().catch(() => null);
+	if (!response.ok || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+		throw new Error("Meta campaign ownership could not be verified. No campaign changes were made.");
+	}
+
+	const accountId = (payload as Record<string, unknown>).account_id;
+	if (typeof accountId !== "string" && typeof accountId !== "number") {
+		throw new MetaCampaignAccountOwnershipError("Meta did not return the campaign's owning ad account. No campaign changes were made.");
+	}
+
+	let campaignAccountResource: string;
+	try {
+		campaignAccountResource = normalizeAdAccountId(String(accountId));
+	} catch {
+		throw new MetaCampaignAccountOwnershipError("Meta returned an invalid campaign account ID. No campaign changes were made.");
+	}
+
+	if (campaignAccountResource !== selectedAccountResource) {
+		throw new MetaCampaignAccountOwnershipError("This Meta campaign does not belong to the currently selected active ad account. Switch to its owning account before making changes.");
+	}
+}
+
 function getMetaApiErrorMessage(body: unknown, status: number): string {
 	if (body && typeof body === "object" && "error" in body) {
 		const apiError = (body as MetaAdsCampaignsApiResponse).error;
@@ -226,11 +296,13 @@ export const getCampaigns = async (
 export async function updateMetaAdsCampaignConfiguration(
     campaignId: string,
     userId: string,
+    selectedAdAccountId: string,
     input: { name?: string; dailyBudgetMinor?: number; lifetimeBudgetMinor?: number; startTime?: string; endTime?: string; idempotencyKey?: string },
 ): Promise<{ data: unknown }> {
     if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
     const accessToken = await getProviderAccessToken(userId, "metaAds");
     if (!accessToken) throw new Error("Connect your Meta account first.");
+    await assertMetaCampaignOwnedByAccount(campaignId, selectedAdAccountId, accessToken);
     const params = new URLSearchParams();
     if (input.name !== undefined) {
         if (typeof input.name !== "string" || !input.name.trim() || input.name.trim().length > 255) {
@@ -271,10 +343,12 @@ export async function updateMetaAdsCampaignConfiguration(
 export async function getMetaAdsCampaignStatus(
     campaignId: string,
     userId: string,
+    selectedAdAccountId: string,
 ): Promise<string | null> {
     if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
     const accessToken = await getProviderAccessToken(userId, "metaAds");
     if (!accessToken) throw new Error("Connect your Meta account first.");
+    await assertMetaCampaignOwnedByAccount(campaignId, selectedAdAccountId, accessToken);
     const url = new URL(`https://graph.facebook.com/${apiVersion}/${campaignId}`);
     url.searchParams.set("fields", "status");
     const response = await requestProviderResponse(
@@ -296,11 +370,14 @@ export async function getMetaAdsCampaignStatus(
 }
 
 export const renameCampaign = async (
-	campaignId: any,
-	name: any,
-	userId: any,
+	campaignId: string,
+	name: string,
+	userId: string,
+	selectedAdAccountId: string,
 ) => {
+	if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
 	const accessToken = await getProviderAccessToken(userId, "metaAds");
+	await assertMetaCampaignOwnedByAccount(campaignId, selectedAdAccountId, accessToken);
 
 
 	// 1. Check whether the user has connected Meta.
@@ -352,8 +429,15 @@ export const renameCampaign = async (
 	}
 };
 
-export const updateMetaAdsStatus = async (campaignId: any, status: any, userId: any) => {
+export const updateMetaAdsStatus = async (
+	campaignId: string,
+	status: string,
+	userId: string,
+	selectedAdAccountId: string,
+) => {
+	if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
 	const accessToken = await getProviderAccessToken(userId, "metaAds");
+	await assertMetaCampaignOwnedByAccount(campaignId, selectedAdAccountId, accessToken);
 
 	if (!accessToken) {
 		throw new Error("Connect your Meta account first.");
@@ -401,8 +485,11 @@ export const updateMetaAdsStatus = async (campaignId: any, status: any, userId: 
 export const deleteMetaAdsCampaign = async (
 	campaignId: string,
 	userId: string,
+	selectedAdAccountId: string,
 ) => {
+	if (!/^\d+$/.test(campaignId)) throw new Error("A valid Meta campaign ID is required.");
 	const accessToken = await getProviderAccessToken(userId, "metaAds");
+	await assertMetaCampaignOwnedByAccount(campaignId, selectedAdAccountId, accessToken);
 
 	if (!accessToken) {
 		throw new Error("Connect your Meta account first.");

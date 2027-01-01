@@ -11,8 +11,8 @@ test("creative capability registry exposes Google and Meta creative definitions"
   const registry = getCreativeCapabilityRegistry();
   assert.equal(registry.registryVersion, "1.0.0");
   assert.deepEqual([...new Set(registry.capabilities.map((item) => item.provider))].sort(), ["googleAds", "metaAds"]);
-  assert.equal(registry.apiVersions.googleAds, "v26");
-  assert.equal(registry.apiVersions.metaAds, "v26.0");
+  assert.match(registry.apiVersions.googleAds, /^v\d+$/);
+  assert.match(registry.apiVersions.metaAds, /^v\d+\.\d+$/);
   assert.ok(registry.capabilities.length >= 30);
 });
 

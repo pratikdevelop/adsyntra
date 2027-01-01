@@ -323,6 +323,9 @@ type StudioCreativeCapability = {
   status: string;
   generationEnabled: boolean;
   assetRequirements: Record<string, StudioCreativeAssetRequirement>;
+  textFields: Array<{ id: string; label: string; source: "AI_GENERATED" | "USER_SUPPLIED" | "PROVIDER_OWNED"; required: boolean }>;
+  requiredResources: string[];
+  limitations: string[];
 };
 
 type StudioCreativeCapabilityRegistry = {
@@ -815,6 +818,18 @@ function Page() {
           typeof item.status === "string" &&
           typeof item.generationEnabled === "boolean" &&
           isRecord(item.assetRequirements) &&
+          Array.isArray(item.textFields) &&
+          item.textFields.every((field) =>
+            isRecord(field) &&
+            typeof field.id === "string" &&
+            typeof field.label === "string" &&
+            (field.source === "AI_GENERATED" || field.source === "USER_SUPPLIED" || field.source === "PROVIDER_OWNED") &&
+            typeof field.required === "boolean",
+          ) &&
+          Array.isArray(item.requiredResources) &&
+          item.requiredResources.every((resource) => typeof resource === "string") &&
+          Array.isArray(item.limitations) &&
+          item.limitations.every((limitation) => typeof limitation === "string") &&
           Object.values(item.assetRequirements).every((requirement) =>
             isRecord(requirement) &&
             typeof requirement.role === "string" &&
@@ -2399,6 +2414,72 @@ function Page() {
           </div>
             </section>
           </>
+        )}
+
+        {creativeCapabilityRegistry && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-bold text-slate-900">First-release asset coverage</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">
+                  View which provider formats can generate assets now and which still need implementation or connected provider resources.
+                </p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-3 py-1 text-[10px] font-semibold text-slate-600">
+                Registry v{creativeCapabilityRegistry.registryVersion}
+              </span>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {(["googleAds", "metaAds"] as ProviderName[]).map((provider) => {
+                const entries = creativeCapabilityRegistry.capabilities.filter((item) => item.provider === provider);
+                const enabled = entries.filter((item) => item.generationEnabled);
+                const resourceRequired = entries.filter((item) => !item.generationEnabled && ["RESOURCE_REQUIRED", "FEED_DRIVEN"].includes(item.status));
+                const pending = entries.filter((item) => !item.generationEnabled && !["RESOURCE_REQUIRED", "FEED_DRIVEN"].includes(item.status));
+                return (
+                  <div key={provider} className="rounded-xl border border-slate-200 p-3">
+                    <p className="text-xs font-semibold text-slate-900">{provider === "googleAds" ? "Google Ads" : "Meta Ads"}</p>
+                    <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{enabled.length}</p>
+                    <p className="text-[10px] text-slate-500">generation-enabled formats</p>
+                    <p className="mt-2 text-[10px] text-slate-500">
+                      {resourceRequired.length} need provider resources · {pending.length} not ready yet
+                    </p>
+                  </div>
+                );
+              })}
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-xs font-semibold text-slate-900">Total inventory</p>
+                <p className="mt-2 text-xl font-bold tabular-nums text-slate-900">{creativeCapabilityRegistry.capabilities.length}</p>
+                <p className="text-[10px] text-slate-500">registered Meta + Google formats</p>
+                <p className="mt-2 text-[10px] text-slate-500">Registry presence does not mean upload or campaign creation is ready.</p>
+              </div>
+            </div>
+            <details className="mt-4 rounded-lg border border-slate-200 px-3 py-2">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700">View format-by-format implementation status</summary>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                {(["googleAds", "metaAds"] as ProviderName[]).map((provider) => (
+                  <div key={provider} className="space-y-2">
+                    <h3 className="text-xs font-semibold text-slate-900">{provider === "googleAds" ? "Google Ads" : "Meta Ads"}</h3>
+                    {creativeCapabilityRegistry.capabilities.filter((item) => item.provider === provider).map((capability) => (
+                      <div key={capability.id} className="rounded-lg bg-slate-50 p-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-slate-800">{capability.label}</span>
+                          <span className="rounded bg-white px-2 py-1 text-[9px] font-semibold text-slate-600">
+                            {capability.generationEnabled ? (capability.status === "PARTIAL" ? "Partial generation" : "Generation enabled") : capability.status.replace(/_/g, " ").toLowerCase()}
+                          </span>
+                        </div>
+                        {capability.requiredResources.length > 0 && (
+                          <p className="mt-1 text-[10px] leading-4 text-slate-500">Requires: {capability.requiredResources.join(", ")}.</p>
+                        )}
+                        {capability.limitations.length > 0 && (
+                          <p className="mt-1 text-[10px] leading-4 text-slate-500">{capability.limitations.join(" ")}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </details>
+          </section>
         )}
 
         {/* Creative brief */}

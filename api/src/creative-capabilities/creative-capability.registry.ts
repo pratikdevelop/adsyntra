@@ -441,11 +441,11 @@ function metaApiVersion(): string {
 
 export function getCreativeCapabilityRegistry(): CreativeCapabilityRegistryResponse {
   return {
-    registryVersion: "1.0.0",
-    sourceSnapshotDate: "2027-01-01",
+    registryVersion: CREATIVE_CAPABILITY_REGISTRY_VERSION,
+    sourceSnapshotDate: CREATIVE_CAPABILITY_SOURCE_SNAPSHOT_DATE,
     apiVersions: { googleAds: googleAdsApiVersion(), metaAds: metaApiVersion() },
     verificationNotice: "Statuses describe AI Studio source-code capability and required external resources. They do not prove live provider validation, account eligibility, upload readiness or campaign-create readiness.",
-    sourceReference: "Google_Meta_Ads_assets_requiremmment.docx",
+    sourceReference: CREATIVE_CAPABILITY_SOURCE_REFERENCE,
     capabilities: CAPABILITIES.map((item) => ({
       ...item,
       operations: { ...item.operations },

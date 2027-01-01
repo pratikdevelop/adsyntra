@@ -2359,35 +2359,6 @@ async function generateCapabilitySpecificCopies(input: {
             }
         };
 
-        const copyValues: Record<string, string[]> = {
-            headlines: copy.headlines,
-            long_headline: copy.longHeadlines,
-            long_headlines: copy.longHeadlines,
-            descriptions: copy.descriptions,
-            primary_texts: copy.primaryTexts,
-            root_primary_text: copy.primaryTexts.slice(0, 1),
-            call_to_action: [copy.callToAction],
-            display_path_1: copy.displayPath1 ? [copy.displayPath1] : [],
-            display_path_2: copy.displayPath2 ? [copy.displayPath2] : [],
-            card_headlines: copy.cardHeadlines ?? [],
-            card_descriptions: copy.cardDescriptions ?? [],
-            card_call_to_action: copy.cardCallToActions ?? [],
-            card_call_to_actions: copy.cardCallToActions ?? [],
-        };
-
-        for (const fieldDefinition of capability?.textFields ?? []) {
-            if (fieldDefinition.source !== "AI_GENERATED") continue;
-            const values = copyValues[fieldDefinition.id] ?? [];
-            const maxItems = Math.min(fieldDefinition.maxCount ?? values.length, values.length);
-            if (maxItems > 0) {
-                appendTexts(
-                    fieldDefinition.id,
-                    values,
-                    maxItems,
-                    fieldDefinition.id === "card_call_to_action" || fieldDefinition.id === "card_call_to_actions",
-                );
-            }
-        }
 
 
         results.forEach((result, index) => {
@@ -2422,6 +2393,35 @@ async function generateCapabilitySpecificCopies(input: {
 
             successfulCopyVariations += 1;
             const copy = result.value;
+        const copyValues: Record<string, string[]> = {
+            headlines: copy.headlines,
+            long_headline: copy.longHeadlines,
+            long_headlines: copy.longHeadlines,
+            descriptions: copy.descriptions,
+            primary_texts: copy.primaryTexts,
+            root_primary_text: copy.primaryTexts.slice(0, 1),
+            call_to_action: [copy.callToAction],
+            display_path_1: copy.displayPath1 ? [copy.displayPath1] : [],
+            display_path_2: copy.displayPath2 ? [copy.displayPath2] : [],
+            card_headlines: copy.cardHeadlines ?? [],
+            card_descriptions: copy.cardDescriptions ?? [],
+            card_call_to_action: copy.cardCallToActions ?? [],
+            card_call_to_actions: copy.cardCallToActions ?? [],
+        };
+
+        for (const fieldDefinition of capability?.textFields ?? []) {
+            if (fieldDefinition.source !== "AI_GENERATED") continue;
+            const values = copyValues[fieldDefinition.id] ?? [];
+            const maxItems = Math.min(fieldDefinition.maxCount ?? values.length, values.length);
+            if (maxItems > 0) {
+                appendTexts(
+                    fieldDefinition.id,
+                    values,
+                    maxItems,
+                    fieldDefinition.id === "card_call_to_action" || fieldDefinition.id === "card_call_to_actions",
+                );
+            }
+        }
 
             if (target.platform === "googleAds" && input.brief.includeGoogleExtensions) {
                 copy.googleCallouts.forEach((text, calloutIndex) => {

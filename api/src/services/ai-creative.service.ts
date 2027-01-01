@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { getCreativeGenerationCapability } from "../creative-capabilities/creative-capability.registry.js";
 import { fitAdText } from "../utils/ad-text.js";
 
 import axios from "axios";
@@ -347,248 +348,7 @@ function isAllowedValue<T extends readonly string[]>(
     );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Backend campaign asset-generation allowlist                               */
-/* -------------------------------------------------------------------------- */
 
-interface BackendAssetRequirement {
-    role: CreativeAssetRole;
-    mediaType?: "IMAGE" | "VIDEO";
-    allowedAspectRatios: readonly CreativeAspectRatio[];
-    minCount: number;
-    maxCount: number;
-}
-
-interface BackendCampaignCapability {
-    platform: CreativePlatform;
-    campaignType: string;
-    adFormat: string;
-    requirements: Record<string, BackendAssetRequirement>;
-}
-
-/**
- * This is an AI-generation allowlist, not permission to publish campaigns.
- * Campaign creation still has its own provider validation and execution rules.
- */
-const BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES: Record<
-    string,
-    BackendCampaignCapability
-> = {
-    "google-search-responsive-search": {
-        platform: "googleAds",
-        campaignType: "SEARCH",
-        adFormat: "RESPONSIVE_SEARCH",
-        requirements: {},
-    },
-
-    "google-display-responsive-display": {
-        platform: "googleAds",
-        campaignType: "DISPLAY",
-        adFormat: "RESPONSIVE_DISPLAY",
-        requirements: {
-            "google-display-landscape-images": {
-                role: "LANDSCAPE_IMAGE",
-                allowedAspectRatios: ["1.91:1"],
-                minCount: 1,
-                maxCount: 15,
-            },
-            "google-display-square-images": {
-                role: "SQUARE_IMAGE",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 15,
-            },
-        },
-    },
-
-    "google-performance-max-asset-group": {
-        platform: "googleAds",
-        campaignType: "PERFORMANCE_MAX",
-        adFormat: "ASSET_GROUP",
-        requirements: {
-            "google-pmax-landscape-images": {
-                role: "LANDSCAPE_IMAGE",
-                allowedAspectRatios: ["1.91:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-pmax-square-images": {
-                role: "SQUARE_IMAGE",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-pmax-portrait-images": {
-                role: "PORTRAIT_IMAGE",
-                allowedAspectRatios: ["4:5"],
-                minCount: 0,
-                maxCount: 20,
-            },
-            "google-pmax-square-logo": {
-                role: "SQUARE_LOGO",
-                allowedAspectRatios: ["1:1"],
-                minCount: 0,
-                maxCount: 1,
-            },
-            "google-pmax-landscape-logo": {
-                role: "LANDSCAPE_LOGO",
-                allowedAspectRatios: ["4:1"],
-                minCount: 0,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "google-demand-gen-single-image": {
-        platform: "googleAds",
-        campaignType: "DEMAND_GEN",
-        adFormat: "SINGLE_IMAGE",
-        requirements: {
-            "google-demand-gen-landscape-images": {
-                role: "LANDSCAPE_IMAGE",
-                allowedAspectRatios: ["1.91:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-demand-gen-square-images": {
-                role: "SQUARE_IMAGE",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-demand-gen-portrait-images": {
-                role: "PORTRAIT_IMAGE",
-                allowedAspectRatios: ["4:5"],
-                minCount: 1,
-                maxCount: 20,
-            },
-        },
-    },
-
-    "google-demand-gen-carousel": {
-        platform: "googleAds",
-        campaignType: "DEMAND_GEN",
-        adFormat: "CAROUSEL",
-        requirements: {
-            "google-demand-gen-carousel-card-images": {
-                role: "CAROUSEL_CARD_IMAGE",
-                allowedAspectRatios: ["1.91:1", "1:1", "4:5"],
-                minCount: 2,
-                maxCount: 10,
-            },
-        },
-    },
-
-    "meta-single-image": {
-        platform: "metaAds",
-        campaignType: "OBJECTIVE_BASED",
-        adFormat: "SINGLE_IMAGE",
-        requirements: {
-            "meta-single-primary-image": {
-                role: "PRIMARY_IMAGE",
-                allowedAspectRatios: ["1:1", "4:5", "1.91:1", "9:16"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "meta-single-video": {
-        platform: "metaAds",
-        campaignType: "OBJECTIVE_BASED",
-        adFormat: "SINGLE_VIDEO",
-        requirements: {
-            "meta-single-video-asset": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["1:1", "4:5", "9:16", "16:9"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "google-performance-max-video-assets": {
-        platform: "googleAds",
-        campaignType: "PERFORMANCE_MAX",
-        adFormat: "VIDEO_ASSETS",
-        requirements: {
-            "google-pmax-horizontal-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["16:9"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-pmax-square-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-pmax-vertical-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["9:16"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "google-demand-gen-video-responsive": {
-        platform: "googleAds",
-        campaignType: "DEMAND_GEN",
-        adFormat: "VIDEO_RESPONSIVE",
-        requirements: {
-            "google-demand-gen-horizontal-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["16:9"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-demand-gen-square-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-demand-gen-vertical-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["4:5"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-demand-gen-vertical-shorts-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["9:16"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "meta-carousel": {
-        platform: "metaAds",
-        campaignType: "OBJECTIVE_BASED",
-        adFormat: "CAROUSEL",
-        requirements: {
-            "meta-carousel-card-images": {
-                role: "CAROUSEL_CARD_IMAGE",
-                allowedAspectRatios: ["1:1", "4:5"],
-                minCount: 2,
-                maxCount: 10,
-            },
-        },
-    },
-};
-
-/** Prevents an unexpectedly large and expensive generation request. */
 const MAX_GENERATED_ASSETS_PER_REQUEST = 30;
 /* -------------------------------------------------------------------------- */
 /* Validation helpers                                                         */
@@ -718,7 +478,7 @@ function validateCampaignAssetRequests(
 
         const uniqueTargetId = targetId ?? capabilityId;
         const capability =
-            BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[capabilityId];
+            getCreativeGenerationCapability(capabilityId);
 
         if (!capability) {
             throw new Error(
@@ -856,7 +616,10 @@ function validateCampaignAssetRequests(
         }
 
         const capability =
-            BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[capabilityId];
+            getCreativeGenerationCapability(capabilityId);
+        if (!capability) {
+            throw new Error(`Unsupported AI creative capability: ${capabilityId}.`);
+        }
 
         const requirement = capability.requirements[requirementId];
 
@@ -966,9 +729,10 @@ function validateCampaignAssetRequests(
     if (assetRequests.length > 0 && !targetedAssetRegeneration) {
         for (const target of creativeTargets) {
             const capability =
-                BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[
-                target.capabilityId
-                ];
+                getCreativeGenerationCapability(target.capabilityId);
+            if (!capability) {
+                throw new Error(`Unsupported AI creative capability: ${target.capabilityId}.`);
+            }
 
             for (const [requirementId, requirement] of Object.entries(
                 capability.requirements,
@@ -1767,9 +1531,7 @@ async function generateCampaignAssets(input: {
         );
 
         const capability =
-            BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[
-            request.capabilityId
-            ];
+            getCreativeGenerationCapability(request.capabilityId);
 
         const requirement = capability?.requirements[
             request.requirementId

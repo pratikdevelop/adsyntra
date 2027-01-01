@@ -9,6 +9,7 @@ import {
 import { AiModelError } from "../ai/ai-model.adapter.js";
 import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
 import { researchBusinessWebsiteCached } from "../ai-campaign-setup/evidence/cached-website-research.js";
+import { getCreativeCapabilityRegistry } from "../creative-capabilities/creative-capability.registry.js";
 
 import type {
     GenerateCreativeBody,
@@ -403,6 +404,25 @@ const aiWebsiteContextResearchLimiter = createPerUserAiLimiter({
 /* -------------------------------------------------------------------------- */
 /* POST /api/ai-creative/website-context                                      */
 /* -------------------------------------------------------------------------- */
+
+router.get(
+    "/capabilities",
+    (req: Request, res: Response): void => {
+        if (!getAuthenticatedUserId(req)) {
+            res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication required.",
+            });
+            return;
+        }
+        res.setHeader("Cache-Control", "private, no-store");
+        res.status(200).json({
+            success: true,
+            data: getCreativeCapabilityRegistry(),
+        });
+    },
+);
 
 router.post(
     "/website-context",

@@ -2579,8 +2579,9 @@ function Page() {
           )
         : [];
 
-      // Keep campaign video storyboards as editable drafts. The user reviews
-      // the three frames and explicitly starts rendering after approval.
+      // Prepare campaign video assets as immediately reviewable videos:
+      // keep the still storyboard for frame-level edits, but render the silent
+      // motion file automatically before presenting the approval controls.
       const readyAssets: GeneratedCreativeAsset[] = validAssets.map((asset) => {
         if (asset.mediaType !== "VIDEO") return asset;
         const frames = STORYBOARD_FRAME_LABELS.map((_, index) =>
@@ -2600,6 +2601,53 @@ function Page() {
             : {}),
         };
       });
+      setGenerationNotice(
+        "Storyboard frames are ready. Automatically assembling the silent video previews…",
+      );
+      const readyCampaignAssets: GeneratedCreativeAsset[] = await Promise.all(
+        readyAssets.map(async (asset) => {
+          if (asset.mediaType !== "VIDEO") return asset;
+          const frames = STORYBOARD_FRAME_LABELS.map((_, index) =>
+            getStoryboardFrameMedia(asset, index),
+          ).filter((frame): frame is GeneratedMedia =>
+            Boolean(frame?.url) && !frame.isPlaceholder,
+          );
+          if (frames.length === 0) {
+            return {
+              ...asset,
+              mediaGenerationError:
+                asset.mediaGenerationError || "No usable storyboard frame was generated, so the video could not be assembled.",
+            };
+          }
+
+          try {
+            const media = await renderMotionVideo({
+              imageUrl: frames[0].url,
+              imageUrls: frames.map((frame) => frame.url),
+              aspectRatio: toMotionVideoAspectRatio(frames[0].aspectRatio),
+              headline: "",
+              callToAction: "",
+              durationSeconds: videoDurationSeconds,
+              showTextOverlay: false,
+            });
+            registerMotionObjectUrl(media.url);
+            return {
+              ...asset,
+              media,
+              mediaGenerationError: undefined,
+              mediaRevisionId: crypto.randomUUID(),
+            };
+          } catch (error) {
+            return {
+              ...asset,
+              mediaGenerationError: error instanceof Error
+                ? `Automatic video rendering failed: ${error.message.slice(0, 400)}`
+                : "Automatic video rendering failed. Retry the render before approval.",
+            };
+          }
+        }),
+      );
+
       const validCapabilityCopies = Array.isArray(data.generatedCapabilityCopies)
         ? data.generatedCapabilityCopies.filter(
             (item) =>
@@ -2648,7 +2696,7 @@ function Page() {
 
       setCreativeVariations(readyVariations);
       setSelectedCreativeId(readyVariations[0]?.id ?? null);
-      setGeneratedAssets(readyAssets);
+      setGeneratedAssets(readyCampaignAssets);
       setGeneratedCapabilityCopies(validCapabilityCopies);
       setBrandIdentity(data.brandIdentity ?? null);
       setAssetErrors(Array.isArray(data.assetErrors) ? data.assetErrors : []);
@@ -2660,18 +2708,20 @@ function Page() {
         requestedCount: data.requestedCount ?? numberOfVariations,
         generatedCount: data.generatedCount ?? readyVariations.length,
         failedCount: data.failedCount ?? 0,
-        failedMediaCount: (data.failedMediaCount ?? 0) + readyVariations.filter((item) => item.kind === "VIDEO" && !item.media?.url).length + readyAssets.filter((item) => item.mediaType === "VIDEO" && (item.motionSceneMedia?.length ?? 0) < STORYBOARD_FRAME_LABELS.length).length,
+        failedMediaCount: (data.failedMediaCount ?? 0) +
+          readyVariations.filter((item) => item.kind === "VIDEO" && item.media?.type !== "VIDEO").length +
+          readyCampaignAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type !== "VIDEO").length,
       });
 
       const baseNotice = data.message ||
-        `Generated ${readyVariations.length} variation(s), ${readyAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
+        `Generated ${readyVariations.length} variation(s), ${readyCampaignAssets.length} media asset(s), and copy for ${validCapabilityCopies.length} campaign format(s).`;
       const videoReferenceNotice = creativeKind === "VIDEO" &&
         selectedReferenceImageUrls.length + selectedReferenceAssetIds.length === 0
         ? " No real website image was selected, so product appearance is an AI interpretation of the written brief."
         : "";
       const renderedVideoMedia = [
         ...readyVariations.map((variation) => variation.media).filter((media) => media?.type === "VIDEO"),
-        ...readyAssets
+        ...readyCampaignAssets
           .filter((asset) => asset.mediaType === "VIDEO" && asset.media.type === "VIDEO")
           .map((asset) => asset.media),
       ];
@@ -2682,18 +2732,25 @@ function Page() {
         ? ` ${nonMp4VideoCount} video(s) were rendered in a non-MP4 format by this browser; preview is available, but convert them to MP4 before uploading to Meta or Google Ads.`
         : "";
       if (mediaOnly) {
-        const campaignVideoStoryboardCount = readyAssets.filter((asset) => asset.mediaType === "VIDEO").length;
+        const campaignVideoCount = readyCampaignAssets.filter((asset) =>
+          asset.mediaType === "VIDEO" && asset.media.type === "VIDEO",
+        ).length;
+        const failedCampaignVideoCount = readyCampaignAssets.filter((asset) =>
+          asset.mediaType === "VIDEO" && asset.media.type !== "VIDEO",
+        ).length;
         const readyStandaloneVideoCount = readyVariations.filter((variation) => variation.media?.type === "VIDEO").length;
         setGenerationNotice(creativeKind === "VIDEO"
-          ? campaignVideoStoryboardCount
-            ? `Prepared ${campaignVideoStoryboardCount} campaign video storyboard(s) without ad copy. Review the frames and explicitly render each silent motion video locally before saving it.${videoReferenceNotice}`
-            : `Generated ${readyStandaloneVideoCount} silent motion-video asset(s) without ad copy.${videoReferenceNotice}${videoFormatNotice}`
+          ? campaignVideoCount
+            ? `Automatically rendered ${campaignVideoCount} silent campaign video(s) without ad copy. Preview each video, then approve & save it to attach the rendered file to your Asset Library record.${failedCampaignVideoCount ? ` ${failedCampaignVideoCount} video(s) could not be rendered automatically; use Retry video render on those items.` : ""}${videoReferenceNotice}${videoFormatNotice}`
+            : failedCampaignVideoCount
+              ? `${failedCampaignVideoCount} campaign video storyboard(s) are ready, but automatic rendering failed. Retry the render before approving and saving.${videoReferenceNotice}`
+              : `Generated ${readyStandaloneVideoCount} silent motion-video asset(s) without ad copy.${videoReferenceNotice}${videoFormatNotice}`
           : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
       } else if (creativeKind === "VIDEO") {
-        const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
+        const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyCampaignAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
         setGenerationNotice(
           readyVideoCount
-            ? `${baseNotice}${videoReferenceNotice}${videoFormatNotice} Assembled ${readyVideoCount} multi-scene motion video(s) locally from campaign-matched storyboard frames; no text-to-video API was used.`
+            ? `${baseNotice}${videoReferenceNotice}${videoFormatNotice} Automatically assembled ${readyVideoCount} silent multi-scene motion video(s) locally from campaign-matched storyboard frames; no text-to-video API was used. Preview them, then approve & save the video files to your Asset Library.`
             : `${baseNotice}${videoReferenceNotice}${videoFormatNotice} The copy is ready, but no video finished rendering. Review the storyboard frames and retry.`,
         );
       } else {
@@ -3900,9 +3957,9 @@ function Page() {
                       {asset.mediaType === "VIDEO" && (
                         <div className="mt-3 space-y-3 rounded-lg bg-slate-50 p-3">
                           <div>
-                            <p className="text-xs font-semibold text-slate-800">Review storyboard before rendering</p>
+                            <p className="text-xs font-semibold text-slate-800">Review rendered video</p>
                             <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                              Review all three scenes. Regenerate one frame without discarding the other frames. Render only after approval.
+                              The silent video is assembled automatically. Preview it here and regenerate any storyboard frame; AdSyntra automatically rebuilds the video after a frame is changed. Approve & save the rendered file to attach it to your Asset Library.
                             </p>
                           </div>
                           <div className="grid grid-cols-3 gap-2">
@@ -3937,23 +3994,23 @@ function Page() {
                               );
                             })}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => void renderReviewedStoryboard(asset)}
-                            disabled={
-                              renderingStoryboardAssetIds.includes(asset.id) ||
-                              regeneratingStoryboardFrameIds.some((id) => id.startsWith(`${asset.id}:`)) ||
-                              regeneratingCampaignAssetIds.includes(asset.id) ||
-                              !storyboardReady
-                            }
-                            className="w-full rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {renderingStoryboardAssetIds.includes(asset.id)
-                              ? "Rendering reviewed video…"
-                              : asset.media.type === "VIDEO"
-                                ? "Re-render reviewed video"
-                                : "Render reviewed video"}
-                          </button>
+                          {asset.media.type !== "VIDEO" && (
+                            <button
+                              type="button"
+                              onClick={() => void renderReviewedStoryboard(asset)}
+                              disabled={
+                                renderingStoryboardAssetIds.includes(asset.id) ||
+                                regeneratingStoryboardFrameIds.some((id) => id.startsWith(`${asset.id}:`)) ||
+                                regeneratingCampaignAssetIds.includes(asset.id) ||
+                                !storyboardReady
+                              }
+                              className="w-full rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {renderingStoryboardAssetIds.includes(asset.id)
+                                ? "Retrying video render…"
+                                : "Retry video render"}
+                            </button>
+                          )}
                           {asset.media.type === "VIDEO" && (
                             <p className="text-[10px] text-emerald-700">
                               Rendered preview ready · {asset.media.mimeType}
@@ -3961,7 +4018,7 @@ function Page() {
                           )}
                           {usableFrames.length > 0 && usableFrames.length < STORYBOARD_FRAME_LABELS.length && (
                             <p className="text-[10px] text-amber-700">
-                              {usableFrames.length} of 3 storyboard frames available. You can regenerate missing frames or render with the available frame(s).
+                              {usableFrames.length} of 3 storyboard frames available. The current preview was assembled from the available frames; regenerate missing frames to improve the video.
                             </p>
                           )}
                         </div>

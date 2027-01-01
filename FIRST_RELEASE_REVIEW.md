@@ -109,13 +109,14 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 
 ### P1-2. Leaked Debug UI, Internal IDs & Raw Backend Errors
 
-**Current branch source recheck — 1 Jan 2027: SOURCE-LEVEL MITIGATIONS COMMITTED; broader API/runtime logging review remains open. The old line references and several claims below were stale.**
+**Current branch source recheck — 2 Jan 2027: SOURCE-LEVEL MITIGATIONS COMMITTED; broader API/runtime logging review remains open. The old line references and several claims below were stale.**
 
 **Resolved or mitigated in current source:**
 - `frontend/src/app/dashboard/campaigns/new/page.tsx` renders the raw campaign backend response only when `NODE_ENV !== "production"`. Raw provider resource IDs and endpoint paths in the recovery panel are now also development-only; advertiser-facing labels, statuses and recovery guidance remain visible.
 - `frontend/src/components/campaign-insights/CampaignInsightsPanel.tsx` uses human-readable `Google Ads reporting` / `Meta Ads reporting` evidence labels. Provider recommendation resource identifiers are rendered only outside production.
 - The frontend `/api/campaigns`, `/api/campaign-templates` and `/api/campaign-capabilities` proxies now return `Cache-Control: private, no-store` / `Pragma: no-cache` for success and error responses, map timeouts to 504, preserve only short safe 4xx messages, genericize 5xx messages, and do not return raw Axios response bodies. Their server logs record status/code/error type only. Malformed JSON in the campaign/template mutation proxies returns 400.
 - `frontend/src/lib/api-proxy-response.ts` centralizes proxy response and error sanitization. The helper rejects token/secret/Bearer prefixes, Google/Meta account-resource patterns and raw URLs in user-facing messages.
+- `api/src/campaign-capabilities/campaign-capability.enforcement.ts` now validates both camelCase `adSet` and snake_case `ad_set` when checking Meta registry optimization-goal options. Added a regression case for an invalid `ad_set.optimization_goal`; commits [`10c47e3`](https://github.com/pratikdevelop/adsyntra/commit/10c47e33362b9ea7dd471485d6362158d640ec76) and [`6e458b4`](https://github.com/pratikdevelop/adsyntra/commit/6e458b4d9cd39f30922c5264d0830463a5e98ea5). This closes a preflight validation bypass for alternate request casing; runtime tests remain intentionally skipped.
 - `api/src/routes/campaign.routes.ts` now sanitizes provider exception text (long messages, token/secret patterns, provider resource names and raw URLs), removes raw provider-result console logging, and no longer includes raw provider error-detail objects in campaign create, retry, resume or provider-lookup responses. Internal details remain only where required to classify a known provider subcode or recover partial resource state.
 - Conversion error responses no longer forward raw provider `details` objects. Google conversion-reporting logs no longer include customer IDs, GAQL query text or raw provider error payloads; metric failure messages are generic.
 - Dashboard overview failures return generic, provider-specific guidance rather than raw exception messages. Google token-refresh and Google/Meta OAuth logs now retain only error name/status/code/request metadata, not raw exception objects or request URLs.
@@ -131,7 +132,7 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 
 **Still open:**
 - The safe-proxy helper is wired into the campaign, campaign-template and campaign-capability frontend proxies, not every Next.js API route. Continue a route-by-route review of remaining billing, token, onboarding and provider proxies before claiming app-wide no-store/error sanitization.
-- `billing.routes.ts` has a bounded/redacting `safeErrorMessage`, but remaining billing error surfaces and invoice account-ID normalization need separate review.
+- `billing.routes.ts` now returns caller-supplied generic fallback messages for caught provider/database exceptions and logs only the error type, not raw exception payloads or account IDs. Commit: [`c3c3a44`](https://github.com/pratikdevelop/adsyntra/commit/c3c3a4491046180b48fda9c396104c528c70e18a). Meta invoice account-ID normalization was rechecked: the route resolves the caller's owned account and passes its stored external ID to the provider service. Other billing error surfaces and platform log redaction still need separate review.
 - Not every backend route has been exhaustively scanned for raw provider exception text or internal request diagnostics. Google/Meta provider-specific error codes may still be included intentionally where used for actionable recovery; verify each exposed field is a stable public contract and does not contain a secret or raw resource path.
 - Upstream/platform logs outside application code, including query-string redaction for the Meta OAuth token exchange, require deployment-level verification.
 

@@ -27,7 +27,7 @@ import {
     POLLINATIONS_API_KEY,
     POLLINATIONS_BASE_URL,
     POLLINATIONS_MODEL,
-    POLLINATIONS_NOLOGO,
+    POLLINATIONS_REFERENCE_IMAGE_MODEL,
 } from "../types/ai-creative.types.js";
 
 
@@ -2338,6 +2338,82 @@ function buildInstructionSummary(input: {
 // Keep generation requests sequential inside this backend process.
 let pollinationsQueue: Promise<void> = Promise.resolve();
 
+/**
+ * Resolve a model that actually accepts the selected input modalities.
+ * FLUX.1 Schnell is text-only; reference-image edits use FLUX.2 Klein by default.
+ */
+export function resolvePollinationsImageModel(
+    referenceImageUrls: readonly string[] | undefined,
+    textToImageModel = POLLINATIONS_MODEL,
+    imageInputModel = POLLINATIONS_REFERENCE_IMAGE_MODEL,
+): string {
+    return referenceImageUrls?.length ? imageInputModel : textToImageModel;
+}
+
+/** Build only parameters supported by Pollinations' current GET image endpoint. */
+export function buildPollinationsImageParams(input: {
+    model: string;
+    width: number;
+    height: number;
+    seed: number;
+    referenceImageUrls?: readonly string[];
+}): URLSearchParams {
+    const params = new URLSearchParams({
+        model: input.model,
+        width: String(input.width),
+        height: String(input.height),
+        seed: String(input.seed),
+    });
+    const references = input.referenceImageUrls?.filter(Boolean).slice(0, 3) ?? [];
+    if (references.length) {
+        params.set("image", references.join("|"));
+    }
+    return params;
+}
+
+function getPollinationsErrorDiagnostics(data: unknown): {
+    providerErrorCode?: string;
+    invalidParameterPaths?: string[];
+} {
+    let payload: unknown = data;
+    if (Buffer.isBuffer(payload)) {
+        payload = payload.toString("utf8");
+    }
+    if (typeof payload === "string") {
+        try {
+            payload = JSON.parse(payload);
+        } catch {
+            return {};
+        }
+    }
+    if (!isObjectRecord(payload)) return {};
+
+    const nestedError = isObjectRecord(payload.error) ? payload.error : {};
+    const providerErrorCode =
+        (typeof payload.code === "string" && payload.code) ||
+        (typeof nestedError.code === "string" && nestedError.code) ||
+        undefined;
+    const details = Array.isArray(payload.details)
+        ? payload.details
+        : Array.isArray(nestedError.details)
+            ? nestedError.details
+            : [];
+    const invalidParameterPaths = details
+        .filter(isObjectRecord)
+        .map((detail) => detail.path)
+        .filter((path): path is Array<string | number> =>
+            Array.isArray(path) &&
+            path.every((segment) => typeof segment === "string" || typeof segment === "number"),
+        )
+        .map((path) => path.join("."))
+        .filter(Boolean);
+
+    return {
+        ...(providerErrorCode ? { providerErrorCode } : {}),
+        ...(invalidParameterPaths.length ? { invalidParameterPaths } : {}),
+    };
+}
+
 function generateImageQueued(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
@@ -2355,14 +2431,15 @@ function generateImageQueued(
             // Fail before charging quota if the external provider is not configured.
             requirePollinationsKey();
             const { width, height } = toImageDimensions(aspectRatio);
+            const selectedModel = resolvePollinationsImageModel(referenceImageUrls);
             return await executeExternalAiTask({
                 taskId: "ai-creative.image",
                 userId,
                 requestId,
-                model: POLLINATIONS_MODEL,
+                model: selectedModel,
                 input: {
                     prompt,
-                    model: POLLINATIONS_MODEL,
+                    model: selectedModel,
                     aspectRatio,
                     width,
                     height,
@@ -2374,7 +2451,7 @@ function generateImageQueued(
                     height,
                     referenceImageCount: Math.min(referenceImageUrls?.length ?? 0, 3),
                 },
-                run: () => generateImage(prompt, aspectRatio, seed, referenceImageUrls),
+                run: () => generateImage(prompt, aspectRatio, seed, referenceImageUrls, selectedModel),
             });
         } finally {
             await new Promise<void>((resolve) => {
@@ -2401,6 +2478,7 @@ async function generateImage(
     aspectRatio: CreativeAspectRatio,
     seed: number,
     referenceImageUrls?: string[],
+    model = resolvePollinationsImageModel(referenceImageUrls),
 ): Promise<GeneratedMedia> {
     const { width, height } = toImageDimensions(aspectRatio);
 
@@ -2430,23 +2508,20 @@ async function generateImage(
 
     const apiKey = requirePollinationsKey();
 
-    const params = new URLSearchParams({
-        model: POLLINATIONS_MODEL,
-        width: String(width),
-        height: String(height),
-        seed: String(seed),
-        nologo: String(POLLINATIONS_NOLOGO),
+    const params = buildPollinationsImageParams({
+        model,
+        width,
+        height,
+        seed,
+        referenceImageUrls,
     });
-    if (referenceImageUrls?.length) {
-        params.set("image", referenceImageUrls.slice(0, 3).join("|"));
-    }
 
     const url =
         `${POLLINATIONS_BASE_URL}/image/` +
         `${encodeURIComponent(prompt)}?${params.toString()}`;
 
     console.log("POLLINATIONS IMAGE REQUEST:", {
-        model: POLLINATIONS_MODEL,
+        model,
         width,
         height,
         aspectRatio,
@@ -2530,9 +2605,11 @@ async function generateImage(
         };
     } catch (error) {
         if (axios.isAxiosError(error)) {
+            const diagnostics = getPollinationsErrorDiagnostics(error.response?.data);
             console.error("POLLINATIONS API FAILED:", {
                 status: error.response?.status,
                 errorCode: error.code ?? "POLLINATIONS_REQUEST_FAILED",
+                ...diagnostics,
             });
 
             throw new AiCreativeDependencyError(

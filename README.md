@@ -318,7 +318,7 @@ The platform refresh token is stored AES-256-GCM encrypted in MongoDB. **Never p
 |---|---|
 | `GROQ_API_KEY`, `GROQ_TEXT_MODEL`, `GROQ_BASE_URL`, `AI_TEXT_MODEL` | Text model provider, default model and optional model override used by the shared AI Gateway. |
 | `GEMINI_API_KEY` | Gemini, used by AI video creation. |
-| `IMAGE_PROVIDER`, `POLLINATIONS_BASE_URL`, `POLLINATIONS_MODEL`, `POLLINATIONS_API_KEY`, `POLLINATIONS_NOLOGO` | Image generation provider settings. |
+| `IMAGE_PROVIDER`, `POLLINATIONS_BASE_URL`, `POLLINATIONS_MODEL`, `POLLINATIONS_REFERENCE_IMAGE_MODEL`, `POLLINATIONS_API_KEY` | Image generation provider settings. Reference-image requests use an image-input model; text-only requests keep the configured base model. |
 
 **Shared text-AI task quotas** (UTC day; defaults are enforced in the task registry):
 

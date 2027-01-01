@@ -4,10 +4,60 @@ import test from "node:test";
 import { getAiTaskDefinition } from "../ai/ai-task-registry.js";
 import { findCreativeCapability } from "../creative-capabilities/creative-capability.registry.js";
 import {
+  buildPollinationsImageParams,
   getGeneratedCopyLimits,
   normalizeGeneratedCopy,
+  resolvePollinationsImageModel,
   validateCreativeRequest,
 } from "./ai-creative.service.js";
+
+test("Pollinations uses an image-input model when reference images are supplied", () => {
+  assert.equal(
+    resolvePollinationsImageModel(undefined, "text-model", "image-model"),
+    "text-model",
+  );
+  assert.equal(
+    resolvePollinationsImageModel([], "text-model", "image-model"),
+    "text-model",
+  );
+  assert.equal(
+    resolvePollinationsImageModel(
+      ["https://assets.example/reference.jpg"],
+      "text-model",
+      "image-model",
+    ),
+    "image-model",
+  );
+});
+
+test("Pollinations image requests use supported query params and preserve reference URLs", () => {
+  const references = [
+    "https://assets.example/first.jpg",
+    "https://assets.example/second.jpg?width=512&quality=85",
+  ];
+  const params = buildPollinationsImageParams({
+    model: "black-forest-labs/flux.2-klein-4b",
+    width: 1280,
+    height: 720,
+    seed: 12345,
+    referenceImageUrls: references,
+  });
+
+  assert.equal(params.get("model"), "black-forest-labs/flux.2-klein-4b");
+  assert.equal(params.get("width"), "1280");
+  assert.equal(params.get("height"), "720");
+  assert.equal(params.get("seed"), "12345");
+  assert.equal(params.get("image"), references.join("|"));
+  assert.equal(params.has("nologo"), false);
+
+  const textOnlyParams = buildPollinationsImageParams({
+    model: "black-forest-labs/flux.1-schnell",
+    width: 1280,
+    height: 720,
+    seed: 12345,
+  });
+  assert.equal(textOnlyParams.has("image"), false);
+});
 
 test("ai-creative.copy task registry allows display paths and carousel card copy fields", () => {
   const definition = getAiTaskDefinition("ai-creative.copy");

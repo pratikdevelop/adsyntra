@@ -62,6 +62,16 @@ export const POLLINATIONS_BASE_URL = (
 export const POLLINATIONS_MODEL =
   process.env.POLLINATIONS_MODEL || "black-forest-labs/flux.1-schnell";
 
+/**
+ * FLUX.1 Schnell is text-only. Use an image-input model whenever an advertiser
+ * has selected reference images. FLUX.2 Klein accepts up to ten references and
+ * supports the 1K creative aspect ratios used by AdSyntra.
+ */
+export const POLLINATIONS_REFERENCE_IMAGE_MODEL = (
+  process.env.POLLINATIONS_REFERENCE_IMAGE_MODEL ||
+  "black-forest-labs/flux.2-klein-4b"
+).trim();
+
 export const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
 export const POLLINATIONS_TTS_MODEL = (
   process.env.POLLINATIONS_TTS_MODEL || "openai/tts-1"
@@ -69,9 +79,6 @@ export const POLLINATIONS_TTS_MODEL = (
 export const POLLINATIONS_MUSIC_MODEL = (
   process.env.POLLINATIONS_MUSIC_MODEL || "elevenlabs/music-v2.5"
 ).trim();
-
-export const POLLINATIONS_NOLOGO =
-  (process.env.POLLINATIONS_NOLOGO ?? "true").toLowerCase() === "true";
 
 export const IMAGE_REQUEST_TIMEOUT = 120_000;
 

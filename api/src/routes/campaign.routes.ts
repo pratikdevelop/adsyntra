@@ -239,15 +239,29 @@ interface ProviderCampaignResult {
 }
 
 function getErrorMessage(error: unknown): string {
-    if (error instanceof Error) {
-        return error.message;
+    const message = error instanceof Error
+        ? error.message
+        : typeof error === "string"
+            ? error
+            : "An unexpected provider error occurred.";
+
+    // Provider exceptions may include request URLs, OAuth values, or account
+    // resource identifiers. Preserve concise actionable messages only.
+    if (
+        message.length > 500 ||
+        /access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|Bearer\\s+|ya29\\.|EAA[A-Za-z0-9]|customers\\/\\d+|act_\\d+|https?:\\/\\/|resourceName|fbtrace_id/i.test(message)
+    ) {
+        return "The advertising provider could not complete the request. Check the selected account and permissions, then try again.";
     }
 
-    if (typeof error === "string") {
-        return error;
-    }
+    return message;
+}
 
-    return "An unexpected provider error occurred.";
+function safeCampaignErrorMetadata(error: unknown): { errorName: string; message: string } {
+    return {
+        errorName: error instanceof Error ? error.name : typeof error,
+        message: getErrorMessage(error),
+    };
 }
 
 function isRecord(
@@ -6197,7 +6211,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                 };
             } catch (error) {
                 const message = getErrorMessage(error);
-                console.log("errorDetails", error)
+                // Raw provider payloads are intentionally not logged.
                 const errorDetails: any =
                     error instanceof MetaAdsCampaignCreationError &&
                         isRecord(error.details)
@@ -6381,7 +6395,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
             aiCampaignDraftConsumption =
                 updatedRun?.aiCampaignDraftConsumption ?? null;
         }
-        console.log("providerResults", providerResults)
+        // Provider results are returned to the authenticated caller, not logged.
         const failedProviders = selectedProviderResults
             .filter((item: any) => !item.success)
             .map((item: any) => item.provider);
@@ -6482,7 +6496,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
             });
         }
 
-        console.error("Create campaign request error:", error);
+        console.error("Create campaign request failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -9039,7 +9053,7 @@ router.get("/", async (req: Request, res: Response) => {
             savedCampaigns
         });
     } catch (error) {
-        console.error("Get campaigns error:", error);
+        console.error("Get campaigns request failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -10250,10 +10264,7 @@ router.post("/rename", async (req: Request, res: Response) => {
                 }
             }
         } catch (databaseError) {
-            console.error(
-                "Campaign renamed on provider, but MongoDB update failed:",
-                databaseError,
-            );
+            console.error("Campaign renamed on provider, but local synchronization failed.", safeCampaignErrorMetadata(databaseError));
 
             return res.status(500).json({
                 success: false,
@@ -10279,7 +10290,7 @@ router.post("/rename", async (req: Request, res: Response) => {
             providerResponse,
         });
     } catch (error) {
-        console.error("Global campaign rename error:", error);
+        console.error("Global campaign rename failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -10512,10 +10523,7 @@ router.post("/status", async (req: Request, res: Response) => {
                 }
             }
         } catch (databaseError) {
-            console.error(
-                "Campaign status updated on provider, but MongoDB update failed:",
-                databaseError,
-            );
+            console.error("Campaign status updated on provider, but local synchronization failed.", safeCampaignErrorMetadata(databaseError));
 
             return res.status(500).json({
                 success: false,
@@ -10542,7 +10550,7 @@ router.post("/status", async (req: Request, res: Response) => {
             providerResponse,
         });
     } catch (error) {
-        console.error("Global campaign status update error:", error);
+        console.error("Global campaign status update failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -10717,10 +10725,7 @@ router.delete(
                     }
                 }
             } catch (databaseError) {
-                console.error(
-                    "Provider campaign deleted, but MongoDB update failed:",
-                    databaseError,
-                );
+                console.error("Provider campaign deleted, but local synchronization failed.", safeCampaignErrorMetadata(databaseError));
 
                 return res.status(500).json({
                     success: false,
@@ -10747,7 +10752,7 @@ router.delete(
                 providerResponse,
             });
         } catch (error) {
-            console.error("Global campaign deletion error:", error);
+            console.error("Global campaign deletion failed.", safeCampaignErrorMetadata(error));
 
             return res.status(500).json({
                 success: false,
@@ -10814,7 +10819,7 @@ async function withGoogleAdsLookup(
             data,
         });
     } catch (error) {
-        console.error("Google Ads lookup route failed:", error);
+        console.error("Google Ads lookup route failed.", safeCampaignErrorMetadata(error));
 
         const lookupStatusCode =
             error && typeof error === "object" &&
@@ -11234,10 +11239,7 @@ router.get(
                 ...result,
             });
         } catch (error) {
-            console.error(
-                "Meta Custom Conversion lookup failed:",
-                error,
-            );
+            console.error("Meta Custom Conversion lookup failed.", safeCampaignErrorMetadata(error));
 
             const statusCode =
                 error instanceof MetaCustomConversionLookupError
@@ -11365,10 +11367,7 @@ router.get(
         ...result,
       });
     } catch (error) {
-      console.error(
-        "Meta Instant Form lookup failed:",
-        error,
-      );
+      console.error("Meta Instant Form lookup failed.", safeCampaignErrorMetadata(error));
 
       const statusCode =
         error instanceof MetaInstantFormLookupError
@@ -11446,10 +11445,7 @@ router.get(
                 ...result,
             });
         } catch (error) {
-            console.error(
-                "Meta messaging destination lookup failed:",
-                error,
-            );
+            console.error("Meta messaging destination lookup failed.", safeCampaignErrorMetadata(error));
 
             const statusCode =
                 error instanceof MetaMessagingDestinationLookupError
@@ -11566,10 +11562,7 @@ router.get(
                 ...result,
             });
         } catch (error) {
-            console.error(
-                "Meta advertisable application lookup failed:",
-                error,
-            );
+            console.error("Meta advertisable application lookup failed.", safeCampaignErrorMetadata(error));
 
             const statusCode =
                 error instanceof MetaAdvertisableApplicationLookupError

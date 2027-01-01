@@ -1,12 +1,6 @@
 # AdSyntra – Project Status & Pending Work
 
-This document explains the current development status of AdSyntra in simple English. It covers what is already working, what is partially completed, and what still needs to be done before the platform is ready for production.
-
----
-
 ## 1. Authentication & User Onboarding
-
-**Mostly Working**
 
 ### What is working:
 
@@ -25,11 +19,9 @@ This document explains the current development status of AdSyntra in simple Engl
 - Move authentication checks into Next.js middleware for better security.
 - Replace development authentication keys with production keys.
 - Improve form accessibility.
-- Regenerate AI campaign drafts when users add new advertising platforms during onboarding.
 - Handle AI usage limits and provider errors properly.
 - Add better security to Google and Meta OAuth login callbacks.
 - Improve Google account switching and token validation.
-- Fix some Meta Business Manager catalog connection edge cases.
 
 ---
 
@@ -223,13 +215,7 @@ This document explains the current development status of AdSyntra in simple Engl
 - Verify that users have permission to access selected advertising accounts.
 - Centralize dashboard and onboarding route protection using middleware.
 
-#### 5. Improve rate limiting and AI usage tracking
-
-- Move rate limiting from server memory to Redis or a database.
-- Move AI daily usage tracking to shared storage.
-- Ensure usage limits work across multiple servers and survive restarts.
-
-#### 6. Add privacy and data deletion
+#### 5. Add privacy and data deletion
 
 - Build an API to delete user data when requested.
 - Add automated data retention and cleanup processes for GDPR compliance.
@@ -238,11 +224,7 @@ This document explains the current development status of AdSyntra in simple Engl
 
 ## 8. Billing & Payments
 
-**SaaS Billing Not Implemented**
-
-There are two separate billing features in AdSyntra.
-
-### A. AdSyntra Subscription Billing
+### AdSyntra Subscription Billing
 
 **Status: Not Started (0%)**
 
@@ -260,29 +242,6 @@ This is the billing system for customers who pay to use AdSyntra.
 - Feature access based on subscription plans.
 - Subscription renewal and failed payment handling.
 
-### B. Google & Meta Advertising Billing
-
-**Approximately 60% Complete**
-
-This is the billing system for users to view their advertising expenses.
-
-#### What is working:
-
-- View Google Ads billing information.
-- View Google account budgets.
-- View Google invoices.
-- View Meta billing activity.
-- Download advertising invoices.
-
-#### What is still pending:
-
-- Add or update payment cards.
-- Pay outstanding advertising balances.
-- Manage advertising account credit limits.
-
-> **Note:** This section is currently mainly read-only. Users cannot manage their actual Google or Meta payments through AdSyntra.
-
----
 
 ## 9. Additional Infrastructure & Development Work
 
@@ -318,48 +277,6 @@ These are important tasks that were not included in the original feature breakdo
 - Add background jobs to sync campaign changes from Google and Meta.
 - Add webhook and scheduled synchronization processes.
 
-### C. Background Job Processing
-
-#### Current situation:
-
-- AI image and video generation currently runs inside normal API requests.
-- This can cause timeouts when generation takes too long.
-
-#### What is needed:
-
-- Implement a background job queue.
-- Move long-running AI generation tasks into background jobs.
-- Show generation progress to users.
-- Allow users to check completed and failed jobs without keeping the browser request open.
-
-### D. Production URL & Configuration Cleanup
-
-#### What is still pending:
-
-- Standardize API URL environment variables.
-- Remove remaining `localhost:5000` references.
-- Remove or properly isolate internal testing pages.
-- Fix the broken Dashboard Search navigation.
-- Ensure frontend and backend production configurations are consistent.
-
-### E. Automated Testing
-
-#### What is working:
-
-- Some unit tests for onboarding.
-- Some tests for campaign capability rules.
-
-#### What is still pending:
-
-- End-to-end tests for campaign creation.
-- Conversion tracking tests.
-- Audience management tests.
-- Billing tests.
-- Google Ads sandbox testing.
-- Meta Ads sandbox testing.
-- Automated testing of important user journeys.
-
----
 
 ## 10. Overall Project Status
 

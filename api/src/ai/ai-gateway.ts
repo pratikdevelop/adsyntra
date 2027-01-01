@@ -283,9 +283,13 @@ export class InMemoryAiTaskUsageLedger {
       promptTokens: (existing?.promptTokens ?? 0) + record.promptTokens,
       completionTokens: (existing?.completionTokens ?? 0) + record.completionTokens,
       totalTokens: (existing?.totalTokens ?? 0) + record.totalTokens,
-      estimatedCostUsd: existing?.estimatedCostUsd === null || record.estimatedCostUsd === null
+      // A cache hit has no new provider spend. Preserve the previously
+      // accumulated estimate instead of turning it unknown/null.
+      estimatedCostUsd: existing?.estimatedCostUsd === null
         ? null
-        : (existing?.estimatedCostUsd ?? 0) + record.estimatedCostUsd,
+        : record.estimatedCostUsd === null
+          ? existing?.estimatedCostUsd ?? null
+          : (existing?.estimatedCostUsd ?? 0) + record.estimatedCostUsd,
       latencyMs: (existing?.latencyMs ?? 0) + record.latencyMs,
       lastOutcome: record.lastOutcome,
       expiresAt: this.now() + 30 * 24 * 60 * 60 * 1_000,

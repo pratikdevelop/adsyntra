@@ -686,6 +686,8 @@ export interface CreativeAssetGenerationError {
   provider?: string;
 
   code?: string;
+
+  statusCode?: number;
 }
 
 /* -------------------------------------------------------------------------- */

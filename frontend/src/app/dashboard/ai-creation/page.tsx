@@ -440,7 +440,7 @@ function normalizeSafeHttpUrl(value: unknown): string | undefined {
   return value.trim();
 }
 
-ratio: CreativeAspectRatio): string {
+function getAspectClass(ratio: CreativeAspectRatio): string {
   switch (ratio) {
     case "9:16":
       return "aspect-[9/16]";
@@ -570,7 +570,7 @@ async function renderVariationMotionVideo(
   };
 }
 
-input: {
+function buildWebsiteCreativeBrief(input: {
   research: WebsiteContextResponse;
   businessName: string;
   websiteUrl: string;

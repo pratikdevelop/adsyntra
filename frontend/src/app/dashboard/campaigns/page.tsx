@@ -1651,12 +1651,14 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                       },
                     },
                   }}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchRoundedIcon sx={{ fontSize: 18, color: "#94A3B8" }} />
-                      </InputAdornment>
-                    ),
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchRoundedIcon sx={{ fontSize: 18, color: "#94A3B8" }} />
+                        </InputAdornment>
+                      ),
+                    },
                   }}
                 />
 

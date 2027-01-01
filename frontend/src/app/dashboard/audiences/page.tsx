@@ -727,13 +727,15 @@ export default function AudiencesPage() {
                 placeholder="Search by name or type"
                 aria-label="Search audiences by name or type"
                 sx={{ width: { xs: "100%", md: 310 }, "& .MuiOutlinedInput-root": { bgcolor: "#FFFFFF", borderRadius: 1.2 } }}
-                InputProps={{
-                  startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#8A94A6", fontSize: 20 }} /></InputAdornment>,
-                  endAdornment: search ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" aria-label="Clear search" onClick={() => setSearch("")} edge="end"><CloseRounded fontSize="small" /></IconButton>
-                    </InputAdornment>
-                  ) : undefined,
+                slotProps={{
+                  input: {
+                    startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#8A94A6", fontSize: 20 }} /></InputAdornment>,
+                    endAdornment: search ? (
+                      <InputAdornment position="end">
+                        <IconButton size="small" aria-label="Clear search" onClick={() => setSearch("")} edge="end"><CloseRounded fontSize="small" /></IconButton>
+                      </InputAdornment>
+                    ) : undefined,
+                  },
                 }}
               />
             </Stack>

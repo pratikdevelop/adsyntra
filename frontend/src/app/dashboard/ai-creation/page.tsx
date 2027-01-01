@@ -36,13 +36,6 @@ type CreativeAssetRole =
   | "VIDEO"
   | "VIDEO_THUMBNAIL"
   | "PRODUCT_IMAGE";
-type CreativeTextField =
-  | "HEADLINE"
-  | "LONG_HEADLINE"
-  | "DESCRIPTION"
-  | "PRIMARY_TEXT"
-  | "CALL_TO_ACTION"
-  | "DISPLAY_PATH";
 
 type CreativeBrandIdentity = {
   businessName: string;
@@ -294,14 +287,14 @@ function getStoryboardFrameMedia(
 }
 
 
+type SavedReferenceImage = {
   asset: LibraryAsset;
   previewUrl: string;
 };
 
-
-  capabilityId: string;
+type GeneratedCapabilityText = {
   requirementId: string;
-  field: CreativeTextField;
+  field: string;
   textIndex: number;
   text: string;
 };

@@ -1934,13 +1934,15 @@ export default function AssetLibraryPage() {
               placeholder="Search assets, headlines or copy"
               aria-label="Search assets"
               sx={{ width: { xs: "40%", xl: 100 }, "& .MuiOutlinedInput-root": { borderRadius: 2, bgcolor: "#fff" } }}
-              InputProps={{
-                startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#80868b" }} /></InputAdornment>,
-                endAdornment: searchInput ? (
-                  <InputAdornment position="end">
-                    <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput("")}><CloseRounded fontSize="small" /></IconButton>
-                  </InputAdornment>
-                ) : undefined,
+              slotProps={{
+                input: {
+                  startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#80868b" }} /></InputAdornment>,
+                  endAdornment: searchInput ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput("")}><CloseRounded fontSize="small" /></IconButton>
+                    </InputAdornment>
+                  ) : undefined,
+                },
               }}
             />
           </div>

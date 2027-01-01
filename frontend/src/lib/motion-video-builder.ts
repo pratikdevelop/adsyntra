@@ -14,6 +14,7 @@ export type MotionVideoResult = {
 };
 
 
+type MotionVideoOptions = {
   imageUrl: string;
   /** Ordered storyboard frames; imageUrl remains the backward-compatible fallback. */
   imageUrls?: string[];
@@ -80,6 +81,7 @@ function chooseMimeType(): string | undefined {
 }
 
 
+function drawMotionFrame(
   context: CanvasRenderingContext2D,
   images: HTMLImageElement[],
   width: number,
@@ -93,7 +95,6 @@ function chooseMimeType(): string | undefined {
   const timeline = Math.min(sceneCount - 0.000001, progress * sceneCount);
   const sceneIndex = Math.max(0, Math.floor(timeline));
   const sceneProgress = timeline - sceneIndex;
-  const eased = sceneProgress * sceneProgress * (3 - 2 * sceneProgress);
   const shots = [
     { from: 1.08, to: 1.28, xFrom: -0.045, xTo: 0.025, yFrom: 0.015, yTo: -0.020 },
     { from: 1.12, to: 1.32, xFrom: 0.035, xTo: -0.030, yFrom: -0.015, yTo: 0.020 },

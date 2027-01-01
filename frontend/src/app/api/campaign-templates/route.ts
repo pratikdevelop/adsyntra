@@ -1,3 +1,4 @@
+import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
 import { copyAllowedCampaignTemplateQueryParams } from "@/features/campaign-template-picker/campaign-template-query-params";
 import { getServerApiBaseUrl } from "@/lib/api-base-url";
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
     const safeError = getSafeProxyError(error, "Unable to load campaign templates from the API.", "Loading campaign templates timed out.");
     return privateNoStoreJson(safeError.body, { status: safeError.status });
   }
-
+}
 
 export async function POST(request: Request) {
   try {
@@ -92,3 +93,4 @@ export async function POST(request: Request) {
     const safeError = getSafeProxyError(error, "Unable to generate personalization suggestions from the API.", "Personalization analysis timed out. Please try again.");
     return privateNoStoreJson(safeError.body, { status: safeError.status });
   }
+}

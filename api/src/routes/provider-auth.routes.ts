@@ -670,7 +670,7 @@ router.get("/google/callback", async (req: Request, res: Response) => {
     // In that case preserve the existing connection and ask for a fresh
     // grant instead of silently mixing credentials across identities.
     const grantedScopes = typeof tokens.scope === "string"
-      ? [...new Set(tokens.scope.split(/\\s+/).filter(Boolean))]
+      ? [...new Set(tokens.scope.split(/\s+/).filter(Boolean))]
       : [];
 
     if (!grantedScopes.includes(GOOGLE_ADS_SCOPE)) {

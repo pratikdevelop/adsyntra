@@ -212,9 +212,26 @@ Keep these workstreams distinct. Shared infrastructure can be referenced by both
 
 **Verification deferred:** No tests, TypeScript check, ESLint, browser flow, CI, deployment or release checks were executed.
 
+### Active security work — Provider errors, debug details and private proxy responses
+
+**Status:** Source-level mitigations committed; broader route and runtime verification pending.
+
+**Implemented on 1 Jan 2027:**
+- Campaign, campaign-template and campaign-capability frontend proxies use a shared sanitizer and private/no-store response headers for success and errors. Raw Axios payloads are no longer returned from these proxy catches; 5xx messages are generic and safe 4xx messages are bounded/redacted.
+- Campaign backend error formatting suppresses token/secret patterns, raw URLs and provider resource paths. Raw provider-detail fields were removed from campaign create/retry/resume/lookup responses; only internal classification/recovery uses remain.
+- Conversion errors no longer return raw provider `details`; Google conversion logging omits customer IDs, GAQL text and raw provider payloads.
+- Overview and Google token-refresh errors are generic/error-name-only. Google/Meta OAuth exception logging uses safe metadata rather than raw exception objects.
+- Campaign Insights evidence source labels are human-readable. Native provider recommendation resource IDs and campaign recovery IDs/endpoints are development-only.
+
+**Key commits:** `22ecdd2`, `85334b4`, `0b55231`, `29447bd`, `737597f`, `1c9f36b`, `a022c03`, `be740cc`, `f1da9cc`, `713d05b`, `fcb33d4`, `a334308`.
+
+**Residual:** The sanitizer is wired into the campaigns/templates/capabilities proxies but not yet every Next.js API route. Billing error surfaces need a focused pass. Meta OAuth token exchange still uses query parameters per the current provider endpoint invocation; application logs no longer expose those URLs, but hosting/access-log query redaction is not verified. Not every backend route has had an exhaustive raw-error scan.
+
+**Verification deferred:** Source was re-read remotely only. No tests, TypeScript, ESLint, browser checks, CI, deployment or release steps were run.
+
 ### Next planned review
 
-- Continue with the current P2 source review: provider URL validation, creative slot/role consistency and provider capability-registry drift.
+- Continue the remaining P2/P3 source review with billing error surfaces, metadata/account-selection concurrency, unhandled API proxy routes and shared-store design.
 - Keep the current task scoped to source inspection and safe implementation only; do not execute tests/typecheck/ESLint, CI, deployment or release steps.
 - Reconcile each historical audit item against current source before changing code; avoid repeating fixes already present.
 - Keep all browser/runtime-dependent items marked pending until an explicit verification pass is authorized.
@@ -283,6 +300,7 @@ Record actual commands and outcomes. A typecheck alone is not proof that a featu
 | 1 Jan 2027 | Meta campaign account isolation | Source-level review | Committed; runtime verification not run | Campaign rename/status/delete/configuration edits verify provider `account_id` against selected active Meta account before mutation. |
 | 1 Jan 2027 | Global campaign search | Source-level review | Committed; browser verification not run | Global search now opens the existing campaign list search instead of the missing `/dashboard/search` route. |
 | 1 Jan 2027 | Onboarding state and AI quota security | Source-level review | Committed; test execution skipped | Draft mutation locks, exact retry-lease cleanup, post-upload recheck, quota fail-closed handling, cache-cost accounting and HMAC owner pseudonyms. Test source added but no test/typecheck/CI/browser run per user instruction. Residual multi-counter atomicity and shared-store deployment remain. |
+| 1 Jan 2027 | Provider error/debug exposure | Source-level review | Committed; runtime checks not run | Sanitized campaign/template/capability proxies, backend provider error handling, conversion and overview errors, OAuth/token logs, production-hidden resource IDs/endpoints. Remaining proxy/billing route audit and host access-log redaction are open. |
 
 For future entries, include the exact command, package/directory, commit SHA and any skipped prerequisites where relevant.
 

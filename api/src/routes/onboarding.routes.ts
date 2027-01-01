@@ -78,6 +78,13 @@ import {
   AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS,
   isAiCampaignDraftGenerationLeaseExpired,
 } from "../ai-campaign-setup/ai-campaign-draft-generation.js";
+import type {
+  AiCampaignDraftProvider,
+  OnboardingAiCampaignDraftConsumption,
+  OnboardingAiCampaignDraftGeneration,
+  OnboardingAiCampaignDraftRetry,
+} from "../services/onboarding/onboarding-run.types.js";
+
 import {
   applyBlueprintSectionToProviderDraft,
   decideAiCampaignDraftRetry,
@@ -109,6 +116,58 @@ const providerDraftAssetUploadLimiter = createPerUserAiLimiter({
 function getAuthenticatedUserId(req: Request): string | null {
   const auth = getAuth(req);
   return auth.isAuthenticated && auth.userId ? auth.userId : null;
+}
+
+type OnboardingDraftMutationState = {
+  status: string;
+  aiCampaignDraftGeneration?: OnboardingAiCampaignDraftGeneration;
+  aiCampaignDraftRetry?: OnboardingAiCampaignDraftRetry;
+  aiCampaignDraftConsumption?: OnboardingAiCampaignDraftConsumption;
+};
+
+/**
+ * Provider draft edits and account/resource resolution are only valid while
+ * the onboarding draft is still available. A consumed provider remains locked
+ * without preventing work on another provider that is still AVAILABLE.
+ */
+function getProviderDraftMutationConflict(
+  run: OnboardingDraftMutationState,
+  provider?: AiCampaignDraftProvider,
+): string | null {
+  if (["completed", "failed", "blocked"].includes(run.status)) {
+    return "This onboarding session is no longer editable. Open the saved campaign or start a new onboarding draft.";
+  }
+
+  if (
+    run.aiCampaignDraftGeneration?.status === "GENERATING" &&
+    !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftGeneration)
+  ) {
+    return "The AI campaign draft is still being generated. Wait for it to finish before changing provider settings.";
+  }
+
+  if (
+    run.aiCampaignDraftRetry?.status === "GENERATING" &&
+    !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftRetry)
+  ) {
+    return "Alternative AI suggestions are still being generated. Wait for the retry to finish before changing provider settings.";
+  }
+
+  const consumption = run.aiCampaignDraftConsumption?.providers;
+  if (provider) {
+    const status = consumption?.[provider]?.status;
+    if (status === "IN_PROGRESS") {
+      return "This provider campaign is already being created from the saved draft. Its configuration is locked until creation settles.";
+    }
+    if (status === "SUCCEEDED" || status === "NEEDS_ATTENTION") {
+      return "This provider draft has already been consumed. Continue from the saved campaign or guided recovery instead of editing the onboarding draft.";
+    }
+    return null;
+  }
+
+  if (consumption && Object.values(consumption).some((item) => item?.status === "IN_PROGRESS")) {
+    return "A provider campaign is currently being created from this draft. Wait for that operation to settle before resolving account resources.";
+  }
+  return null;
 }
 
 function sendError(res: Response, status: number, message: string, code?: string) {
@@ -2257,6 +2316,8 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+    const mutationConflict = getProviderDraftMutationConflict(run);
+    if (mutationConflict) return sendError(res, 409, mutationConflict);
     if (!["beginner", "existing_accounts"].includes(run.mode)) {
       return sendError(res, 409, "Selected-account binding is unavailable for this onboarding mode.");
     }
@@ -2281,6 +2342,10 @@ router.post("/runs/:runId/provider-draft/resolve-selected-accounts", async (req:
     const nextProviders = { ...providerDrafts.providers };
 
     for (const provider of ["googleAds", "metaAds"] as const) {
+      const consumptionStatus = run.aiCampaignDraftConsumption?.providers?.[provider]?.status;
+      if (consumptionStatus === "SUCCEEDED" || consumptionStatus === "NEEDS_ATTENTION") {
+        continue;
+      }
       const providerDraft = nextProviders[provider];
       if (!providerDraft || providerDraft.status === "NOT_SELECTED" ||
           providerDraft.status === "NOT_RECOMMENDED" || providerDraft.status === "BLOCKED") {
@@ -2421,6 +2486,8 @@ router.patch("/runs/:runId/provider-draft", async (req: Request, res: Response) 
       clerkUserId,
     }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+    const mutationConflict = getProviderDraftMutationConflict(run, body.provider as AiCampaignDraftProvider);
+    if (mutationConflict) return sendError(res, 409, mutationConflict);
     if (!["beginner", "existing_accounts"].includes(run.mode)) {
       return sendError(res, 409, "Provider draft editing is unavailable for this onboarding mode.");
     }
@@ -2577,6 +2644,8 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
   try {
     const run = await OnboardingRunModel.findOne({ _id: runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+    const mutationConflict = getProviderDraftMutationConflict(run, provider);
+    if (mutationConflict) return sendError(res, 409, mutationConflict);
     if (!["beginner", "existing_accounts"].includes(run.mode)) {
       return sendError(res, 409, "Provider draft asset uploads are unavailable for this onboarding mode.");
     }
@@ -2870,6 +2939,8 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       clerkUserId,
     }).lean().exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+    const mutationConflict = getProviderDraftMutationConflict(run);
+    if (mutationConflict) return sendError(res, 409, mutationConflict);
     if (!["beginner", "existing_accounts"].includes(run.mode)) {
       return sendError(res, 409, "AI provider-draft validation is unavailable for this onboarding mode.");
     }
@@ -2882,7 +2953,14 @@ router.post("/runs/:runId/provider-draft/validation-request", async (req: Reques
       return sendError(res, 409, "Generate and save the AI campaign draft before requesting provider validation.");
     }
 
-    const providers = normalizeOnboardingProviderSelection(run.selectedProviders ?? []);
+    const selectedProviders = normalizeOnboardingProviderSelection(run.selectedProviders ?? []);
+    const providers = selectedProviders.filter((provider) => {
+      const status = run.aiCampaignDraftConsumption?.providers?.[provider]?.status;
+      return status !== "SUCCEEDED" && status !== "NEEDS_ATTENTION";
+    });
+    if (!providers.length) {
+      return sendError(res, 409, "All selected provider drafts have already been consumed. Continue from the saved campaign or guided recovery.");
+    }
     for (const provider of providers) {
       const providerDraft = savedDraft.providerDrafts.providers[provider];
       const boundAccountId = String(

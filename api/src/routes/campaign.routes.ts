@@ -111,8 +111,9 @@ import {
     renameCampaign as renameMetaCampaign,
     getMetaAdsCampaignStatus,
     updateMetaAdsStatus,
-    deleteMetaAdsCampaign
-    , updateMetaAdsCampaignConfiguration
+    deleteMetaAdsCampaign,
+    updateMetaAdsCampaignConfiguration,
+    MetaCampaignAccountOwnershipError,
 } from "../metaadsAPI/services/campaign.js";
 import multer from "multer";
 import AssetModel from "../models/asset.model.js";
@@ -9901,7 +9902,7 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
         if (!validateOnly) {
             const currentStatus = resultProvider === "googleAds"
                 ? await getGoogleAdsCampaignStatus(userId, providerData.providerCampaignId, providerData.accountId)
-                : await getMetaAdsCampaignStatus(providerData.providerCampaignId, userId);
+                : await getMetaAdsCampaignStatus(providerData.providerCampaignId, userId, providerData.accountId);
             if (String(currentStatus ?? "").toUpperCase() !== "PAUSED") {
                 return res.status(409).json({
                     success: false,
@@ -9976,6 +9977,7 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
         const result = await updateMetaAdsCampaignConfiguration(
             providerData.providerCampaignId,
             userId,
+            providerData.accountId,
             {
                 ...(name ? { name } : {}),
                 ...(typeof body.dailyBudgetMinor === "number" ? { dailyBudgetMinor: body.dailyBudgetMinor } : {}),
@@ -10158,6 +10160,7 @@ router.post("/rename", async (req: Request, res: Response) => {
                     normalizedCampaignId,
                     newName,
                     userId,
+                    accountId,
                 );
             }
         } catch (providerError) {
@@ -10166,7 +10169,7 @@ router.post("/rename", async (req: Request, res: Response) => {
                 providerError,
             );
 
-            return res.status(502).json({
+            return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                 success: false,
                 message: getErrorMessage(providerError),
                 provider,
@@ -10413,6 +10416,7 @@ router.post("/status", async (req: Request, res: Response) => {
                     normalizedCampaignId,
                     newStatus,
                     userId,
+                    accountId,
                 );
             }
         } catch (providerError) {
@@ -10421,7 +10425,7 @@ router.post("/status", async (req: Request, res: Response) => {
                 providerError,
             );
 
-            return res.status(502).json({
+            return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                 success: false,
                 message: getErrorMessage(providerError),
                 provider: providerKey,
@@ -10627,6 +10631,7 @@ router.delete(
                     providerResponse = await deleteMetaAdsCampaign(
                         normalizedCampaignId,
                         userId,
+                        accountId,
                     );
                 }
             } catch (providerError) {
@@ -10635,7 +10640,7 @@ router.delete(
                     providerError,
                 );
 
-                return res.status(502).json({
+                return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                     success: false,
                     message: getErrorMessage(providerError),
                     provider: providerKey,

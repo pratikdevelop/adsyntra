@@ -18,6 +18,10 @@ import {
   createProviderOAuthState,
   consumeProviderOAuthState,
 } from "../services/oauth/provider-oauth-state.service.js";
+import {
+  setProviderOAuthBrowserBindingCookie,
+  consumeProviderOAuthBrowserBindingCookie,
+} from "../services/oauth/provider-oauth-browser-binding.js";
 import { validateGoogleAdsPlatformManager } from "../services/google-ads-platform-readiness.service.js";
 
 const router = express.Router();
@@ -99,6 +103,7 @@ router.get("/", async (req, res) => {
 
   try {
     const state = await createProviderOAuthState(userId, "googleAdsPlatform");
+    setProviderOAuthBrowserBindingCookie(res, "googleAdsPlatform", state);
     const oauthClient = createPlatformOAuthClient();
     const authUrl = oauthClient.generateAuthUrl({
       access_type: "offline",
@@ -123,6 +128,10 @@ router.get("/callback", async (req: Request, res: Response) => {
   const providerError = req.query.error;
 
   if (typeof state !== "string") return res.redirect(getFrontendStatusUrl("error"));
+
+  if (!consumeProviderOAuthBrowserBindingCookie(req, res, "googleAdsPlatform", state)) {
+    return res.redirect(getFrontendStatusUrl("error"));
+  }
 
   try {
     const stateData = await consumeProviderOAuthState(state, "googleAdsPlatform");

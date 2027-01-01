@@ -356,106 +356,21 @@ function TemplateCreativeArtwork({
         </div>
         <div className="relative z-10 mt-auto flex items-center justify-between gap-2 pt-3">
           <span className="inline-flex items-center rounded-full px-3 py-1.5 text-[10px] font-extrabold text-white shadow-sm" style={{ backgroundColor: accent }}>{c.cta}</span>
-          <span
-            className="rounded-full border px-2.5 py-1 text-[9px] font-bold tracking-wide backdrop-blur"
-            style={{
-              borderColor: withAlpha(text, 0.16),
-              backgroundColor: "rgba(255,255,255,0.72)",
-              color: withAlpha(text, 0.78),
-            }}
-          >
-            {compact ? c.aspectRatio : "CREATIVE CONCEPT"}
-          </span>
+          <span className="rounded-full border border-white/70 bg-white/65 px-2.5 py-1 text-[9px] font-bold tracking-wide text-slate-600 backdrop-blur">CREATIVE CONCEPT</span>
         </div>
       </Box>
-      <Box
-        className="flex items-center justify-between gap-3"
-        sx={{
-          px: 1.75,
-          py: 1,
-          bgcolor: "background.paper",
-          borderTop: "1px solid",
-          borderColor: "divider",
-        }}
-      >
-        <Typography variant="caption" fontWeight={750} color="text.secondary">
-          {compact ? c.style : "Visual direction"}
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right", fontWeight: 600 }}>
-          {compact ? "Click to preview" : `${c.aspectRatio} · ${c.style}`}
-        </Typography>
+      <Box className="flex items-center justify-between gap-3" sx={{ px: 1.75, py: 1.1, bgcolor: "background.paper" }}>
+        <Typography variant="caption" fontWeight={800}>Visual direction</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right" }}>{c.aspectRatio} · {c.style}</Typography>
       </Box>
     </div>
-  );
-}
-
-function TemplateFinderSteps({ activeStep }: { activeStep: 1 | 2 }) {
-  const steps = [
-    { num: 1, label: "Business details" },
-    { num: 2, label: "Choose template" },
-    { num: 3, label: "Customize & launch" },
-  ] as const;
-  return (
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" aria-label="Template Finder progress">
-      {steps.map((step, index) => {
-        const done = step.num < activeStep;
-        const current = step.num === activeStep;
-        return (
-          <Stack key={step.num} direction="row" alignItems="center" spacing={0.75}>
-            <Box
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 0.75,
-                px: 1.15,
-                py: 0.45,
-                borderRadius: 99,
-                border: "1px solid",
-                borderColor: current ? "primary.main" : done ? "success.main" : "divider",
-                bgcolor: (theme) => current
-                  ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.18 : 0.1)
-                  : done
-                    ? alpha(theme.palette.success.main, theme.palette.mode === "dark" ? 0.14 : 0.08)
-                    : "transparent",
-              }}
-            >
-              <Box
-                sx={{
-                  width: 18,
-                  height: 18,
-                  borderRadius: "50%",
-                  display: "grid",
-                  placeItems: "center",
-                  fontSize: 11,
-                  fontWeight: 800,
-                  bgcolor: current ? "primary.main" : done ? "success.main" : "action.selected",
-                  color: current || done ? "#fff" : "text.secondary",
-                }}
-              >
-                {done ? <CheckRoundedIcon sx={{ fontSize: 12 }} /> : step.num}
-              </Box>
-              <Typography
-                variant="caption"
-                fontWeight={current ? 800 : 650}
-                color={current ? "text.primary" : done ? "success.main" : "text.secondary"}
-              >
-                {step.label}
-              </Typography>
-            </Box>
-            {index < steps.length - 1 && (
-              <Box sx={{ width: 12, height: 1, bgcolor: "divider", display: { xs: "none", sm: "block" } }} />
-            )}
-          </Stack>
-        );
-      })}
-    </Stack>
   );
 }
 
 function TemplateCardSkeleton() {
   return (
     <Card variant="outlined" sx={{ borderRadius: 3, height: "100%" }}>
-      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, height: 210, minHeight: 210 }} />
+      <Skeleton variant="rectangular" sx={{ m: 1.5, mb: 0, borderRadius: 2, aspectRatio: "4/5", height: "auto" }} />
       <CardContent sx={{ p: 2.5 }}>
         <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
           <Skeleton variant="rounded" width={60} height={24} />
@@ -2240,8 +2155,6 @@ export default function CampaignTemplatePickerPage() {
             Back to campaigns
           </Button>
 
-          <TemplateFlowProgress activeStep={1} />
-
           <Card
             variant="outlined"
             sx={{
@@ -2734,7 +2647,6 @@ export default function CampaignTemplatePickerPage() {
         }}
       >
       <Container maxWidth="xl" sx={{ py: { xs: 2, sm: 3, md: 4 }, px: { xs: 1.5, sm: 2, md: 3 } }}>
-        <TemplateFlowProgress activeStep={2} />
         <Stack spacing={{ xs: 2, md: 3 }}>
           <Box
             className="template-finder-hero"
@@ -3027,7 +2939,6 @@ export default function CampaignTemplatePickerPage() {
                   return (
                   <Card
                     key={item.id}
-                    className="template-result-card"
                     variant="outlined"
                     sx={{
                       minWidth: 0,

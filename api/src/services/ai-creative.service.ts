@@ -55,7 +55,6 @@ import type {
     CreativeGenerationTarget,
     CreativeTemplateAdContext,
     GeneratedCreativeAsset,
-    CreativeAssetRole,
     CreativePlatform,
     GeneratedCapabilityCopy,
     GeneratedCapabilityCopyText,

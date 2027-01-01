@@ -306,6 +306,30 @@ function getStoryboardFrameMedia(
   text: string;
 };
 
+type StudioCreativeAssetRequirement = {
+  role: string;
+  mediaType?: "IMAGE" | "VIDEO";
+  allowedAspectRatios: CreativeAspectRatio[];
+  minCount: number;
+  maxCount: number;
+};
+
+type StudioCreativeCapability = {
+  id: string;
+  provider: ProviderName;
+  campaignType: string;
+  adFormat: string;
+  label: string;
+  status: string;
+  generationEnabled: boolean;
+  assetRequirements: Record<string, StudioCreativeAssetRequirement>;
+};
+
+type StudioCreativeCapabilityRegistry = {
+  registryVersion: string;
+  capabilities: StudioCreativeCapability[];
+};
+
 type GeneratedCapabilityCopy = {
   capabilityId: string;
   platform: ProviderName;
@@ -654,6 +678,10 @@ function Page() {
   const [selectedPlatforms, setSelectedPlatforms] = useState<ProviderName[]>([]);
   const [loadingConnections, setLoadingConnections] = useState(true);
   const [connectionError, setConnectionError] = useState("");
+  const [creativeCapabilityRegistry, setCreativeCapabilityRegistry] =
+    useState<StudioCreativeCapabilityRegistry | null>(null);
+  const [loadingCreativeCapabilityRegistry, setLoadingCreativeCapabilityRegistry] = useState(true);
+  const [creativeCapabilityRegistryError, setCreativeCapabilityRegistryError] = useState("");
 
   const [creativePrompt, setCreativePrompt] = useState("");
   const [businessName, setBusinessName] = useState("");
@@ -739,6 +767,90 @@ function Page() {
   const [savedCapabilityExtensionIds, setSavedCapabilityExtensionIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) {
+      setLoadingCreativeCapabilityRegistry(false);
+      return;
+    }
+
+    let cancelled = false;
+    const loadCreativeCapabilityRegistry = async () => {
+      setLoadingCreativeCapabilityRegistry(true);
+      setCreativeCapabilityRegistryError("");
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again to load creative format requirements.");
+
+        const response = await fetch(`${API_BASE_URL}/api/ai-creative/capabilities`, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          cache: "no-store",
+        });
+        const payload: unknown = await response.json().catch(() => null);
+        if (
+          !response.ok ||
+          !isRecord(payload) ||
+          payload.success !== true ||
+          !isRecord(payload.data) ||
+          typeof payload.data.registryVersion !== "string" ||
+          !Array.isArray(payload.data.capabilities)
+        ) {
+          const message = isRecord(payload) && typeof payload.message === "string"
+            ? payload.message
+            : `Creative capability registry request failed (HTTP ${response.status}).`;
+          throw new Error(message);
+        }
+
+        const capabilities = payload.data.capabilities.filter((item): item is StudioCreativeCapability =>
+          isRecord(item) &&
+          typeof item.id === "string" &&
+          (item.provider === "googleAds" || item.provider === "metaAds") &&
+          typeof item.campaignType === "string" &&
+          typeof item.adFormat === "string" &&
+          typeof item.label === "string" &&
+          typeof item.status === "string" &&
+          typeof item.generationEnabled === "boolean" &&
+          isRecord(item.assetRequirements) &&
+          Object.values(item.assetRequirements).every((requirement) =>
+            isRecord(requirement) &&
+            typeof requirement.role === "string" &&
+            Array.isArray(requirement.allowedAspectRatios) &&
+            requirement.allowedAspectRatios.every((ratio) => typeof ratio === "string") &&
+            typeof requirement.minCount === "number" &&
+            typeof requirement.maxCount === "number",
+          ),
+        );
+        if (capabilities.length === 0) {
+          throw new Error("The creative capability registry returned no usable provider formats.");
+        }
+
+        if (!cancelled) {
+          setCreativeCapabilityRegistry({
+            registryVersion: payload.data.registryVersion,
+            capabilities,
+          });
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setCreativeCapabilityRegistry(null);
+          setCreativeCapabilityRegistryError(
+            error instanceof Error ? error.message : "Unable to load creative format requirements.",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingCreativeCapabilityRegistry(false);
+      }
+    };
+
+    void loadCreativeCapabilityRegistry();
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, isLoaded, isSignedIn]);
 
   const selectedVariation = useMemo(
     () => creativeVariations.find((item) => item.id === selectedCreativeId) ?? null,
@@ -1778,6 +1890,14 @@ function Page() {
       return;
     }
 
+    if (!mediaOnly && !creativeCapabilityRegistry) {
+      setGenerationError(
+        creativeCapabilityRegistryError ||
+          "Creative format requirements are not available yet. Refresh the page and retry.",
+      );
+      return;
+    }
+
     try {
       setIsGenerating(true);
       const token = await getToken();
@@ -1799,28 +1919,61 @@ function Page() {
         mediaType: "IMAGE" | "VIDEO";
         aspectRatio: CreativeAspectRatio;
       }> = [];
-      const addTarget = (
-        capabilityId: string,
-        platform: ProviderName,
-        campaignType: string,
-        adFormat: string,
-      ) => creativeTargets.push({ capabilityId, platform, campaignType, adFormat });
+      const resolveGenerationCapability = (capabilityId: string) => {
+        const capability = creativeCapabilityRegistry?.capabilities.find((item) => item.id === capabilityId);
+        if (!capability || !capability.generationEnabled) {
+          throw new Error(`The selected format (${capabilityId}) is not enabled for AI generation in this release.`);
+        }
+        return capability;
+      };
+      const addTarget = (capabilityId: string) => {
+        const capability = resolveGenerationCapability(capabilityId);
+        creativeTargets.push({
+          capabilityId,
+          platform: capability.provider,
+          campaignType: capability.campaignType,
+          adFormat: capability.adFormat,
+        });
+      };
       const addImageRequest = (
         capabilityId: string,
         requirementId: string,
         requestedCount: number,
         aspectRatio: CreativeAspectRatio,
-      ) => assetRequests.push({ capabilityId, requirementId, requestedCount, mediaType: "IMAGE", aspectRatio });
+      ) => {
+        const capability = resolveGenerationCapability(capabilityId);
+        const requirement = capability.assetRequirements[requirementId];
+        if (!requirement || (requirement.mediaType ?? "IMAGE") !== "IMAGE") {
+          throw new Error(`The selected format does not declare an image requirement for ${requirementId}.`);
+        }
+        if (!requirement.allowedAspectRatios.includes(aspectRatio)) {
+          throw new Error(`The ${requirementId} asset does not support the ${aspectRatio} aspect ratio.`);
+        }
+        if (requestedCount < requirement.minCount || requestedCount > requirement.maxCount) {
+          throw new Error(`${requirementId} requires between ${requirement.minCount} and ${requirement.maxCount} image asset(s).`);
+        }
+        assetRequests.push({ capabilityId, requirementId, requestedCount, mediaType: "IMAGE", aspectRatio });
+      };
       const addVideoRequest = (
         capabilityId: string,
         requirementId: string,
         aspectRatio: CreativeAspectRatio,
-      ) => assetRequests.push({ capabilityId, requirementId, requestedCount: 1, mediaType: "VIDEO", aspectRatio });
+      ) => {
+        const capability = resolveGenerationCapability(capabilityId);
+        const requirement = capability.assetRequirements[requirementId];
+        if (!requirement || requirement.mediaType !== "VIDEO") {
+          throw new Error(`The selected format does not declare a motion-video requirement for ${requirementId}.`);
+        }
+        if (!requirement.allowedAspectRatios.includes(aspectRatio)) {
+          throw new Error(`The ${requirementId} video does not support the ${aspectRatio} aspect ratio.`);
+        }
+        assetRequests.push({ capabilityId, requirementId, requestedCount: 1, mediaType: "VIDEO", aspectRatio });
+      };
 
       if (!mediaOnly && creativeKind === "VIDEO" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "PERFORMANCE_MAX") {
           const capabilityId = "google-performance-max-video-assets";
-          addTarget(capabilityId, "googleAds", "PERFORMANCE_MAX", "VIDEO_ASSETS");
+          addTarget(capabilityId);
           addVideoRequest(capabilityId, "google-pmax-horizontal-video", "16:9");
           addVideoRequest(capabilityId, "google-pmax-square-video", "1:1");
           addVideoRequest(capabilityId, "google-pmax-vertical-video", "9:16");
@@ -1829,7 +1982,7 @@ function Page() {
           googleDemandGenFormat === "VIDEO_RESPONSIVE"
         ) {
           const capabilityId = "google-demand-gen-video-responsive";
-          addTarget(capabilityId, "googleAds", "DEMAND_GEN", "VIDEO_RESPONSIVE");
+          addTarget(capabilityId);
           addVideoRequest(capabilityId, "google-demand-gen-horizontal-video", "16:9");
           addVideoRequest(capabilityId, "google-demand-gen-square-video", "1:1");
           addVideoRequest(capabilityId, "google-demand-gen-vertical-video", "4:5");
@@ -1839,17 +1992,17 @@ function Page() {
 
       if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("googleAds")) {
         if (googleCampaignType === "SEARCH") {
-          addTarget("google-search-responsive-search", "googleAds", "SEARCH", "RESPONSIVE_SEARCH");
+          addTarget("google-search-responsive-search");
         } else if (googleCampaignType === "DISPLAY") {
           const capabilityId = "google-display-responsive-display";
-          addTarget(capabilityId, "googleAds", "DISPLAY", "RESPONSIVE_DISPLAY");
+          addTarget(capabilityId);
           if (!textOnly) {
             addImageRequest(capabilityId, "google-display-landscape-images", 1, "1.91:1");
             addImageRequest(capabilityId, "google-display-square-images", 1, "1:1");
           }
         } else if (googleCampaignType === "PERFORMANCE_MAX") {
           const capabilityId = "google-performance-max-asset-group";
-          addTarget(capabilityId, "googleAds", "PERFORMANCE_MAX", "ASSET_GROUP");
+          addTarget(capabilityId);
           if (!textOnly) {
             addImageRequest(capabilityId, "google-pmax-landscape-images", 1, "1.91:1");
             addImageRequest(capabilityId, "google-pmax-square-images", 1, "1:1");
@@ -1863,7 +2016,7 @@ function Page() {
         } else if (googleCampaignType === "DEMAND_GEN") {
           if (googleDemandGenFormat === "MULTI_ASSET") {
             const capabilityId = "google-demand-gen-single-image";
-            addTarget(capabilityId, "googleAds", "DEMAND_GEN", "SINGLE_IMAGE");
+            addTarget(capabilityId);
             if (!textOnly) {
               addImageRequest(capabilityId, "google-demand-gen-landscape-images", 1, "1.91:1");
               addImageRequest(capabilityId, "google-demand-gen-square-images", 1, "1:1");
@@ -1871,7 +2024,7 @@ function Page() {
             }
           } else if (googleDemandGenFormat === "CAROUSEL") {
             const capabilityId = "google-demand-gen-carousel";
-            addTarget(capabilityId, "googleAds", "DEMAND_GEN", "CAROUSEL");
+            addTarget(capabilityId);
             if (!textOnly) {
               addImageRequest(capabilityId, "google-demand-gen-carousel-card-images", Math.max(2, numberOfVariations), "1:1");
             }
@@ -1885,7 +2038,7 @@ function Page() {
         selectedPlatforms.includes("metaAds")
       ) {
         const capabilityId = "meta-single-video";
-        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", "SINGLE_VIDEO");
+        addTarget(capabilityId);
         const allowedVideoRatios: CreativeAspectRatio[] = ["1:1", "4:5", "9:16", "16:9"];
         const videoRatio = allowedVideoRatios.includes(creativeAspectRatio)
           ? creativeAspectRatio
@@ -1898,7 +2051,7 @@ function Page() {
       if (!mediaOnly && creativeKind === "IMAGE" && selectedPlatforms.includes("metaAds")) {
         const isCarousel = metaCreativeFormat === "CAROUSEL";
         const capabilityId = isCarousel ? "meta-carousel" : "meta-single-image";
-        addTarget(capabilityId, "metaAds", "OBJECTIVE_BASED", isCarousel ? "CAROUSEL" : "SINGLE_IMAGE");
+        addTarget(capabilityId);
         if (!textOnly) {
           const allowedMetaRatios: CreativeAspectRatio[] = isCarousel
             ? ["1:1", "4:5"]
@@ -2937,7 +3090,7 @@ function Page() {
             <button
               type="button"
               onClick={generateCreativeVariations}
-              disabled={isGenerating || loadingConnections || !isLoaded || !isSignedIn}
+              disabled={isGenerating || loadingConnections || (!mediaOnly && loadingCreativeCapabilityRegistry) || !isLoaded || !isSignedIn}
               className={`mt-5 w-full rounded-xl px-5 py-3 text-sm font-semibold text-white transition ${
                 isGenerating || loadingConnections || !isLoaded || !isSignedIn
                   ? "cursor-not-allowed bg-violet-400"
@@ -2947,6 +3100,14 @@ function Page() {
               {isGenerating ? "Generating creatives…" : "✦ Generate AI creatives"}
             </button>
 
+            {!mediaOnly && loadingCreativeCapabilityRegistry && (
+              <p className="mt-3 text-xs text-slate-500">Loading supported Google Ads and Meta Ads creative formats…</p>
+            )}
+            {!mediaOnly && creativeCapabilityRegistryError && (
+              <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                Creative format requirements could not be loaded: {creativeCapabilityRegistryError}
+              </p>
+            )}
             {generationError && (
               <p className="mt-3 whitespace-pre-line rounded-xl bg-red-50 p-3 text-xs leading-5 text-red-800">
                 {generationError}

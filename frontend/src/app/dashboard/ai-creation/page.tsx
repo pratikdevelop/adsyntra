@@ -1772,8 +1772,8 @@ function Page() {
       return;
     }
 
-
-
+    try {
+      setIsGenerating(true);
       const token = await getToken();
       if (!token) throw new Error("Unable to get authentication token.");
 
@@ -2159,7 +2159,8 @@ function Page() {
       setRenderingMotionIds((current) => current.filter((id) => id !== variation.id));
     }
   };
-                                                                       */
+  /* ------------------------------------------------------------------------ */
+  /* UI                                                                       */
   /* ------------------------------------------------------------------------ */
 
   return (

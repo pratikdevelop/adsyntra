@@ -1183,6 +1183,7 @@ function Page() {
   };
 
 
+  const regenerateCampaignImageAsset = async (asset: GeneratedCreativeAsset) => {
     const originalRequest = lastCampaignGenerationRequestRef.current;
     if (!originalRequest || asset.mediaType !== "IMAGE") {
       setAssetSaveMessage("This campaign image can no longer be regenerated. Generate a new creative set and try again.");

@@ -1765,7 +1765,10 @@ function Page() {
     }
 
     const lockId = `${asset.id}:${frameIndex}`;
-    if (regeneratingStoryboardFrameIds.includes(lockId)) return;
+    if (
+      regeneratingStoryboardFrameIds.includes(lockId) ||
+      regeneratingStoryboardFrameIds.some((id) => id.startsWith(`${asset.id}:`))
+    ) return;
 
     const originalTargets = Array.isArray(originalRequest.creativeTargets)
       ? originalRequest.creativeTargets as Array<Record<string, unknown>>
@@ -1835,39 +1838,76 @@ function Page() {
         throw new Error(`The AI provider did not return a usable replacement for the ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame.`);
       }
 
-      setGeneratedAssets((current) => current.map((item) => {
-        if (item.id !== asset.id) return item;
-        const indexedFrames = new Map<number, GeneratedMedia>();
-        const previousFrames = item.motionSceneMedia ?? [];
-        const previousIndexes = item.motionSceneIndexes ??
-          previousFrames.map((_, index) => index);
-        previousIndexes.forEach((index, position) => {
-          const frame = previousFrames[position];
-          if (frame?.url && !frame.isPlaceholder) indexedFrames.set(index, frame);
-        });
-        indexedFrames.set(frameIndex, replacementFrame);
-        const orderedFrames = [...indexedFrames.entries()]
-          .sort(([left], [right]) => left - right);
-        const validFrameCount = orderedFrames.filter(([index, frame]) =>
-          index >= 0 && index < STORYBOARD_FRAME_LABELS.length && Boolean(frame.url) && !frame.isPlaceholder,
-        ).length;
-        const firstFrame = indexedFrames.get(0) ?? orderedFrames[0]?.[1];
-        return {
-          ...item,
-          ...(firstFrame ? { media: firstFrame } : {}),
-          motionSceneMedia: orderedFrames.map(([, frame]) => frame),
-          motionSceneIndexes: orderedFrames.map(([index]) => index),
-          mediaRevisionId: crypto.randomUUID(),
-          mediaGenerationError: validFrameCount < STORYBOARD_FRAME_LABELS.length
-            ? "One or more storyboard frames still need to be regenerated before rendering."
-            : undefined,
-        };
-      }));
+      const indexedFrames = new Map<number, GeneratedMedia>();
+      const previousFrames = asset.motionSceneMedia ?? [];
+      const previousIndexes = asset.motionSceneIndexes ??
+        previousFrames.map((_, index) => index);
+      previousIndexes.forEach((index, position) => {
+        const frame = previousFrames[position];
+        if (frame?.url && !frame.isPlaceholder) indexedFrames.set(index, frame);
+      });
+      indexedFrames.set(frameIndex, replacementFrame);
+      const orderedFrames = [...indexedFrames.entries()]
+        .sort(([left], [right]) => left - right);
+      const usableOrderedFrames = orderedFrames
+        .filter(([index, frame]) =>
+          index >= 0 &&
+          index < STORYBOARD_FRAME_LABELS.length &&
+          Boolean(frame.url) &&
+          !frame.isPlaceholder,
+        );
+      const firstFrame = indexedFrames.get(0) ?? usableOrderedFrames[0]?.[1];
+      const updatedStoryboard: GeneratedCreativeAsset = {
+        ...asset,
+        ...(firstFrame ? { media: firstFrame } : {}),
+        motionSceneMedia: orderedFrames.map(([, frame]) => frame),
+        motionSceneIndexes: orderedFrames.map(([index]) => index),
+        mediaRevisionId: crypto.randomUUID(),
+        mediaGenerationError: undefined,
+      };
+
+      let updatedAsset = updatedStoryboard;
+      if (usableOrderedFrames.length > 0) {
+        setRenderingStoryboardAssetIds((current) =>
+          current.includes(asset.id) ? current : [...current, asset.id],
+        );
+        try {
+          const media = await renderMotionVideo({
+            imageUrl: usableOrderedFrames[0][1].url,
+            imageUrls: usableOrderedFrames.map(([, frame]) => frame.url),
+            aspectRatio: toMotionVideoAspectRatio(usableOrderedFrames[0][1].aspectRatio),
+            headline: "",
+            callToAction: "",
+            durationSeconds: videoDurationSeconds,
+            showTextOverlay: false,
+          });
+          registerMotionObjectUrl(media.url);
+          updatedAsset = {
+            ...updatedStoryboard,
+            media,
+            mediaGenerationError: undefined,
+            mediaRevisionId: crypto.randomUUID(),
+          };
+        } catch (renderError) {
+          updatedAsset = {
+            ...updatedStoryboard,
+            mediaGenerationError: renderError instanceof Error
+              ? `The storyboard frame was updated, but automatic video rebuilding failed: ${renderError.message.slice(0, 350)}`
+              : "The storyboard frame was updated, but automatic video rebuilding failed. Retry the video render before approval.",
+          };
+        } finally {
+          setRenderingStoryboardAssetIds((current) => current.filter((id) => id !== asset.id));
+        }
+      }
+
+      setGeneratedAssets((current) => current.map((item) =>
+        item.id === asset.id ? updatedAsset : item,
+      ));
       setSavedGeneratedAssetIds((current) => current.filter((id) => id !== asset.id));
       setAssetSaveMessage(
         savedGeneratedAssetIds.includes(asset.id)
-          ? `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated. Other frames were preserved; the previously saved video remains unchanged until you approve and save this new render.`
-          : `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated. Other storyboard frames were preserved.`,
+          ? `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated and the updated silent video was rebuilt. Other frames were preserved; approve and save this version to replace the Asset Library draft.`
+          : `The ${STORYBOARD_FRAME_LABELS[frameIndex].toLowerCase()} frame was regenerated and the updated silent video was rebuilt automatically.`,
       );
     } catch (error) {
       setAssetSaveMessage(error instanceof Error ? error.message : "Unable to regenerate this storyboard frame.");

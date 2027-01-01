@@ -2216,7 +2216,7 @@ export default function CampaignInsightsPanel({
                           <Chip size="small" variant="outlined" label={driver.confidence + " confidence"} />
                         </Stack>
                         <Typography variant="body2" sx={{ mt: 0.75 }}>{driver.interpretation}</Typography>
-                        {driver.evidence.map((item) => <Typography key={item.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{item.label}: {item.detail} · {item.source}</Typography>)}
+                        {driver.evidence.map((item) => <Typography key={item.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{item.label}: {item.detail} · {provider === "googleAds" ? "Google Ads reporting" : "Meta Ads reporting"}</Typography>)}
                       </Box>
                     ))}
                     {narrative.deepAnalysis.hypotheses.length > 0 && (
@@ -2358,7 +2358,7 @@ export default function CampaignInsightsPanel({
                             <Typography variant="body2" sx={{ mt: 0.75 }}><strong>How to validate:</strong> {recommendation.validationPlan.join(" · ")}</Typography>
                             {recommendation.prerequisites.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}><strong>Prerequisites:</strong> {recommendation.prerequisites.join(" · ")}</Typography>}
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Evidence references</Typography>
-                            {recommendation.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{evidence.label}: {evidence.detail} · {evidence.source}</Typography>)}
+                            {recommendation.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{evidence.label}: {evidence.detail} · {provider === "googleAds" ? "Google Ads reporting" : "Meta Ads reporting"}</Typography>)}
                             {renderRecommendationDecisionControls(recommendation.id, recommendation.evidence.map((evidence) => evidence.id))}
                           </Box>
                         ))}

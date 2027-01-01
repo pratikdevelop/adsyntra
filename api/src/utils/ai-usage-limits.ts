@@ -1,11 +1,18 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { getAuth } from "@clerk/express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
-/** Creates a one-way owner key for transient AI quota and rate-limit stores. */
+/** Creates a keyed pseudonymous owner key for transient AI quota and rate-limit stores. */
+const quotaHashSecret = process.env.AI_USAGE_HASH_SECRET?.trim()
+  || process.env.CLERK_SECRET_KEY?.trim()
+  || randomBytes(32);
+
 function hashQuotaUserId(userId: string): string {
-  return createHash("sha256").update(userId).digest("hex").slice(0, 16);
+  return createHmac("sha256", quotaHashSecret)
+    .update(userId)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /** Resolves the Clerk user id without throwing when middleware is absent. */

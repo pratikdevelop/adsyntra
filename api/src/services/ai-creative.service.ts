@@ -1870,14 +1870,15 @@ function getGeneratedCopyLimits(
         };
     }
     if (target?.platform === "metaAds") {
+        const isCarousel = target.adFormat === "CAROUSEL";
         return {
             ...emptyCopyLimits(),
-            headlines: Math.min(optionCount, 5),
-            descriptions: Math.min(optionCount, 5),
+            headlines: isCarousel ? 0 : Math.min(optionCount, 5),
+            descriptions: isCarousel ? 0 : Math.min(optionCount, 5),
             primaryTexts: Math.min(optionCount, 5),
-            cardHeadlines: target.adFormat === "CAROUSEL" ? cardCount : 0,
-            cardDescriptions: target.adFormat === "CAROUSEL" ? cardCount : 0,
-            cardCallToActions: target.adFormat === "CAROUSEL" ? cardCount : 0,
+            cardHeadlines: isCarousel ? cardCount : 0,
+            cardDescriptions: isCarousel ? cardCount : 0,
+            cardCallToActions: isCarousel ? cardCount : 0,
         };
     }
 

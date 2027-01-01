@@ -2888,6 +2888,27 @@ router.post("/runs/:runId/provider-draft/assets/upload", providerDraftAssetUploa
       return sendError(res, 409, "The provider media was uploaded to the originally selected account, but the active account changed during upload. Reload the draft and refresh its account resources before attaching the asset.");
     }
 
+    // Provider media upload is an external side effect. Re-check onboarding
+    // ownership/state after it completes so a concurrent campaign handoff
+    // cannot attach newly uploaded media to an already-consumed draft.
+    const latestRunState = await OnboardingRunModel.findOne({
+      _id: runId,
+      clerkUserId,
+    })
+      .select("status aiCampaignDraftGeneration aiCampaignDraftRetry aiCampaignDraftConsumption updatedAt")
+      .lean()
+      .exec();
+    if (!latestRunState) {
+      return sendError(res, 404, "The onboarding draft was not found after the provider media upload. The uploaded media was not attached.");
+    }
+    const latestMutationConflict = getProviderDraftMutationConflict(latestRunState, provider);
+    if (latestMutationConflict) {
+      return sendError(res, 409, "The provider media was uploaded but the onboarding draft changed before it could be attached. " + latestMutationConflict);
+    }
+    if (String(latestRunState.updatedAt) !== String(run.updatedAt)) {
+      return sendError(res, 409, "The provider media was uploaded, but the onboarding draft changed during upload. Reload the latest draft before attaching the media.");
+    }
+
     const updatedProviderDraft = appendUploadedAssetOption(currentProviderDraft, fieldPath, option);
     const updatedDraft = {
       ...savedDraft,

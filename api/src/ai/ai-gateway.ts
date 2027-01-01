@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   AiModelError,
   generateChatCompletion,
@@ -350,8 +350,20 @@ function getExternalCircuitBreaker(taskId: ExternalAiTaskId): AiProviderCircuitB
   return created;
 }
 
+// Usage logs and cache keys need a stable pseudonymous owner key, not a
+// dictionary-reversible plain SHA-256 hash of the Clerk user ID. In normal
+// production deployments the Clerk secret is available; an explicit
+// AI_USAGE_HASH_SECRET can decouple rotation from Clerk credentials. The
+// process-local random fallback is for isolated development/test processes.
+const usageHashSecret = process.env.AI_USAGE_HASH_SECRET?.trim()
+  || process.env.CLERK_SECRET_KEY?.trim()
+  || randomBytes(32);
+
 function hashUserId(userId: string): string {
-  return createHash("sha256").update(userId).digest("hex").slice(0, 16);
+  return createHmac("sha256", usageHashSecret)
+    .update(userId)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 function costRate(name: string): number | null {

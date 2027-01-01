@@ -2343,7 +2343,7 @@ function buildInstructionSummary(input: {
 
 // Keep generation requests sequential inside this backend process.
 let pollinationsQueue: Promise<void> = Promise.resolve();
-const POLLINATIONS_TIMEOUT_REPLAY_TIMEOUT_MS = 45_000;
+const POLLINATIONS_TIMEOUT_REPLAY_TIMEOUT_MS = 30_000;
 const POLLINATIONS_TIMEOUT_COOLDOWN_MS = 30_000;
 let pollinationsTimeoutCooldownUntil = 0;
 

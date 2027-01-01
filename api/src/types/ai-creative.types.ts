@@ -81,7 +81,7 @@ export const POLLINATIONS_MUSIC_MODEL = (
 ).trim();
 
 // Bound the provider wait; timeout recovery performs one shorter identical-request replay.
-export const IMAGE_REQUEST_TIMEOUT = 90_000;
+export const IMAGE_REQUEST_TIMEOUT = 75_000;
 
 export const GROQ_REQUEST_TIMEOUT = 45_000;
 

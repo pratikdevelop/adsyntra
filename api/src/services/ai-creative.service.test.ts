@@ -76,13 +76,13 @@ test("Pollinations timeout replay repeats one identical request and returns the 
       }
       return "cached-image";
     },
-    90_000,
-    45_000,
+    75_000,
+    30_000,
   );
 
   assert.equal(result, "cached-image");
   assert.equal(attempt, 2);
-  assert.deepEqual(timeouts, [90_000, 45_000]);
+  assert.deepEqual(timeouts, [75_000, 30_000]);
 });
 
 test("Pollinations timeout replay does not retry non-timeout provider errors", async () => {
@@ -94,7 +94,7 @@ test("Pollinations timeout replay does not retry non-timeout provider errors", a
       error.code = "ERR_BAD_REQUEST";
       error.isAxiosError = true;
       throw error;
-    }, 90_000, 45_000),
+    }, 75_000, 30_000),
     /bad request/,
   );
   assert.equal(attempts, 1);

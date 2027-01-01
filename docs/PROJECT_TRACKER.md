@@ -194,12 +194,30 @@ Keep these workstreams distinct. Shared infrastructure can be referenced by both
 
 **Remaining:** Verify browser cookie round-trip with the actual frontend/API domains and supported browsers. Some browsers block third-party cookies; the OAuth flow must fail closed in that case and may require a same-site API/custom-domain deployment. Automated tests, typecheck/ESLint, CI, deployment and release checks remain deferred by user instruction.
 
+### Active security work — Onboarding state, AI quotas and usage privacy
+
+**Status:** Source-level mitigations committed; automated/runtime verification not run by instruction.
+
+**Implemented on 1 Jan 2027:**
+- Locked completed/failed/blocked or actively generating/retrying onboarding runs against step changes and provider-draft edits. Provider draft account resolution, editing, preflight and upload now respect provider consumption state; only the still-available provider can proceed after a partial success.
+- Provider media upload rechecks the run, active account and version after the external upload before attaching the resource.
+- Completion now respects both generation and retry leases and marks only the exact expired request/claim as failed.
+- AI text-task and onboarding draft/refinement quota storage failures now fail closed with 503 rather than calling the model without enforcement. Added regression-test source, not executed.
+- AI cache hits preserve previously accumulated estimated provider cost. Both AI gateway ledger and daily quota owner identifiers use keyed HMAC pseudonyms (`AI_USAGE_HASH_SECRET` or shared `CLERK_SECRET_KEY`).
+- Onboarding creative generation is blocked after campaign handoff/provider provisioning.
+
+**Commits:** `b19b2d8`, `2b90a2f`, `c687fef`, `abeb7ea`, `c404bd6`, `b1f897a`, `0ab6086`, `fdf03bd`, `deea5b3`, `08d4529`, `e5c7214`, `bbd1a6e`, `8356d53`.
+
+**Residual:** Quota global/task counters are not reserved atomically; process-local AI quota/cache/ledger stores do not coordinate across replicas; `purgeTemporaryAiDataForUser` is not wired to a complete account-deletion workflow; `TRUST_PROXY` must be configured to the verified hosting topology. See `FIRST_RELEASE_REVIEW.md` P1-4.
+
+**Verification deferred:** No tests, TypeScript check, ESLint, browser flow, CI, deployment or release checks were executed.
+
 ### Next planned review
 
-- Re-read the current branch head and diff before editing.
-- Inspect the exact current implementation and test scripts; do not rely on historical file locations or coding-agent summaries.
-- Record each command/test result as **Passed**, **Failed** or **Not run**.
-- Do not mark this work complete until the dashboard form behavior is verified.
+- Continue with the current P2 source review: provider URL validation, creative slot/role consistency and provider capability-registry drift.
+- Keep the current task scoped to source inspection and safe implementation only; do not execute tests/typecheck/ESLint, CI, deployment or release steps.
+- Reconcile each historical audit item against current source before changing code; avoid repeating fixes already present.
+- Keep all browser/runtime-dependent items marked pending until an explicit verification pass is authorized.
 
 ---
 
@@ -217,7 +235,7 @@ Use this section for upcoming work. Add an item only after checking whether equi
 | Ads Management | Review existing reporting, hierarchy, account scoping and guarded action behavior | Planned |
 | Ads Management | Verify AI insight data sufficiency and Review/Apply visibility rules | Needs verification |
 | AI Creative Studio and Asset Library | Gemini Omni video generation and factual standalone Google Callout assets | Implemented on branch; runtime verification pending |
-| Platform quality | Authentication, authorization, concurrency, idempotency and stale-resource review | Ongoing — OAuth browser-binding/token-isolation source mitigation committed; browser verification pending |
+| Platform quality | Authentication, authorization, concurrency, idempotency and stale-resource review | Ongoing — OAuth, Meta account ownership, onboarding lifecycle and AI quota source mitigations committed; runtime/shared-store work pending |
 | Platform quality | Full frontend/API typecheck and production-build baseline | Needs verification |
 | Platform quality | Production readiness/security checklist and deployment configuration review | Planned |
 
@@ -262,6 +280,9 @@ Record actual commands and outcomes. A typecheck alone is not proof that a featu
 | 30 Dec 2026 | AI Creative Studio / Asset Library | Source-level implementation review | Implemented; runtime checks not run | User requested skipping tests/builds/manual workflow verification. Gemini video requires server-side `GEMINI_API_KEY`. Latest implementation commit: [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5). No Campaign Builder or workflow files changed. |
 | 1 Jan 2027 | Campaign Builder validation | Source-level fix review | Committed; runtime verification not run | Hidden Google language values no longer block campaign types without that control. Commits: `0c949c4`, `d1e3b18`. |
 | 1 Jan 2027 | Provider OAuth security | Source-level review | Mitigations committed; browser verification not run | Added callback browser-binding cookies, credentialed CORS/start requests, Google granted-scope validation, and no-refresh-token identity-mixing guard. No OAuth tests/typecheck/CI run per user instruction. Browser third-party-cookie behavior still needs verification. |
+| 1 Jan 2027 | Meta campaign account isolation | Source-level review | Committed; runtime verification not run | Campaign rename/status/delete/configuration edits verify provider `account_id` against selected active Meta account before mutation. |
+| 1 Jan 2027 | Global campaign search | Source-level review | Committed; browser verification not run | Global search now opens the existing campaign list search instead of the missing `/dashboard/search` route. |
+| 1 Jan 2027 | Onboarding state and AI quota security | Source-level review | Committed; test execution skipped | Draft mutation locks, exact retry-lease cleanup, post-upload recheck, quota fail-closed handling, cache-cost accounting and HMAC owner pseudonyms. Test source added but no test/typecheck/CI/browser run per user instruction. Residual multi-counter atomicity and shared-store deployment remain. |
 
 For future entries, include the exact command, package/directory, commit SHA and any skipped prerequisites where relevant.
 
@@ -295,6 +316,7 @@ Before reporting completion:
 
 ## 9. Progress history
 
+- **1 Jan 2027:** Hardened onboarding provider-draft lifecycle and AI usage controls: provider-specific locks after consumption, post-upload state/account recheck, generation/retry lease-aware state transitions, expired retry cleanup, fail-closed AI quota paths, cache-cost preservation and HMAC pseudonyms for gateway and quota stores. Updated `FIRST_RELEASE_REVIEW.md` P1-4. Commits: `b19b2d8`, `2b90a2f`, `c687fef`, `abeb7ea`, `c404bd6`, `b1f897a`, `0ab6086`, `fdf03bd`, `deea5b3`, `08d4529`, `e5c7214`, `bbd1a6e`, `8356d53`. Tests/typecheck/ESLint/browser/CI/deployment/release steps were not run.
 - **1 Jan 2027:** Implemented source-level OAuth security mitigations: state-specific HttpOnly browser-binding cookies for Google, Meta and platform MCC callbacks; credentialed CORS and frontend onboarding/provider OAuth starts; Google Ads scope validation; and fail-safe handling when Google does not issue a new refresh token. Updated README and `FIRST_RELEASE_REVIEW.md`. Commits: `212d4f8`, `9dbfd6b`, `4122d89`, `51e7f8b`, `eaa6a2a`, `98327e7`, `02a58cc`, `84fccf2`, `f64f037`. Browser/runtime verification and all automated checks remain not run per instruction.
 - **1 Jan 2027:** Investigated Campaign Builder progression validation. Confirmed field-level errors and focus handling were already present; fixed a capability mismatch so hidden Google language selections cannot block unsupported campaign types, and split location/language errors. Commits: [`0c949c4`](https://github.com/pratikdevelop/adsyntra/commit/0c949c4183a9f1f115dbf1f83224a72ac14b500f), [`d1e3b18`](https://github.com/pratikdevelop/adsyntra/commit/d1e3b184707cacf42b07b427172d4389a41a3eca). Automated tests, frontend typecheck/ESLint, CI, deployment, release and runtime verification were not run per user instruction.
 

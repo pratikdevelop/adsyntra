@@ -697,6 +697,15 @@ export function validateCreativeRequest(
         uniquePlatforms,
     );
 
+    if (mediaOnly && creativeTargets.length > 0) {
+        if (creativeKind !== "VIDEO") {
+            throw new Error("Media-only campaign-targeted generation supports VIDEO assets only.");
+        }
+        if (assetRequests.length === 0 || assetRequests.some((request) => request.mediaType !== "VIDEO")) {
+            throw new Error("Media-only campaign-targeted generation requires at least one registered VIDEO asset request.");
+        }
+    }
+
     const websiteUrl = brandContext?.websiteUrl?.trim();
 
     if (websiteUrl) {
@@ -1514,14 +1523,24 @@ async function generateCampaignAssets(input: {
         }
 
         const message = getErrorMessage(result.reason);
+        const providerCode = result.reason && typeof result.reason === "object" &&
+            "code" in result.reason && typeof result.reason.code === "string" &&
+            result.reason.code.startsWith("AI_IMAGE_PROVIDER_")
+            ? result.reason.code
+            : undefined;
+        const providerStatusCode = result.reason && typeof result.reason === "object" &&
+            "statusCode" in result.reason && typeof result.reason.statusCode === "number"
+            ? result.reason.statusCode
+            : undefined;
 
         assetErrors.push({
             capabilityId: task.request.capabilityId,
             requirementId: task.request.requirementId,
             assetIndex: task.assetIndex,
-            message: "Media generation failed for this campaign asset. Please retry.",
+            message: providerCode ? message.slice(0, 450) : "Media generation failed for this campaign asset. Please retry.",
             provider: IMAGE_PROVIDER,
-            code: "CAMPAIGN_ASSET_GENERATION_FAILED",
+            code: providerCode ?? "CAMPAIGN_ASSET_GENERATION_FAILED",
+            ...(providerStatusCode ? { statusCode: providerStatusCode } : {}),
         });
 
         console.error(
@@ -2698,12 +2717,21 @@ async function generateImage(
                     Date.now() + POLLINATIONS_TIMEOUT_COOLDOWN_MS;
             }
 
+            const insufficientBalance =
+                error.response?.status === 402 ||
+                diagnostics.providerErrorCode === "INSUFFICIENT_BALANCE";
             throw new AiCreativeDependencyError(
                 timedOut
                     ? "Image generation timed out. The same request was retried once to recover the existing generation, but the provider did not return it in time. No further storyboard frames will be requested until the provider recovers."
-                    : "Image generation is temporarily unavailable. Please retry.",
+                    : insufficientBalance
+                        ? "Pollinations has insufficient balance for image generation. Add credits to the Pollinations account configured for AdSyntra; no storyboard frame or video was generated."
+                        : "Image generation is temporarily unavailable. Please retry.",
                 503,
-                timedOut ? "AI_IMAGE_PROVIDER_TIMEOUT" : "AI_IMAGE_PROVIDER_FAILED",
+                timedOut
+                    ? "AI_IMAGE_PROVIDER_TIMEOUT"
+                    : insufficientBalance
+                        ? "AI_IMAGE_PROVIDER_INSUFFICIENT_BALANCE"
+                        : "AI_IMAGE_PROVIDER_FAILED",
                 timedOut ? Math.ceil(POLLINATIONS_TIMEOUT_COOLDOWN_MS / 1000) : undefined,
             );
         }
@@ -2886,9 +2914,6 @@ export async function generateCreativeVariations(
     } = request;
 
     const campaignTargetMode = creativeTargets.length > 0;
-    if (mediaOnly && (campaignTargetMode || assetRequests.length > 0)) {
-        throw new Error("Media-only generation is available only in the standalone AI Creative Studio workflow.");
-    }
     if (
         creativeKind === "VIDEO" &&
         assetRequests.some((assetRequest) => assetRequest.mediaType !== "VIDEO")
@@ -2976,7 +3001,7 @@ export async function generateCreativeVariations(
         generationId,
         requestedCount: count,
         creativeKind,
-        campaignType,
+        campaignType: platforms.includes("googleAds") ? campaignType : "NOT_APPLICABLE",
         demandGenFormat,
         aspectRatio,
         googleAspectRatio,
@@ -3122,6 +3147,9 @@ export async function generateCreativeVariations(
                             `[${generationId}] Variation ${index + 1}: motion storyboard unavailable; preserving generated copy.`,
                             { provider: IMAGE_PROVIDER },
                         );
+                        if (mediaOnly) {
+                            throw error;
+                        }
                     }
                 } else {
                     const composedPrompt = buildCreativeImagePrompt({
@@ -3329,22 +3357,33 @@ export async function generateCreativeVariations(
         const modelError = result.reason instanceof AiModelError
             ? result.reason
             : undefined;
+        const dependencyCode = result.reason && typeof result.reason === "object" &&
+            "code" in result.reason && typeof result.reason.code === "string" &&
+            result.reason.code.startsWith("AI_IMAGE_PROVIDER_")
+            ? result.reason.code
+            : undefined;
+        const dependencyStatusCode = result.reason && typeof result.reason === "object" &&
+            "statusCode" in result.reason && typeof result.reason.statusCode === "number"
+            ? result.reason.statusCode
+            : undefined;
 
         errors.push({
             variationIndex: index + 1,
             message: rateLimitError || modelError
                 ? rateLimitError?.message ?? modelError?.message ?? "AI generation failed."
                 : message,
-            provider: "groq",
-            ...(rateLimitError || modelError
-                ? {
-                    code: rateLimitError
-                        ? "AI_PROVIDER_RATE_LIMITED"
-                        : modelError?.code ?? "AI_MODEL_REQUEST_FAILED",
-                    statusCode: rateLimitError?.statusCode ?? modelError?.statusCode,
-                    retryAfterSeconds: rateLimitError?.retryAfterSeconds ?? modelError?.retryAfterSeconds,
-                }
-                : {}),
+            provider: dependencyCode ? IMAGE_PROVIDER : "groq",
+            ...(dependencyCode
+                ? { code: dependencyCode, statusCode: dependencyStatusCode }
+                : rateLimitError || modelError
+                    ? {
+                        code: rateLimitError
+                            ? "AI_PROVIDER_RATE_LIMITED"
+                            : modelError?.code ?? "AI_MODEL_REQUEST_FAILED",
+                        statusCode: rateLimitError?.statusCode ?? modelError?.statusCode,
+                        retryAfterSeconds: rateLimitError?.retryAfterSeconds ?? modelError?.retryAfterSeconds,
+                    }
+                    : {}),
         });
 
         console.error(
@@ -3367,7 +3406,7 @@ export async function generateCreativeVariations(
     /* Generate campaign-targeted copy using only matching instruction records   */
     /* -------------------------------------------------------------------------- */
 
-    const capabilityCopyResult = campaignTargetMode && body.targetedAssetRegeneration !== true
+    const capabilityCopyResult = campaignTargetMode && !mediaOnly && body.targetedAssetRegeneration !== true
         ? await generateCapabilitySpecificCopies({
             userId,
             generationId,
@@ -3405,13 +3444,19 @@ export async function generateCreativeVariations(
     });
 
     const requestedCount = campaignTargetMode
-        ? capabilityCopyResult.requestedCopyVariations
+        ? mediaOnly
+            ? campaignAssetResult.requestedAssetCount
+            : capabilityCopyResult.requestedCopyVariations
         : count;
     const generatedCount = campaignTargetMode
-        ? capabilityCopyResult.successfulCopyVariations
+        ? mediaOnly
+            ? campaignAssetResult.generatedAssetCount
+            : capabilityCopyResult.successfulCopyVariations
         : variations.length;
     const failedCount = campaignTargetMode
-        ? capabilityCopyResult.errors.length
+        ? mediaOnly
+            ? campaignAssetResult.failedAssetCount
+            : capabilityCopyResult.errors.length
         : count - variations.length;
 
     const totalGeneratedCount =
@@ -3424,7 +3469,7 @@ export async function generateCreativeVariations(
     ).length;
 
     const totalFailedCount =
-        failedCount +
+        (campaignTargetMode && mediaOnly ? 0 : failedCount) +
         failedMediaCount +
         campaignAssetResult.failedAssetCount;
 
@@ -3436,6 +3481,9 @@ export async function generateCreativeVariations(
             error.statusCode === 503 || error.statusCode === 504,
         );
         const isBusy = Boolean(busyFailure || modelFailure?.code === "BUSY");
+        const firstAssetFailure = campaignAssetResult.assetErrors[0];
+        const firstVariationFailure = errors[0];
+        const firstProviderFailure = firstAssetFailure ?? firstVariationFailure;
         const failure = new Error(
             isBusy
                 ? "AI generation is busy. Please retry shortly."
@@ -3443,12 +3491,12 @@ export async function generateCreativeVariations(
                     ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
                     : modelFailure?.statusCode === 504
                         ? "AI generation took too long. Please retry."
-                        : "AI creative generation is temporarily unavailable. Please retry.",
+                        : firstProviderFailure?.message ?? "AI creative generation is temporarily unavailable. Please retry.",
         );
         Object.assign(failure, {
             statusCode: isBusy
                 ? 503
-                : rateLimitFailure?.statusCode ?? modelFailure?.statusCode ?? 502,
+                : rateLimitFailure?.statusCode ?? modelFailure?.statusCode ?? firstProviderFailure?.statusCode ?? 502,
             retryAfterSeconds: isBusy
                 ? 2
                 : rateLimitFailure?.retryAfterSeconds ?? modelFailure?.retryAfterSeconds,
@@ -3456,7 +3504,7 @@ export async function generateCreativeVariations(
                 ? "AI_MODEL_BUSY"
                 : rateLimitFailure
                     ? "AI_PROVIDER_RATE_LIMITED"
-                    : modelFailure?.code ?? "AI_CREATIVE_GENERATION_FAILED",
+                    : firstProviderFailure?.code ?? modelFailure?.code ?? "AI_CREATIVE_GENERATION_FAILED",
         });
         throw failure;
     }

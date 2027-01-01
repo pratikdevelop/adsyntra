@@ -837,6 +837,15 @@ export interface GeneratedCopy {
 
   primaryTexts: string[];
 
+  /** Optional RSA display paths; each is limited to 15 characters. */
+  displayPath1?: string;
+  displayPath2?: string;
+
+  /** Ordered copy for provider carousel cards. */
+  cardHeadlines?: string[];
+  cardDescriptions?: string[];
+  cardCallToActions?: AllowedCallToAction[];
+
   callToAction: AllowedCallToAction;
 }
 

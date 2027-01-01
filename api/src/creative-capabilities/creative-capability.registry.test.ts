@@ -65,3 +65,19 @@ test("provider filtering returns only matching capability entries", () => {
   assert.ok(getCreativeCapabilitiesForProvider("googleAds").every((item) => item.provider === "googleAds"));
   assert.ok(getCreativeCapabilitiesForProvider("metaAds").every((item) => item.provider === "metaAds"));
 });
+
+test("creative registry declares provider-specific copy fields and limits", () => {
+  const registry = getCreativeCapabilityRegistry();
+  const search = registry.capabilities.find((item) => item.id === "google-search-responsive-search");
+  const searchFields = new Map(search?.textFields.map((item) => [item.id, item]));
+  assert.equal(searchFields.get("display_path_1")?.maxCharacters, 15);
+  assert.equal(searchFields.get("display_path_2")?.maxCharacters, 15);
+  assert.equal(searchFields.has("call_to_action"), false);
+
+  const visual = registry.capabilities.find((item) => item.id === "google-display-responsive-display");
+  assert.equal(visual?.textFields.find((item) => item.id === "call_to_action")?.maxCount, 1);
+
+  const carousel = registry.capabilities.find((item) => item.id === "meta-carousel");
+  assert.equal(carousel?.textFields.find((item) => item.id === "card_headlines")?.maxCount, 10);
+  assert.equal(carousel?.textFields.find((item) => item.id === "card_call_to_actions")?.maxCount, 10);
+});

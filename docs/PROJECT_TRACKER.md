@@ -2,7 +2,7 @@
 
 > **Single source of truth for project planning and progress.** Update this document when work is started, changed, verified, blocked, or completed. Keep implementation notes concise and link to relevant code, PRs and commits.
 >
-> **Last tracker update:** 30 December 2026  
+> **Last tracker update:** 1 January 2027  
 > **Repository:** [pratikdevelop/adsyntra](https://github.com/pratikdevelop/adsyntra)  
 > **Working branch:** `feature/ai-campaign-setup`  
 > **Production:** https://adsyntra.vercel.app
@@ -177,6 +177,23 @@ Keep these workstreams distinct. Shared infrastructure can be referenced by both
 
 **Verification deferred by user instruction:** No automated tests, frontend typecheck/ESLint, CI workflow, deployment, release or live dashboard verification were run. This task remains open until the real dashboard progression behavior is checked and a regression test is added/run.
 
+### Active security work — Provider OAuth browser binding and token isolation
+
+**Status:** Source-level mitigation committed; browser/runtime verification pending.
+
+**Confirmed source risks:** Google, Meta and platform MCC OAuth callbacks consumed valid one-time server state, but did not prove that the callback returned to the browser that initiated authorization. Google reauthorization also reused the saved refresh token when the new code exchange omitted one, even though the Google account chooser could have selected another identity.
+
+**Implemented on 1 Jan 2027:**
+- Added state-specific, short-lived HttpOnly browser-binding cookies scoped to each callback path. Google Ads, Meta Ads and the separate Google MCC callback all verify and clear the matching cookie before consuming the persistent one-time state.
+- Production cookie settings use SameSite=None; Secure; API CORS allows credentials only for configured frontend origins. Provider Settings and onboarding OAuth-start fetches now use credentials: include.
+- Google callback validates the returned Google Ads API scope and saves the returned granted-scope list.
+- Google callback no longer reuses a previous identity's refresh token. It requires a newly issued refresh token; if Google omits one, no new access token is saved and the existing connection remains untouched. Provider Settings and onboarding show a reconnect explanation.
+- Updated the repository README and security review.
+
+**Source commits:** [212d4f8](https://github.com/pratikdevelop/adsyntra/commit/212d4f86df3752d7cf818c15694e6201b953be87), [9dbfd6b](https://github.com/pratikdevelop/adsyntra/commit/9dbfd6b8d92c191ee37e11460d65cc45e6db732d), [4122d89](https://github.com/pratikdevelop/adsyntra/commit/4122d8912315ab281a74a96835f051147ae0455e), [51e7f8b](https://github.com/pratikdevelop/adsyntra/commit/51e7f8b1e1683b0b3fcfb150137d92f70096bc42), [eaa6a2a](https://github.com/pratikdevelop/adsyntra/commit/eaa6a2a91facc6698ee750c275ab21635a329505), [98327e7](https://github.com/pratikdevelop/adsyntra/commit/98327e7470a3e94ed2a54f210e34031cfe8fbc6c), [02a58cc](https://github.com/pratikdevelop/adsyntra/commit/02a58cc70c96efd1cc47eab57cdedaee2bbc2289), [84fccf2](https://github.com/pratikdevelop/adsyntra/commit/84fccf2bf2f2b7ce5362f40b6f2841d279c61e5f), [f64f037](https://github.com/pratikdevelop/adsyntra/commit/f64f0373086969230a8c2af0ebadb0428634d1a5).
+
+**Remaining:** Verify browser cookie round-trip with the actual frontend/API domains and supported browsers. Some browsers block third-party cookies; the OAuth flow must fail closed in that case and may require a same-site API/custom-domain deployment. Automated tests, typecheck/ESLint, CI, deployment and release checks remain deferred by user instruction.
+
 ### Next planned review
 
 - Re-read the current branch head and diff before editing.
@@ -200,7 +217,7 @@ Use this section for upcoming work. Add an item only after checking whether equi
 | Ads Management | Review existing reporting, hierarchy, account scoping and guarded action behavior | Planned |
 | Ads Management | Verify AI insight data sufficiency and Review/Apply visibility rules | Needs verification |
 | AI Creative Studio and Asset Library | Gemini Omni video generation and factual standalone Google Callout assets | Implemented on branch; runtime verification pending |
-| Platform quality | Authentication, authorization, concurrency, idempotency and stale-resource review | Ongoing |
+| Platform quality | Authentication, authorization, concurrency, idempotency and stale-resource review | Ongoing — OAuth browser-binding/token-isolation source mitigation committed; browser verification pending |
 | Platform quality | Full frontend/API typecheck and production-build baseline | Needs verification |
 | Platform quality | Production readiness/security checklist and deployment configuration review | Planned |
 
@@ -243,6 +260,8 @@ Record actual commands and outcomes. A typecheck alone is not proof that a featu
 | 30 Dec 2026 | Campaign Builder validation | Dashboard form regression/E2E | Not run | Pending investigation and implementation. |
 | 30 Dec 2026 | Full project | Full frontend/API tests, typechecks and production builds | Not run | No claim of full-suite verification. |
 | 30 Dec 2026 | AI Creative Studio / Asset Library | Source-level implementation review | Implemented; runtime checks not run | User requested skipping tests/builds/manual workflow verification. Gemini video requires server-side `GEMINI_API_KEY`. Latest implementation commit: [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5). No Campaign Builder or workflow files changed. |
+| 1 Jan 2027 | Campaign Builder validation | Source-level fix review | Committed; runtime verification not run | Hidden Google language values no longer block campaign types without that control. Commits: `0c949c4`, `d1e3b18`. |
+| 1 Jan 2027 | Provider OAuth security | Source-level review | Mitigations committed; browser verification not run | Added callback browser-binding cookies, credentialed CORS/start requests, Google granted-scope validation, and no-refresh-token identity-mixing guard. No OAuth tests/typecheck/CI run per user instruction. Browser third-party-cookie behavior still needs verification. |
 
 For future entries, include the exact command, package/directory, commit SHA and any skipped prerequisites where relevant.
 
@@ -276,6 +295,7 @@ Before reporting completion:
 
 ## 9. Progress history
 
+- **1 Jan 2027:** Implemented source-level OAuth security mitigations: state-specific HttpOnly browser-binding cookies for Google, Meta and platform MCC callbacks; credentialed CORS and frontend onboarding/provider OAuth starts; Google Ads scope validation; and fail-safe handling when Google does not issue a new refresh token. Updated README and `FIRST_RELEASE_REVIEW.md`. Commits: `212d4f8`, `9dbfd6b`, `4122d89`, `51e7f8b`, `eaa6a2a`, `98327e7`, `02a58cc`, `84fccf2`, `f64f037`. Browser/runtime verification and all automated checks remain not run per instruction.
 - **1 Jan 2027:** Investigated Campaign Builder progression validation. Confirmed field-level errors and focus handling were already present; fixed a capability mismatch so hidden Google language selections cannot block unsupported campaign types, and split location/language errors. Commits: [`0c949c4`](https://github.com/pratikdevelop/adsyntra/commit/0c949c4183a9f1f115dbf1f83224a72ac14b500f), [`d1e3b18`](https://github.com/pratikdevelop/adsyntra/commit/d1e3b184707cacf42b07b427172d4389a41a3eca). Automated tests, frontend typecheck/ESLint, CI, deployment, release and runtime verification were not run per user instruction.
 
 - **30 Dec 2026:** Created this master tracker on `feature/ai-campaign-setup`. Initial baseline and GitHub Actions state were inspected. No application source files or workflow files were changed as part of tracker creation.

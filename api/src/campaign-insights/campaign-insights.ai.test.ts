@@ -9,6 +9,7 @@ import {
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
 import { setAiModelTransportForTests } from "../ai/ai-model.adapter.js";
+import { clearAiGatewayStateForTests } from "../ai/ai-gateway.js";
 import { buildCampaignInsightDemoAnalysis } from "./campaign-insights.demo.js";
 import {
   analyzeCampaignPerformance,
@@ -247,19 +248,26 @@ test("generate analysis falls back to deterministic results when the model provi
   }
 });
 
+let captureUserCounter = 0;
+
 async function captureNarrativeTransportRequest(model: string | undefined) {
+  // The capture transport throws on purpose. Three consecutive failures would open the gateway's
+  // circuit breaker and hide later requests, so start and finish with clean gateway state.
+  clearAiGatewayStateForTests();
   const previousModel = process.env.AI_TEXT_MODEL;
   if (model === undefined) delete process.env.AI_TEXT_MODEL;
   else process.env.AI_TEXT_MODEL = model;
-  let captured: { maxTokens: number; maxTokenField: string; reasoning?: unknown; model: string } | null = null;
+  let captured: { maxTokens: number; maxTokenField: string; reasoning?: unknown; model: string; responseFormat?: unknown } | null = null;
   setAiModelTransportForTests(async (request) => {
     captured = request;
     throw new Error("Capture only: no provider call in tests");
   });
   try {
-    await generateCampaignInsightNarrative(analysis, { userId: "test-user-token-budget" });
+    // A fresh user per capture keeps the per-user burst limiter from rate limiting later captures.
+    await generateCampaignInsightNarrative(analysis, { userId: `test-user-capture-${++captureUserCounter}` });
   } finally {
     setAiModelTransportForTests(null);
+    clearAiGatewayStateForTests();
     if (previousModel === undefined) delete process.env.AI_TEXT_MODEL;
     else process.env.AI_TEXT_MODEL = previousModel;
   }
@@ -273,6 +281,51 @@ test("gpt-oss insights requests keep reasoning low and leave room for the JSON d
   assert.equal(request.maxTokens, 3_200);
   assert.equal(request.maxTokenField, "max_completion_tokens");
   assert.deepEqual(request.reasoning, { format: "hidden", effort: "low" });
+});
+
+function collectSchemaKeywords(node: unknown, path: string, found: Array<{ path: string; key: string; value: number }>) {
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => collectSchemaKeywords(item, `${path}[${index}]`, found));
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (["minLength", "minItems", "maxLength", "maxItems"].includes(key) && typeof value === "number") {
+      found.push({ path, key, value });
+    }
+    collectSchemaKeywords(value, `${path}.${key}`, found);
+  }
+}
+
+test("provider schema carries no minimums and caps that are never tighter than the local validator", async () => {
+  const request = await captureNarrativeTransportRequest("openai/gpt-oss-120b");
+  assert.ok(request, "the transport should have received a request");
+  const format = request.responseFormat as { json_schema?: { strict?: boolean; schema?: Record<string, any> } };
+  const schema = format.json_schema?.schema;
+  assert.ok(schema, "the request should carry a JSON schema");
+
+  const keywords: Array<{ path: string; key: string; value: number }> = [];
+  collectSchemaKeywords(schema, "$", keywords);
+  assert.deepEqual(
+    keywords.filter((item) => item.key === "minLength" || item.key === "minItems"),
+    [],
+    "minimums are checked locally; a provider-side minimum rejects the whole response",
+  );
+
+  const deep = schema.properties.deepAnalysis.properties;
+  const recommendation = schema.properties.recommendations.items.properties;
+  const hypothesis = deep.hypotheses.items.properties;
+  const driver = deep.keyDrivers.items.properties;
+  // Local validator limits: drivers 4, hypotheses 2, recommendations 3, evidence refs 5/5/6.
+  assert.ok(deep.keyDrivers.maxItems >= 4);
+  assert.ok(deep.hypotheses.maxItems >= 2);
+  assert.ok(schema.properties.recommendations.maxItems >= 3);
+  assert.ok(driver.evidenceRefs.maxItems >= 5);
+  assert.ok(hypothesis.evidenceRefs.maxItems >= 5);
+  assert.ok(recommendation.evidenceRefs.maxItems >= 6);
+  assert.ok(deep.overallAssessment.maxLength >= 900);
+  assert.ok(recommendation.actionSteps.maxItems >= 5);
+  assert.ok(hypothesis.verificationSteps.maxItems >= 4);
 });
 
 test("non gpt-oss models never receive reasoning options", async () => {

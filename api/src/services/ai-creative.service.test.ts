@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getAiTaskDefinition } from "../ai/ai-task-registry.js";
+import { findCreativeCapability } from "../creative-capabilities/creative-capability.registry.js";
 import {
   getGeneratedCopyLimits,
   normalizeGeneratedCopy,
@@ -37,7 +38,7 @@ test("ai-creative.copy task registry allows display paths and carousel card copy
   }
 });
 
-test("getGeneratedCopyLimits enforces DOCX and registry limits per provider format", () => {
+test("getGeneratedCopyLimits enforces registered provider limits per format", () => {
   const baseBrief = {
     prompt: "Promote handmade ceramic mugs for morning coffee lovers.",
     copyOptionCount: 15 as const,
@@ -223,4 +224,25 @@ test("validateCreativeRequest enforces business name for PMax AI logo concepts a
       }),
     /does not support aspect ratio 16:9/,
   );
+});
+
+test("Meta video and carousel registry fields preserve provider-owned requirements", () => {
+  const metaVideo = findCreativeCapability("meta-single-video");
+  assert.ok(metaVideo);
+  assert.equal(metaVideo.status, "PARTIAL");
+  assert.ok(metaVideo.limitations.some((item) => item.includes("/advideos")));
+  assert.equal(
+    metaVideo.textFields.some((field) => field.id === "thumbnail" && field.source === "AI_GENERATED"),
+    false,
+  );
+
+  const metaCarousel = findCreativeCapability("meta-carousel");
+  assert.ok(metaCarousel);
+  const fields = new Map(metaCarousel.textFields.map((field) => [field.id, field]));
+  assert.equal(fields.get("card_destination_urls")?.source, "USER_SUPPLIED");
+  assert.equal(fields.get("card_destination_urls")?.required, true);
+  assert.equal(fields.get("card_destination_urls")?.minCount, 2);
+  assert.equal(fields.get("card_destination_urls")?.maxCount, 10);
+  assert.equal(fields.get("destination_url")?.source, "USER_SUPPLIED");
+  assert.equal(fields.get("destination_url")?.required, true);
 });

@@ -1268,25 +1268,8 @@ function Page() {
       const token = await getToken();
       if (!token) throw new Error("Please sign in again to save assets.");
       const generationId = generationMeta?.generationId || "ai-creative-studio";
-      const safeFinalUrl = normalizeSafeHttpUrl(websiteUrl) ?? "https://example.com";
-      const headlines = grouped.get("HEADLINES") ?? grouped.get("CARD_HEADLINES") ?? [];
-      const longHeadlines = [
-        ...(grouped.get("LONG_HEADLINE") ?? []),
-        ...(grouped.get("LONG_HEADLINES") ?? []),
-      ];
-      const descriptions = grouped.get("DESCRIPTIONS") ?? [];
-
-      const googlePack = copy.platform === "googleAds"
-        ? {
-            campaignType: copy.campaignType,
-            ...(copy.campaignType === "DEMAND_GEN" ? { subFormat: copy.adFormat } : {}),
-            formatLabel: capability?.label ?? `${copy.campaignType} ${copy.adFormat}`.replaceAll("_", " "),
-            headlines,
-            longHeadlines,
-            descriptions,
-            finalUrl: safeFinalUrl,
-          }
-        : null;
+      // The website used for brand research is not automatically an approved
+      // ad destination. Campaign Builder must collect the advertiser-confirmed URL.
 
       await createTextAsset(token, {
         name: `${copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${copy.campaignType.replaceAll("_", " ")} · ${copy.adFormat.replaceAll("_", " ")} - Ad Copy`.slice(0, 150),
@@ -1294,7 +1277,6 @@ function Page() {
         origin: "AI_STUDIO",
         prompt: creativePrompt.trim() || undefined,
         platformTargets: [copy.platform],
-        googlePack,
         idempotencyKey: `ai-studio:${generationId}:${copyKey}:copy`,
       });
 

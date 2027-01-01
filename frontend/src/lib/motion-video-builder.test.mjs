@@ -1,10 +1,42 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
-import {
+
+// Node does not load .ts modules directly in the supported project runtime.
+// Transpile this dependency-free browser utility with the project's TypeScript
+// compiler so the test remains runnable without adding a TS runtime loader.
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+const motionVideoSource = await readFile(
+  new URL("./motion-video-builder.ts", import.meta.url),
+  "utf8",
+);
+const transpiledMotionVideo = ts.transpileModule(motionVideoSource, {
+  compilerOptions: {
+    module: ts.ModuleKind.ESNext,
+    target: ts.ScriptTarget.ES2022,
+  },
+  reportDiagnostics: true,
+});
+const transpileErrors = (transpiledMotionVideo.diagnostics ?? []).filter(
+  (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
+);
+assert.equal(
+  transpileErrors.length,
+  0,
+  transpileErrors
+    .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"))
+    .join("\n"),
+);
+
+const {
   MOTION_VIDEO_DIMENSIONS,
   chooseMotionVideoMimeType,
   renderMotionVideo,
-} from "./motion-video-builder.ts";
+} = await import(
+  `data:text/javascript;base64,${Buffer.from(transpiledMotionVideo.outputText).toString("base64")}`
+);
 
 function installMockBrowser({
   supportedMimeTypes = ["video/webm"],
@@ -12,7 +44,15 @@ function installMockBrowser({
   videoTracks = 1,
   audioTracks = 0,
 } = {}) {
+  const originalGlobals = {
+    window: globalThis.window,
+    Image: globalThis.Image,
+    MediaRecorder: globalThis.MediaRecorder,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+    document: globalThis.document,
+  };
   const createdTracks = [];
+  const recordedAudioTrackCounts = [];
   const revokedUrls = [];
   const createdObjectUrls = [];
 
@@ -68,6 +108,7 @@ function installMockBrowser({
     }
     constructor(stream, options = {}) {
       this.stream = stream;
+      recordedAudioTrackCounts.push(stream.getAudioTracks().length);
       this.mimeType = options.mimeType || supportedMimeTypes[0] || "";
       this.state = "inactive";
       this.listeners = new Map();
@@ -160,13 +201,14 @@ function installMockBrowser({
     createdTracks,
     createdObjectUrls,
     revokedUrls,
+    recordedAudioTrackCounts,
     restore() {
       URL.createObjectURL = originalCreateObjectURL;
       URL.revokeObjectURL = originalRevokeObjectURL;
-      delete globalThis.window;
-      delete globalThis.Image;
-      delete globalThis.MediaRecorder;
-      delete globalThis.document;
+      for (const [key, value] of Object.entries(originalGlobals)) {
+        if (value === undefined) delete globalThis[key];
+        else globalThis[key] = value;
+      }
     },
   };
 }
@@ -179,7 +221,7 @@ test("MOTION_VIDEO_DIMENSIONS covers 16:9, 9:16, 1:1 and 4:5", () => {
 });
 
 test("renderMotionVideo produces silent video-only output and cleans up tracks", async () => {
-  const env = installMockBrowser({ supportedMimeTypes: ["video/mp4"] });
+  const env = installMockBrowser({ supportedMimeTypes: ["video/mp4"], audioTracks: 1 });
   try {
     assert.equal(chooseMotionVideoMimeType(), "video/mp4");
     const result = await renderMotionVideo({
@@ -202,6 +244,8 @@ test("renderMotionVideo produces silent video-only output and cleans up tracks",
     assert.equal(result.durationSeconds, 15);
     assert.equal(result.isPlaceholder, false);
     assert.ok(env.createdTracks.every((t) => t.stopped));
+    assert.deepEqual(env.recordedAudioTrackCounts, [0], "MediaRecorder must receive no audio tracks");
+    assert.equal(env.createdObjectUrls.length, 1);
   } finally {
     env.restore();
   }
@@ -239,5 +283,21 @@ test("renderMotionVideo rejects empty recordings and missing video tracks", asyn
     );
   } finally {
     noTrackEnv.restore();
+  }
+});
+
+test("chooseMotionVideoMimeType falls back to WebM and handles no advertised type", () => {
+  const webmEnv = installMockBrowser({ supportedMimeTypes: ["video/webm"] });
+  try {
+    assert.equal(chooseMotionVideoMimeType(), "video/webm");
+  } finally {
+    webmEnv.restore();
+  }
+
+  const unsupportedEnv = installMockBrowser({ supportedMimeTypes: [] });
+  try {
+    assert.equal(chooseMotionVideoMimeType(), undefined);
+  } finally {
+    unsupportedEnv.restore();
   }
 });

@@ -248,6 +248,7 @@ const CAPABILITIES: CreativeCapabilityDefinition[] = [
     campaignType: "OBJECTIVE_BASED",
     adFormat: "SINGLE_VIDEO",
     label: "Meta · Single Video",
+    status: "PARTIAL",
     assetRequirements: {
       "meta-single-video-asset": { role: "VIDEO", mediaType: "VIDEO", allowedAspectRatios: ["1:1", "4:5", "9:16", "16:9"], minCount: 1, maxCount: 1 },
     },
@@ -255,11 +256,14 @@ const CAPABILITIES: CreativeCapabilityDefinition[] = [
       textField("primary_texts", "Primary text options", "AI_GENERATED", true, { minCount: 1, maxCount: 5, maxCharacters: 500 }),
       textField("headlines", "Headline options", "AI_GENERATED", true, { minCount: 1, maxCount: 5, maxCharacters: 40 }),
       textField("descriptions", "Description options", "AI_GENERATED", false, { maxCount: 5, maxCharacters: 30 }),
-      textField("thumbnail", "Video thumbnail", "AI_GENERATED"),
       textField("destination_url", "Destination URL", "USER_SUPPLIED", true),
       textField("call_to_action", "Call to action suggestion", "AI_GENERATED", true, { maxCount: 1 }),
     ],
-    limitations: ["Video output is a silent motion render from reviewed storyboard stills."],
+    limitations: [
+      "Video output is a silent local motion render from reviewed storyboard stills; it is not a Meta video_id.",
+      "Meta requires the video to be uploaded to /advideos in the selected ad account before a provider ad can use it. Studio does not perform that upload.",
+      "The separate Meta video thumbnail (image_hash or image_url) is not generated or attached as a provider thumbnail in this workflow.",
+    ],
   }),
   generated({
     id: "meta-carousel",
@@ -274,8 +278,12 @@ const CAPABILITIES: CreativeCapabilityDefinition[] = [
       textField("primary_texts", "Primary text options", "AI_GENERATED", true, { minCount: 1, maxCount: 5, maxCharacters: 500 }),
       textField("card_headlines", "Card headlines", "AI_GENERATED", true, { minCount: 2, maxCount: 10, maxCharacters: 40 }),
       textField("card_descriptions", "Card descriptions", "AI_GENERATED", false, { maxCount: 10, maxCharacters: 30 }),
-      textField("card_destination_urls", "Card destination URLs", "USER_SUPPLIED"),
+      textField("card_destination_urls", "Card destination URLs", "USER_SUPPLIED", true, { minCount: 2, maxCount: 10 }),
+      textField("destination_url", "Fallback root destination URL", "USER_SUPPLIED", true, { maxCount: 1 }),
       textField("card_call_to_actions", "Card call to action suggestions", "AI_GENERATED", true, { minCount: 2, maxCount: 10 }),
+    ],
+    limitations: [
+      "Card destination URLs and the fallback root link are advertiser-supplied fields. AI Studio does not invent or confirm destinations; they must be supplied during later campaign assembly.",
     ],
   }),
 

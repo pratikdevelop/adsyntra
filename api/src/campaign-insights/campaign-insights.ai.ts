@@ -188,6 +188,10 @@ const RESEARCH_SOURCE_KEYS: CampaignInsightResearchSourceKey[] = [
   "business_context",
 ];
 
+// The provider rejects the whole response (HTTP 400) when generated JSON breaks any bound in this
+// schema, and it does not enforce the bounds while generating. So the schema describes structure and
+// enums plus caps that match the local validator below (which drops weak items instead of failing).
+// Compactness is requested in the system prompt. Minimums are checked locally, never by the provider.
 const RESPONSE_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
@@ -198,37 +202,37 @@ const RESPONSE_SCHEMA: Record<string, unknown> = {
       additionalProperties: false,
       required: ["overallAssessment", "keyDrivers", "hypotheses"],
       properties: {
-        overallAssessment: { type: "string", minLength: 15, maxLength: 320 },
+        overallAssessment: { type: "string", maxLength: 900 },
         keyDrivers: {
           type: "array",
-          maxItems: 3,
+          maxItems: 4,
           items: {
             type: "object",
             additionalProperties: false,
             required: ["title", "interpretation", "direction", "confidence", "evidenceRefs"],
             properties: {
-              title: { type: "string", minLength: 3, maxLength: 90 },
-              interpretation: { type: "string", minLength: 10, maxLength: 200 },
+              title: { type: "string", maxLength: 120 },
+              interpretation: { type: "string", maxLength: 500 },
               direction: { type: "string", enum: ["positive", "negative", "mixed", "neutral"] },
               confidence: { type: "string", enum: ["moderate", "low"] },
-              evidenceRefs: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 180 } },
+              evidenceRefs: { type: "array", maxItems: 5, items: { type: "string", maxLength: 300 } },
             },
           },
         },
         hypotheses: {
           type: "array",
-          maxItems: 1,
+          maxItems: 2,
           items: {
             type: "object",
             additionalProperties: false,
             required: ["title", "hypothesis", "alternativeExplanations", "verificationSteps", "confidence", "evidenceRefs"],
             properties: {
-              title: { type: "string", minLength: 3, maxLength: 90 },
-              hypothesis: { type: "string", minLength: 10, maxLength: 220 },
-              alternativeExplanations: { type: "array", maxItems: 1, items: { type: "string", minLength: 5, maxLength: 120 } },
-              verificationSteps: { type: "array", minItems: 1, maxItems: 1, items: { type: "string", minLength: 5, maxLength: 120 } },
+              title: { type: "string", maxLength: 120 },
+              hypothesis: { type: "string", maxLength: 500 },
+              alternativeExplanations: { type: "array", maxItems: 3, items: { type: "string", maxLength: 250 } },
+              verificationSteps: { type: "array", maxItems: 4, items: { type: "string", maxLength: 250 } },
               confidence: { type: "string", enum: ["moderate", "low"] },
-              evidenceRefs: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 180 } },
+              evidenceRefs: { type: "array", maxItems: 5, items: { type: "string", maxLength: 300 } },
             },
           },
         },
@@ -236,24 +240,24 @@ const RESPONSE_SCHEMA: Record<string, unknown> = {
     },
     recommendations: {
       type: "array",
-      maxItems: 2,
+      maxItems: 3,
       items: {
         type: "object",
         additionalProperties: false,
         required: ["id", "category", "title", "rationale", "priority", "actionSteps", "expectedOutcome", "validationPlan", "prerequisites", "risk", "confidence", "evidenceRefs"],
         properties: {
-          id: { type: "string", minLength: 1, maxLength: 80 },
+          id: { type: "string", maxLength: 100 },
           category: { type: "string", enum: ["creative", "audience", "placement", "keyword", "device", "budget", "measurement", "landing_page", "delivery", "research"] },
-          title: { type: "string", minLength: 3, maxLength: 100 },
-          rationale: { type: "string", minLength: 10, maxLength: 220 },
+          title: { type: "string", maxLength: 140 },
+          rationale: { type: "string", maxLength: 500 },
           priority: { type: "string", enum: ["high", "medium", "low"] },
-          actionSteps: { type: "array", minItems: 1, maxItems: 2, items: { type: "string", minLength: 5, maxLength: 130 } },
-          expectedOutcome: { type: "string", minLength: 10, maxLength: 140 },
-          validationPlan: { type: "array", minItems: 1, maxItems: 1, items: { type: "string", minLength: 5, maxLength: 130 } },
-          prerequisites: { type: "array", maxItems: 1, items: { type: "string", minLength: 5, maxLength: 120 } },
+          actionSteps: { type: "array", maxItems: 5, items: { type: "string", maxLength: 250 } },
+          expectedOutcome: { type: "string", maxLength: 300 },
+          validationPlan: { type: "array", maxItems: 4, items: { type: "string", maxLength: 250 } },
+          prerequisites: { type: "array", maxItems: 4, items: { type: "string", maxLength: 250 } },
           risk: { type: "string", enum: ["high", "medium", "low"] },
           confidence: { type: "string", enum: ["moderate", "low"] },
-          evidenceRefs: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", minLength: 1, maxLength: 180 } },
+          evidenceRefs: { type: "array", maxItems: 6, items: { type: "string", maxLength: 300 } },
         },
       },
     },

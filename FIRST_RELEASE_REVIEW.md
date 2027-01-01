@@ -102,18 +102,34 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 **Still open for focused review:** confirm the intended retry/replay semantics after an ambiguous all-provider create outcome, and whether all create/recovery routes return the most specific validation error status. No test execution or runtime verification was performed in this pass per user instruction.
 
 ### P1-2. Leaked Debug UI, Internal IDs & Raw Backend Errors
-- **Frontend UI & Proxy Routes:**
-  - `frontend/src/app/dashboard/campaigns/new/page.tsx:27794-27803` — Always renders `<details>View raw backend response` (`JSON.stringify(liveApiResponse)`) in production.
-  - `frontend/src/components/campaign-insights/CampaignInsightsPanel.tsx:1697, 2104-2106, 2329-2363` — Exposes internal API endpoint/version, raw Google Ads `resourceName` / `adGroupResourceName` paths, and internal `evidence.source` IDs.
-  - `frontend/src/app/api/campaigns/route.ts:26-30` — Logs Clerk JWT token metadata (`tokenGenerated`, `tokenStartsWithBearer`, `jwtParts`) on every `GET`; `POST` (`111`) lacks JSON-parse `400` handling and `timeout` (`44, 116`); `GET` (`61`) and `/api/token` (`6-33`), `/api/campaign-capabilities` (`36`), `/api/campaign-templates` (`36, 100`) omit `Cache-Control: private, no-store`; `/api/token:41-44`, `/api/campaign-capabilities:51`, `/api/campaign-templates:51,120`, `/api/campaigns:148-156` leak raw `error.message` on `500`.
-  - `frontend/src/app/api/onboarding/business-profile/route.ts:69, 120` — `PATCH` and `POST` call `request.json()` without `try/catch`, returning `500` instead of `400` on invalid JSON.
-- **Backend Raw Errors & Secret/Token Handling:**
-  - `api/src/routes/billing.routes.ts:55-60` (`safeErrorMessage` returns raw `error.message` for any `Error`), `436-444` (Meta invoice download allows optional `act_` in regex `436` then fails DB lookup when `act_` is absent).
-  - `api/src/routes/conversions.routes.ts:137, 420` (`Response` type shadowing), `203, 407, 444, 515-526` (leaks raw upstream provider payloads & `500` messages), `660-663` (does not destroy client request on 1 MB cap), `806-813` (pixel pagination capped at 100).
-  - `api/src/routes/provider-auth.routes.ts:928, 952-953, 980, 1026` (Meta tokens/secrets in query strings), `1268-1276` (leaks raw `500` `error.message`).
-  - `api/src/utils/provider-token.utils.ts:156-162` (logs raw `GaxiosError` which can carry `client_secret`/`refresh_token`; line `92`/`167` breaks `metaAds` when `forceRefresh: true`).
-  - `api/src/routes/campaign.routes.ts` (`2989, 7139, 8160, 8369, 8985, 9254, 10195, 10454, 10656, 10757`) & `api/src/routes/onboarding.routes.ts:2765` — Return raw `error.message` on `500`.
 
+**Current branch source recheck — 1 Jan 2027: SOURCE-LEVEL MITIGATIONS COMMITTED; broader API/runtime logging review remains open. The old line references and several claims below were stale.**
+
+**Resolved or mitigated in current source:**
+- `frontend/src/app/dashboard/campaigns/new/page.tsx` renders the raw campaign backend response only when `NODE_ENV !== "production"`. Raw provider resource IDs and endpoint paths in the recovery panel are now also development-only; advertiser-facing labels, statuses and recovery guidance remain visible.
+- `frontend/src/components/campaign-insights/CampaignInsightsPanel.tsx` uses human-readable `Google Ads reporting` / `Meta Ads reporting` evidence labels. Provider recommendation resource identifiers are rendered only outside production.
+- The frontend `/api/campaigns`, `/api/campaign-templates` and `/api/campaign-capabilities` proxies now return `Cache-Control: private, no-store` / `Pragma: no-cache` for success and error responses, map timeouts to 504, preserve only short safe 4xx messages, genericize 5xx messages, and do not return raw Axios response bodies. Their server logs record status/code/error type only. Malformed JSON in the campaign/template mutation proxies returns 400.
+- `frontend/src/lib/api-proxy-response.ts` centralizes proxy response and error sanitization. The helper rejects token/secret/Bearer prefixes, Google/Meta account-resource patterns and raw URLs in user-facing messages.
+- `api/src/routes/campaign.routes.ts` now sanitizes provider exception text (long messages, token/secret patterns, provider resource names and raw URLs), removes raw provider-result console logging, and no longer includes raw provider error-detail objects in campaign create, retry, resume or provider-lookup responses. Internal details remain only where required to classify a known provider subcode or recover partial resource state.
+- Conversion error responses no longer forward raw provider `details` objects. Google conversion-reporting logs no longer include customer IDs, GAQL query text or raw provider error payloads; metric failure messages are generic.
+- Dashboard overview failures return generic, provider-specific guidance rather than raw exception messages. Google token-refresh and Google/Meta OAuth logs now retain only error name/status/code/request metadata, not raw exception objects or request URLs.
+- Campaign Insights native recommendation resource names remain development-only. The recovery panel raw resource IDs and endpoint paths are now development-only as well.
+
+**Source commits:**
+- Frontend private proxy helper and proxy changes: [`22ecdd2`](https://github.com/pratikdevelop/adsyntra/commit/22ecdd2cb325d8a8e91f4588a2f04dbeb68334d5), [`85334b4`](https://github.com/pratikdevelop/adsyntra/commit/85334b4f52ef1d111818d8fd8e3ca8b19595d4c3), [`0b55231`](https://github.com/pratikdevelop/adsyntra/commit/0b552319f708c04b57d3328de7fdb84682d50970), [`29447bd`](https://github.com/pratikdevelop/adsyntra/commit/29447bd57d30f92018418be92b1d0d0c6ae8abe3).
+- Campaign error sanitization and resource-detail removal: [`737597f`](https://github.com/pratikdevelop/adsyntra/commit/737597ff1d86264c08560521ab79d5ac2b0ae2eb), [`1c9f36b`](https://github.com/pratikdevelop/adsyntra/commit/1c9f36baf18c424924632d18004c1f6ff3727de4), [`a022c03`](https://github.com/pratikdevelop/adsyntra/commit/a022c0311a427842cf64623f1c5f793d4b6947dc), [`be740cc`](https://github.com/pratikdevelop/adsyntra/commit/be740ccfd80bc9400c7a66270e0a2e44a217f948).
+- Conversion provider error handling: [`f1da9cc`](https://github.com/pratikdevelop/adsyntra/commit/f1da9cc7f469e5145a7ffc4184e1b40c312a976e), [`713d05b`](https://github.com/pratikdevelop/adsyntra/commit/713d05bb0620beca6d31c3bb0be1ac7709d44e0d).
+- Campaign recovery UI raw ID/endpoint hiding: [`fcb33d4`](https://github.com/pratikdevelop/adsyntra/commit/fcb33d4b6ac1e3983d2d18b32e66aaa4659fc003).
+
+**Important provider contract / residual risk:** Meta's `/oauth/access_token` exchanges in `provider-auth.routes.ts` still send the authorization code, app secret and long-lived token-exchange values as query parameters because that is how the current Meta token endpoint is invoked in this integration. The application no longer logs those full URLs or raw OAuth exceptions. Do not switch this endpoint to POST unless Meta documents and the integration verifies that contract. Reverse-proxy/platform access-log redaction for query strings is infrastructure-dependent and has not been verified.
+
+**Still open:**
+- The safe-proxy helper is wired into the campaign, campaign-template and campaign-capability frontend proxies, not every Next.js API route. Continue a route-by-route review of remaining billing, token, onboarding and provider proxies before claiming app-wide no-store/error sanitization.
+- `billing.routes.ts` has a bounded/redacting `safeErrorMessage`, but remaining billing error surfaces and invoice account-ID normalization need separate review.
+- Not every backend route has been exhaustively scanned for raw provider exception text or internal request diagnostics. Google/Meta provider-specific error codes may still be included intentionally where used for actionable recovery; verify each exposed field is a stable public contract and does not contain a secret or raw resource path.
+- Upstream/platform logs outside application code, including query-string redaction for the Meta OAuth token exchange, require deployment-level verification.
+
+**Verification state:** Changes were checked by rereading the current source through GitHub. No tests, TypeScript, ESLint, browser checks, CI, deployment or release steps were run per user instruction.
 ### P1-3. Next.js Error Boundaries, Route Protection & Broken Dashboard Landing Redirect
 
 **Current branch source recheck — 1 Jan 2027: HISTORICAL FINDINGS MOSTLY RESOLVED; global search fixed in this pass.**

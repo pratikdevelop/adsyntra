@@ -5298,7 +5298,6 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     ...(typeof googleError.retryAfterSeconds === "number"
                         ? { retryAfterSeconds: googleError.retryAfterSeconds }
                         : {}),
-                    providerErrorDetails,
                     uploadedImageAssets: uploadedGoogleDisplayAssets,
                     uploadedPmaxAssets: uploadedGooglePmaxAssets,
                     uploadedDemandGenAssets: uploadedGoogleDemandGenAssets,
@@ -6347,7 +6346,6 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     error: message,
                     partialResources,
                     providerStatusCode,
-                    providerErrorDetails,
                 };
             }
         }
@@ -7198,7 +7196,6 @@ router.post(
                         creationStatus: metaProvider.creationStatus,
                         campaignId: existingCampaignId,
                         createdAdSetId,
-                        providerErrorDetails,
                     });
             }
         } catch (error) {
@@ -8219,7 +8216,6 @@ router.post(
                         campaignId: existingCampaignId,
                         adSetId: existingAdSetId,
                         createdCreativeId,
-                        providerErrorDetails,
                     });
             }
         } catch (error) {
@@ -9821,7 +9817,6 @@ router.post(
                 ...(retryClaimed && claimedCampaign?.providers?.metaAds
                     ? { creationStatus: claimedCampaign.providers.metaAds.creationStatus }
                     : {}),
-                ...(providerErrorDetails !== null ? { providerErrorDetails } : {}),
             });
         }
     },

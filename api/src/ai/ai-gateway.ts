@@ -470,9 +470,12 @@ export async function checkAiTaskQuota(
   task: { allowed: boolean; used: number; limit: number };
 }> {
   const definition = getAiTaskDefinition(taskId);
+  // AI provider calls must never bypass daily limits when the backing
+  // quota store is unavailable or cannot perform reads.
   const sharedOptions = {
     ...(options.usageStore ? { store: options.usageStore } : {}),
     ...(options.now ? { now: options.now } : {}),
+    failClosed: true,
   };
   const [global, task] = await Promise.all([
     checkDailyAiQuota(userId, {
@@ -525,6 +528,7 @@ async function enforceTaskQuotas(
     defaultLimit: 100,
     ...(usageStore ? { store: usageStore } : {}),
     ...(now ? { now } : {}),
+    failClosed: true,
   });
   if (!global.allowed) {
     throw new AiModelError(
@@ -541,6 +545,7 @@ async function enforceTaskQuotas(
     defaultLimit: task.dailyLimit,
     ...(usageStore ? { store: usageStore } : {}),
     ...(now ? { now } : {}),
+    failClosed: true,
   });
   if (!result.allowed) {
     throw new AiModelError(
@@ -724,6 +729,13 @@ export async function executeAiTask<T = unknown>(
   try {
     await enforceTaskQuotas(userId, input.taskId, input.usageStore, input.now);
   } catch (error) {
+    const quotaError = error instanceof AiModelError
+      ? error
+      : new AiModelError(
+          "PROVIDER_ERROR",
+          "AI generation is temporarily unavailable while usage limits are checked. Please retry shortly.",
+          { statusCode: 503, cause: error },
+        );
     logTaskOutcome({
       taskId: input.taskId,
       promptId: definition.promptId,
@@ -736,10 +748,10 @@ export async function executeAiTask<T = unknown>(
       startedAt,
       attempts: 0,
       cacheHit: false,
-      outcome: "daily_quota_limited",
-      errorCode: error instanceof AiModelError ? error.code : "QUOTA_CHECK_FAILED",
+      outcome: quotaError.statusCode === 503 ? "quota_store_unavailable" : "daily_quota_limited",
+      errorCode: quotaError.code,
     });
-    throw error;
+    throw quotaError;
   }
 
   let attempts = 0;

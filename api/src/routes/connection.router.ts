@@ -30,7 +30,7 @@ router.get("/me", async (req: Request, res: Response) => {
       });
     }
 
-    const connection = await getUserConnection(userId);
+    const connection = await getUserConnection(userId, { includeTokens: false });
     const providers = {
       googleAds: connection?.providers.googleAds,
       metaAds: connection?.providers.metaAds,

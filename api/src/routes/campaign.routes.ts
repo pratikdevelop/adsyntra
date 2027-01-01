@@ -392,7 +392,7 @@ async function findExistingMetaAdForSavedSetup(
     } catch (error) {
         throw new MetaAdsCampaignCreationError(
             "AdSyntra could not verify the existing Ads in Meta Ads Manager. No new Ad was created. " +
-                (error instanceof Error ? error.message : "Meta Ads lookup failed."),
+                getErrorMessage(error),
             502,
         );
     }
@@ -1861,7 +1861,7 @@ async function revalidateMetaAdvertisableApplicationForAccount(
     } catch (error) {
         throw new CampaignRequestValidationError(
             error instanceof Error
-                ? `Unable to revalidate the selected Meta application for this Ad Account: ${error.message}`
+                ? `Unable to revalidate the selected Meta application for this Ad Account: ${getErrorMessage(error)}`
                 : "Unable to revalidate the selected Meta application for this Ad Account.",
         );
     }
@@ -1899,7 +1899,7 @@ async function resolveMetaMessagingDestinationForCreative(
     try {
         discovery = await listMetaMessagingDestinationsForPage(userId, pageId);
     } catch (error) {
-        throw new CampaignRequestValidationError(error instanceof Error ? error.message : "Unable to revalidate the selected Meta messaging identity.");
+        throw new CampaignRequestValidationError(getErrorMessage(error));
     }
 
     const selected = discovery.destinations.find((destination) =>
@@ -6476,20 +6476,20 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
         if (error instanceof AiCampaignDraftConsumptionError) {
             return res.status(error.statusCode).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
         if (error instanceof CampaignRequestValidationError) {
             return res.status(400).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
 
         if (error instanceof MetaCampaignPrerequisiteError) {
             return res.status(error.statusCode).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
                 code: "META_CAMPAIGN_PREREQUISITE_FAILED",
             });
         }
@@ -10899,7 +10899,7 @@ function sendMetaPixelLookupError(
     if (error instanceof MetaPixelLookupError) {
         return res.status(error.statusCode).json({
             success: false,
-            message: error.message,
+            message: getErrorMessage(error),
             metaError: error.metaError
                 ? {
                     type: error.metaError.type ?? null,
@@ -10913,7 +10913,7 @@ function sendMetaPixelLookupError(
 
     console.error(
         fallbackMessage,
-        error instanceof Error ? error.message : "Unknown error",
+        getErrorMessage(error),
     );
 
     return res.status(502).json({
@@ -11607,9 +11607,7 @@ async function requestMetaCommerceGraph<T extends MetaCommerceGraphResponse = Me
         });
     } catch (error) {
         throw new MetaCommerceLookupError(
-            error instanceof Error
-                ? error.message
-                : "Unable to reach the Meta Graph API.",
+            getErrorMessage(error),
             502,
         );
     }
@@ -12041,7 +12039,7 @@ function sendMetaCommerceLookupError(
 
     console.error(
         fallbackMessage,
-        error instanceof Error ? error.message : "Unknown error",
+        getErrorMessage(error),
     );
 
     return res.status(502).json({

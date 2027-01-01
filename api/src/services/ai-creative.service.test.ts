@@ -357,3 +357,68 @@ test("Meta video and carousel registry fields preserve provider-owned requiremen
   assert.equal(fields.get("destination_url")?.source, "USER_SUPPLIED");
   assert.equal(fields.get("destination_url")?.required, true);
 });
+
+test("media-only generation accepts a selected Meta single-video campaign asset", () => {
+  const request = validateCreativeRequest({
+    prompt: "Create a silent motion storyboard for the supplied product.",
+    creativeKind: "VIDEO",
+    mediaOnly: true,
+    numberOfVariations: 1,
+    platforms: ["metaAds"],
+    creativeTargets: [
+      {
+        capabilityId: "meta-single-video",
+        platform: "metaAds",
+        campaignType: "OBJECTIVE_BASED",
+        adFormat: "SINGLE_VIDEO",
+      },
+    ],
+    assetRequests: [
+      {
+        capabilityId: "meta-single-video",
+        requirementId: "meta-single-video-asset",
+        requestedCount: 1,
+        mediaType: "VIDEO",
+        aspectRatio: "1:1",
+      },
+    ],
+  });
+
+  assert.equal(request.mediaOnly, true);
+  assert.deepEqual(request.platforms, ["metaAds"]);
+  assert.equal(request.creativeTargets.length, 1);
+  assert.equal(request.creativeTargets[0]?.capabilityId, "meta-single-video");
+  assert.equal(request.assetRequests[0]?.requirementId, "meta-single-video-asset");
+  assert.equal(request.assetRequests[0]?.mediaType, "VIDEO");
+});
+
+test("media-only campaign targets reject image requirements", () => {
+  assert.throws(
+    () =>
+      validateCreativeRequest({
+        prompt: "Create a media-only draft for the advertiser.",
+        creativeKind: "IMAGE",
+        mediaOnly: true,
+        numberOfVariations: 1,
+        platforms: ["metaAds"],
+        creativeTargets: [
+          {
+            capabilityId: "meta-single-image",
+            platform: "metaAds",
+            campaignType: "OBJECTIVE_BASED",
+            adFormat: "SINGLE_IMAGE",
+          },
+        ],
+        assetRequests: [
+          {
+            capabilityId: "meta-single-image",
+            requirementId: "meta-single-primary-image",
+            requestedCount: 1,
+            mediaType: "IMAGE",
+            aspectRatio: "1:1",
+          },
+        ],
+      }),
+    /Media-only campaign-targeted generation supports VIDEO assets only/,
+  );
+});

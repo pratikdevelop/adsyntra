@@ -98,6 +98,45 @@ test("AI gateway fails closed and returns 503 when quota storage is unavailable"
   assert.equal(providerCalls, 0, "the AI provider must not be called when quota enforcement is unavailable");
 });
 
+test("AI cache hits preserve previously recorded estimated provider cost", () => {
+  const ledger = new InMemoryAiTaskUsageLedger();
+  const base = {
+    taskId: "campaign-template.ranking" as const,
+    userIdHash: createHash("sha256").update("cache-cost-user").digest("hex"),
+    date: "2027-01-01",
+    requestCount: 1,
+    successfulRequests: 1,
+    failedRequests: 0,
+    retries: 0,
+    cacheHits: 0,
+    promptTokens: 100,
+    completionTokens: 50,
+    totalTokens: 150,
+    estimatedCostUsd: 0.025,
+    latencyMs: 120,
+    lastOutcome: "success",
+  };
+
+  ledger.record(base);
+  ledger.record({
+    ...base,
+    requestCount: 1,
+    cacheHits: 1,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    estimatedCostUsd: null,
+    latencyMs: 3,
+    lastOutcome: "success",
+  });
+
+  const snapshot = ledger.snapshot("cache-cost-user", "campaign-template.ranking");
+  assert.equal(snapshot.length, 1);
+  assert.equal(snapshot[0].estimatedCostUsd, 0.025);
+  assert.equal(snapshot[0].cacheHits, 1);
+  assert.equal(snapshot[0].requestCount, 2);
+});
+
 test("AI Creative task registers the optional Google Callouts field and strict GPT-OSS schema", () => {
   const definition = getAiTaskDefinition("ai-creative.copy");
   assert.ok(definition.allowedOutputFields.includes("googleCallouts"));

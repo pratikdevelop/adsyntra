@@ -113,7 +113,8 @@ function classifyCreativeError(
     if (
         statusCode === 503 &&
         (providerErrorCode === "AI_IMAGE_PROVIDER_TIMEOUT" ||
-            providerErrorCode === "AI_IMAGE_PROVIDER_COOLDOWN")
+            providerErrorCode === "AI_IMAGE_PROVIDER_COOLDOWN" ||
+            providerErrorCode === "AI_IMAGE_PROVIDER_INSUFFICIENT_BALANCE")
     ) {
         return {
             category: "PROVIDER",

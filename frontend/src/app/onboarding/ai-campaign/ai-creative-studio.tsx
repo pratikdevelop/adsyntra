@@ -18,11 +18,13 @@ interface Props {
   businessName: string;
   initialCreative?: AiCampaignCreativeDraft;
   initialGeneration?: AiCampaignCreativeGeneration;
+  canAutoGenerate?: boolean;
   onDraftUpdated: (draft: unknown) => void;
 }
 
 interface ApiResponse {
   message?: string;
+  code?: string;
   draft?: unknown;
   creative?: AiCampaignCreativeDraft;
 }
@@ -294,12 +296,14 @@ export default function AiCreativeStudio({
   businessName,
   initialCreative,
   initialGeneration,
+  canAutoGenerate = true,
   onDraftUpdated,
 }: Props) {
   const { getToken } = useAuth();
   const [creative, setCreative] = useState<AiCampaignCreativeDraft | undefined>(initialCreative);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
+  const [errorCode, setErrorCode] = useState("");
   const [imageSrc, setImageSrc] = useState("");
   const [imageError, setImageError] = useState("");
   const [campaignImageSources, setCampaignImageSources] = useState<Record<string, string>>({});
@@ -312,6 +316,7 @@ export default function AiCreativeStudio({
   const [selectedCampaignImageAssetId, setSelectedCampaignImageAssetId] = useState(
     initialCreative?.campaignImageAssets?.[0]?.assetId ?? initialCreative?.googleImageAssets?.[0]?.assetId ?? initialCreative?.imageAssetId ?? "",
   );
+  const initialRequestStarted = useRef(false);
   const mountedRef = useRef(false);
   const onDraftUpdatedRef = useRef(onDraftUpdated);
 
@@ -328,6 +333,7 @@ export default function AiCreativeStudio({
     try {
       setGenerating(true);
       setError("");
+      setErrorCode("");
       const token = await getToken();
       if (!token) throw new Error("Please sign in to create your campaign draft.");
       const response = await fetch(
@@ -345,6 +351,7 @@ export default function AiCreativeStudio({
       );
       const payload = await response.json().catch(() => ({})) as ApiResponse;
       if (!response.ok || !payload.draft || !payload.creative) {
+        if (mountedRef.current) setErrorCode(payload.code ?? "");
         throw new Error(payload.message || `AI creative generation failed (HTTP ${response.status}).`);
       }
       if (!mountedRef.current) return;
@@ -363,9 +370,22 @@ export default function AiCreativeStudio({
     }
   }, [getToken, runId]);
 
-  const rateLimitFailure = /Groq copy generation failed \(429\)/i.test(
+  useEffect(() => {
+    if (
+      initialRequestStarted.current ||
+      !canAutoGenerate ||
+      initialCreative ||
+      initialGeneration?.status === "FAILED"
+    ) {
+      return;
+    }
+    initialRequestStarted.current = true;
+    void generateCreative();
+  }, [canAutoGenerate, generateCreative, initialCreative, initialGeneration?.status]);
+
+  const rateLimitFailure = /Groq copy generation failed \(429\)|AI_PROVIDER_RATE_LIMITED|temporarily rate-?limited|still being generated/i.test(
     error || initialGeneration?.lastError || "",
-  );
+  ) || errorCode === "AI_CAMPAIGN_CREATIVE_GENERATION_IN_PROGRESS";
 
   useEffect(() => {
     if (!creative?.imageContentUrl) return;
@@ -549,9 +569,24 @@ export default function AiCreativeStudio({
         </p>
       )}
       {!creative && !generating && !error && initialGeneration?.status !== "SUCCEEDED" && initialGeneration?.status !== "FAILED" && (
-        <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
-          No generated creative preview is attached to this draft yet. You can generate or upload ad creative assets inside Campaign Builder.
-        </p>
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+          {!canAutoGenerate ? (
+            <p>
+              No advertising platform is selected or recommended for this draft yet. Confirm Google Ads or Meta Ads in Business Details (or add product and website context) so AdSyntra can generate Meta and Google ad previews.
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p>No generated creative preview is attached to this draft yet.</p>
+              <button
+                type="button"
+                onClick={() => void generateCreative()}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-700"
+              >
+                Generate creative preview
+              </button>
+            </div>
+          )}
+        </div>
       )}
       {!creative && !generating && rateLimitFailure && (
         <button

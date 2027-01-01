@@ -9798,7 +9798,7 @@ function CampaignBuilder({
     // selection must not block progression to the next step.
     const hasInvalidGoogleLanguageTargets =
       supportsGoogleLanguageTargeting && (
-        languageResources.some((v) => !/^languageConstants\\/\\d+$/.test(v)) ||
+        languageResources.some((v) => !/^languageConstants\/\d+$/.test(v)) ||
         languageResources.length !== googleLanguageResources.length ||
         new Set(languageResources).size !== languageResources.length ||
         languageResources.some((resourceName) =>

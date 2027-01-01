@@ -12,7 +12,6 @@ import {
 } from "../config/meta.js";
 
 import {
-  getUserConnection,
   saveProviderTokens,
   saveProviderAccounts,
 } from "../utils/connection-storage.utils.js";
@@ -29,6 +28,10 @@ import {
   createProviderOAuthState,
   consumeProviderOAuthState,
 } from "../services/oauth/provider-oauth-state.service.js";
+import {
+  setProviderOAuthBrowserBindingCookie,
+  consumeProviderOAuthBrowserBindingCookie,
+} from "../services/oauth/provider-oauth-browser-binding.js";
 import {
   assertOnboardingProviderCanConnect,
   markOnboardingProviderConnected,
@@ -498,7 +501,7 @@ function getAuthenticatedUserId(req: Request): string | null {
 
 function getFrontendProviderUrl(
   provider: FrontendProvider,
-  status: "connected" | "error",
+  status: "connected" | "error" | "reauthorization_required",
   accountSync?: "success" | "error",
   onboardingRunId?: string | null,
 ): string {
@@ -600,6 +603,7 @@ router.get("/google", async (req, res) => {
     }
 
     const state = await createOAuthState(userId, "googleAds", onboardingRunId);
+    setProviderOAuthBrowserBindingCookie(res, "googleAds", state);
     const oauthClient = createGoogleOAuthClient();
 
     const authUrl = oauthClient.generateAuthUrl({
@@ -633,6 +637,10 @@ router.get("/google/callback", async (req: Request, res: Response) => {
       return res.redirect(getFrontendProviderUrl("google", "error"));
     }
 
+    if (!consumeProviderOAuthBrowserBindingCookie(req, res, "googleAds", state)) {
+      return res.redirect(getFrontendProviderUrl("google", "error"));
+    }
+
     const stateData = await consumeOAuthState(state, "googleAds");
 
     if (!stateData) {
@@ -656,36 +664,37 @@ router.get("/google/callback", async (req: Request, res: Response) => {
       return res.redirect(getFrontendProviderUrl("google", "error", undefined, onboardingRunId));
     }
 
-    // Google may omit refresh_token when the user has already
-    // authorized this application. Preserve the existing one.
-    const existingConnection = await getUserConnection(userId);
+    // Never pair a newly authorized access token with a refresh token
+    // from a previously connected Google identity. Google may omit a
+    // refresh token when the user has already granted this OAuth client.
+    // In that case preserve the existing connection and ask for a fresh
+    // grant instead of silently mixing credentials across identities.
+    const grantedScopes = typeof tokens.scope === "string"
+      ? [...new Set(tokens.scope.split(/\\s+/).filter(Boolean))]
+      : [];
 
-    const existingRefreshToken =
-      existingConnection?.providers.googleAds.tokens?.refreshToken ??
-      null;
-
-    const refreshToken =
-      tokens.refresh_token ?? existingRefreshToken;
-
-    // A Google Ads connection needs a refresh token for persistent
-    // backend access.
-    if (!refreshToken) {
-      console.error(
-        "Google authorization did not return a refresh token."
-      );
-
+    if (!grantedScopes.includes(GOOGLE_ADS_SCOPE)) {
+      console.error("Google authorization did not grant the Google Ads API scope.");
       return res.redirect(
         getFrontendProviderUrl("google", "error", undefined, onboardingRunId)
       );
     }
 
+    if (!tokens.refresh_token) {
+      console.warn("Google authorization did not return a new refresh token; existing credentials were left unchanged.");
+      return res.redirect(
+        getFrontendProviderUrl("google", "reauthorization_required", undefined, onboardingRunId)
+      );
+    }
+
     await saveProviderTokens(userId, "googleAds", {
       accessToken: tokens.access_token,
-      refreshToken,
+      refreshToken: tokens.refresh_token,
       expiryDate:
         typeof tokens.expiry_date === "number"
           ? tokens.expiry_date
           : null,
+      scopes: grantedScopes,
     });
 
     if (onboardingRunId) {
@@ -903,6 +912,7 @@ router.get("/meta", async (req, res) => {
     }
 
     const state = await createOAuthState(userId, "metaAds", onboardingRunId);
+    setProviderOAuthBrowserBindingCookie(res, "metaAds", state);
     const authUrl = createMetaAuthorizationUrl(state);
 
     return res.json({ authUrl });
@@ -1099,6 +1109,10 @@ router.get("/meta/callback", async (req: any, res: any) => {
     const code = req.query[`code`];
 
     if (typeof state !== "string") {
+      return res.redirect(getFrontendProviderUrl("meta", "error"));
+    }
+
+    if (!consumeProviderOAuthBrowserBindingCookie(req, res, "metaAds", state)) {
       return res.redirect(getFrontendProviderUrl("meta", "error"));
     }
 

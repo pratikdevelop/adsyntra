@@ -128,13 +128,29 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 **Remaining:** Browser navigation/search behavior has not been runtime-verified. This section should remain pending until the campaign search interaction is exercised in the browser.
 
 ### P1-4. Onboarding State Transitions & AI Quota/Governance Bugs
-- **Locations:**
-  - `api/src/routes/onboarding.routes.ts:98-107` (`providerDraftAssetUploadLimiter` uses IP-based `rateLimit` instead of per-user limiter), `2847-2965` (`advance-to-connections` & `complete` do not guard against `completed`/`failed`/`blocked` runs; `2857, 2886` use `Object.keys(req.body)` allowing arrays/primitives; `2941-2956` leaves `aiCampaignDraftRetry` at `"GENERATING"`), `1376-1447` (omits `aiCampaignDraftGeneration.status === "GENERATING"` check), `2234-2771` (provider draft endpoints don't block mutations after completion or during active AI generation/consumption).
-  - `api/src/ai/ai-gateway.ts:483-537, 280-282, 610-614` & `api/src/utils/ai-usage-limits.ts:144-147, 185-188` — `enforceTaskQuotas` deducts `"ai-global"` quota before checking `"ai-task:<id>"`; `consumeDailyAiQuota`/`checkDailyAiQuota` fail open on store errors; cache hits wipe `estimatedCostUsd` in ledger; `AiInputPolicyViolation` is converted to `PROVIDER_ERROR` and swallowed by callers (`campaign-insights.ai.ts:1461-1464`, `campaign-template-recommendation.service.ts:257-259`).
-  - `api/src/ai/ai-data-retention.ts:23-39` — `purgeTemporaryAiDataForUser` has no HTTP deletion/purge route.
-  - `api/src/server.ts:105-109, 204-205` — `TRUST_PROXY` defaults to `0` (dangerous behind reverse proxy without explicit config), and `/api/onboarding` lacks AI limiter coverage on `onboardingAiCreativeRouter`.
 
----
+**Current branch source recheck — 1 Jan 2027: SOURCE-LEVEL MITIGATION COMMITTED; operational verification deferred.** The historical line-level findings in this section were stale and have been replaced by current behavior.
+
+**Resolved in current source / this pass:**
+- Provider-draft asset uploads use the per-user AI limiter (`createPerUserAiLimiter`, 8/minute), not one shared office IP bucket. The onboarding AI creative router is mounted and has its own per-user `aiCreativeLimiter`.
+- Onboarding transition and completion routes reject malformed/non-object bodies, terminal run transitions are guarded, and both the default generation and one-time retry leases are checked. Completion CAS excludes both fresh leases; exact expired generation/retry claims are marked failed after completion.
+- Provider draft account resolution, edits, asset uploads and validation preflight now reject terminal/actively generating/consumed provider states. Partially consumed drafts can still resolve/preflight the remaining provider; consumed providers stay locked. Provider uploads re-read run state and selected account after the external upload before attaching the resource.
+- AI text-task quota reads and increments now fail closed with a safe 503 if storage is unavailable. Onboarding draft generation/refinement quota helpers also fail closed. Global and per-task limits are checked before a provider call; quota-store exceptions do not reach the model provider.
+- AI cache hits no longer erase previously accumulated estimated cost. AI gateway usage ledger owner keys and daily quota/rate-limit store owner keys now use keyed HMAC pseudonyms instead of unsalted SHA-256 hashes.
+- AI creative generation from onboarding is rejected after handoff or provider provisioning/partial completion.
+
+**Key source commits:**
+- Onboarding provider locks and completion/lease guards: [`b19b2d8`](https://github.com/pratikdevelop/adsyntra/commit/b19b2d8de6b3dc1fef960df61bdb74ca02fc5c66), [`2b90a2f`](https://github.com/pratikdevelop/adsyntra/commit/2b90a2fd72468c038d593a77b3e52222bc7cc771), [`c687fef`](https://github.com/pratikdevelop/adsyntra/commit/c687fef495c887067dc1c74602746f7e5359d9a4), [`abeb7ea`](https://github.com/pratikdevelop/adsyntra/commit/abeb7ea5041f3fd8e77e96fbe307dc57b8fb7656), [`c404bd6`](https://github.com/pratikdevelop/adsyntra/commit/c404bd6145c627180d756f518d95861926f2670c).
+- AI quota fail-closed, regression source tests, cost ledger and HMAC pseudonyms: [`b1f897a`](https://github.com/pratikdevelop/adsyntra/commit/b1f897ab7db0b0e6e2951c577de0ecf93c3c7a0c), [`0ab6086`](https://github.com/pratikdevelop/adsyntra/commit/0ab6086b68e08dfabd4925a5bb12ca5b7a60130b), [`fdf03bd`](https://github.com/pratikdevelop/adsyntra/commit/fdf03bd72833ca83d3ffe5153077187635f1f50a), [`deea5b3`](https://github.com/pratikdevelop/adsyntra/commit/deea5b3942d3f48d6d1438cd1acc0848f8894245), [`08d4529`](https://github.com/pratikdevelop/adsyntra/commit/08d4529cf81324a218d2b7da5e53557204785be9), [`e5c7214`](https://github.com/pratikdevelop/adsyntra/commit/e5c7214f12d68190ac4842124654b7b7ed9e465a), [`bbd1a6e`](https://github.com/pratikdevelop/adsyntra/commit/bbd1a6effd230ede8de374d8532e73762059041b), [`8356d53`](https://github.com/pratikdevelop/adsyntra/commit/8356d53b773cd008fe50d25d984b6653df90a22b).
+
+**Residual items:**
+- Quota checks plus global/task counters are separate operations rather than one atomic multi-counter reservation. Under concurrent requests the same available allowance can be observed by more than one request; a successful global increment may also remain charged if the task counter fails. A shared atomic reservation store is still required for strict multi-instance enforcement.
+- The default quota store, AI task cache, burst limiter and usage ledger remain process-local in-memory stores. They are not shared across multiple API replicas and will reset on process restart. A production multi-instance deployment needs a shared Redis/Mongo-backed implementation and stable `AI_USAGE_HASH_SECRET` (or shared `CLERK_SECRET_KEY`) across instances.
+- `purgeTemporaryAiDataForUser()` remains a deletion primitive for a future account-deletion workflow, not a self-service deletion endpoint. It must be called only after persistent account-owned records and assets are separately deleted/reconciled.
+- `TRUST_PROXY=0` remains the safe default. Production must set the exact trusted proxy hop count for its hosting topology; changing this in source without verified infrastructure would be unsafe.
+- Prose-level input-policy behavior and all downstream error surfaces still need a focused caller-level review; this pass did not claim that every AI caller presents policy-block errors identically.
+
+**Verification state:** Source changes and regression test source were reviewed remotely. No tests, typecheck, ESLint, browser workflow, CI, deployment or release checks were run in this pass per user instruction. P1-4 is not marked runtime-verified.
 
 ## P2 — Medium Priority Consistency, Hardening & Code Cleanliness
 

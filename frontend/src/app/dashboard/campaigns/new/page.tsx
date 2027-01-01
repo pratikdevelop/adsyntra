@@ -27815,15 +27815,19 @@ function CampaignBuilder({
                                                 : "Not started"}
                                       </span>
                                     </div>
-                                    {resource.resourceId && (
-                                      <p className="mt-1 break-all font-mono text-[11px] text-slate-400">
-                                        ID: {resource.resourceId}
-                                      </p>
-                                    )}
-                                    {resource.endpoint && (
-                                      <p className="mt-1 break-all font-mono text-[10px] text-slate-400">
-                                        {resource.endpoint}
-                                      </p>
+                                    {process.env.NODE_ENV !== "production" && (resource.resourceId || resource.endpoint) && (
+                                      <div className="mt-1 space-y-1">
+                                        {resource.resourceId && (
+                                          <p className="break-all font-mono text-[11px] text-slate-400">
+                                            ID: {resource.resourceId}
+                                          </p>
+                                        )}
+                                        {resource.endpoint && (
+                                          <p className="break-all font-mono text-[10px] text-slate-400">
+                                            {resource.endpoint}
+                                          </p>
+                                        )}
+                                      </div>
                                     )}
                                     {resource.requestId && (
                                       <p className="mt-1 font-mono text-[10px] text-slate-400">

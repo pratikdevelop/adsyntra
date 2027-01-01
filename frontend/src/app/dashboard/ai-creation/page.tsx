@@ -13,7 +13,6 @@ import {
   type LibraryAsset,
 } from "@/lib/asset-library-api";
 import {
-  generateAmbientAudio,
   renderMotionVideo,
 } from "@/lib/motion-video-builder";
 
@@ -294,37 +293,12 @@ function getStoryboardFrameMedia(
   return frames[frameIndex];
 }
 
-type StudioAudioMedia = {
-  type: "AUDIO";
-  url: string;
-  mimeType: string;
-  provider: string;
-  fileSizeBytes: number;
-  durationSeconds?: number;
-  isPlaceholder: false;
-};
 
-type SavedReferenceImage = {
   asset: LibraryAsset;
   previewUrl: string;
 };
 
-type GeneratedAudioTrack = {
-  id: string;
-  name: string;
-  kind: "INSTRUMENTAL" | "AI_MUSIC" | "VOICEOVER" | "LIBRARY";
-  voice?: string;
-  language?: string;
-  script?: string;
-  prompt?: string;
-  businessContext?: string;
-  durationPreset?: 10 | 15 | 20;
-  media: StudioAudioMedia;
-  generatedAt: string;
-  savedAssetId?: string;
-};
 
-type GeneratedCapabilityText = {
   capabilityId: string;
   requirementId: string;
   field: CreativeTextField;
@@ -446,34 +420,7 @@ function normalizeSafeHttpUrl(value: unknown): string | undefined {
   return value.trim();
 }
 
-async function getAudioDurationSeconds(url: string): Promise<number | undefined> {
-  if (typeof Audio === "undefined") return undefined;
-
-  return new Promise((resolve) => {
-    const audio = new Audio();
-    audio.preload = "metadata";
-    let completed = false;
-    const finish = (duration?: number) => {
-      if (completed) return;
-      completed = true;
-      window.clearTimeout(timeoutId);
-      audio.removeAttribute("src");
-      audio.load();
-      resolve(duration);
-    };
-    const timeoutId = window.setTimeout(() => finish(), 10_000);
-    audio.addEventListener("loadedmetadata", () => {
-      const duration = Number.isFinite(audio.duration) && audio.duration > 0
-        ? Math.round(audio.duration * 10) / 10
-        : undefined;
-      finish(duration);
-    }, { once: true });
-    audio.addEventListener("error", () => finish(), { once: true });
-    audio.src = url;
-  });
-}
-
-function getAspectClass(ratio: CreativeAspectRatio): string {
+ratio: CreativeAspectRatio): string {
   switch (ratio) {
     case "9:16":
       return "aspect-[9/16]";
@@ -566,18 +513,7 @@ function toMotionVideoAspectRatio(
 async function renderVariationMotionVideo(
   variation: CreativeVariation,
   durationSeconds: 10 | 15 | 20 = 10,
-  audioContext?: AudioContext,
-  includeBackgroundMusic = true,
-  audioTrackUrl?: string,
-  loopAudioTrack = true,
-  audioTrackDurationSeconds?: number,
 ): Promise<CreativeVariation> {
-  if (
-    !loopAudioTrack &&
-    (!audioTrackDurationSeconds || audioTrackDurationSeconds > durationSeconds - 0.2)
-  ) {
-    throw new Error("The selected voiceover is longer than the rendered video. Increase the video duration or shorten the voiceover script.");
-  }
   const source = variation.motionSourceMedia;
   const sceneMedia = (variation.motionSceneMedia ?? [])
     .filter((item) => Boolean(item?.url) && !item.isPlaceholder)
@@ -599,10 +535,6 @@ async function renderVariationMotionVideo(
     callToAction: variation.callToAction,
     durationSeconds,
     showTextOverlay: !variation.mediaOnly,
-    includeBackgroundMusic,
-    audioTrackUrl,
-    loopAudioTrack,
-    audioContext,
   });
   const validationWarnings = (variation.metaPack?.validationWarnings ?? []).filter(
     (warning) => !warning.toLowerCase().includes("no generated video is attached"),
@@ -618,7 +550,7 @@ async function renderVariationMotionVideo(
   };
 }
 
-function buildWebsiteCreativeBrief(input: {
+input: {
   research: WebsiteContextResponse;
   businessName: string;
   websiteUrl: string;
@@ -768,19 +700,6 @@ function Page() {
   const [numberOfVariations, setNumberOfVariations] = useState<1 | 2 | 3>(2);
   const [copyOptionCount, setCopyOptionCount] = useState<4 | 5 | 8 | 10 | 15>(5);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<10 | 15 | 20>(10);
-  const [includeVideoAudio, setIncludeVideoAudio] = useState(false);
-  const [audioDurationSeconds, setAudioDurationSeconds] = useState<10 | 15 | 20>(10);
-  const [aiMusicPrompt, setAiMusicPrompt] = useState("");
-  const [voiceoverScript, setVoiceoverScript] = useState("");
-  const [voiceoverLanguage, setVoiceoverLanguage] = useState("auto");
-  const [selectedTtsVoice, setSelectedTtsVoice] = useState("alloy");
-  const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
-  const [audioGenerationError, setAudioGenerationError] = useState("");
-  const [generatedAudioTracks, setGeneratedAudioTracks] = useState<GeneratedAudioTrack[]>([]);
-  const [selectedAudioTrackId, setSelectedAudioTrackId] = useState<string | null>(null);
-  const [savedAudioTrackIds, setSavedAudioTrackIds] = useState<string[]>([]);
-  const [isLoadingLibraryAudio, setIsLoadingLibraryAudio] = useState(false);
-  const [libraryAudioError, setLibraryAudioError] = useState("");
   const [textOnly, setTextOnly] = useState(false);
   const [mediaOnly, setMediaOnly] = useState(false);
 
@@ -813,7 +732,6 @@ function Page() {
   const [savingAsset, setSavingAsset] = useState(false);
   const [renderingMotionIds, setRenderingMotionIds] = useState<string[]>([]);
   const assetSaveLockRef = useRef(false);
-  const motionAudioContextRef = useRef<AudioContext | null>(null);
   const [savedVariationIds, setSavedVariationIds] = useState<string[]>([]);
   const [savedVariationMediaIds, setSavedVariationMediaIds] = useState<string[]>([]);
   const [savedVariationCopyIds, setSavedVariationCopyIds] = useState<string[]>([]);
@@ -826,124 +744,7 @@ function Page() {
     () => creativeVariations.find((item) => item.id === selectedCreativeId) ?? null,
     [creativeVariations, selectedCreativeId],
   );
-  const selectedAudioTrack = useMemo(
-    () => generatedAudioTracks.find((item) => item.id === selectedAudioTrackId) ?? null,
-    [generatedAudioTracks, selectedAudioTrackId],
-  );
-
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
-    let cancelled = false;
-    const objectUrls: string[] = [];
-
-    const loadLibraryAudio = async () => {
-      setIsLoadingLibraryAudio(true);
-      setLibraryAudioError("");
-      try {
-        const token = await getToken();
-        if (!token) throw new Error("Sign in again to load saved audio assets.");
-
-        const response = await listAssets(token, {
-          page: 1,
-          pageSize: 24,
-          kind: "AUDIO",
-        });
-        const remainingPages = Array.from(
-          { length: Math.max(0, response.pagination.totalPages - 1) },
-          (_, index) => index + 2,
-        );
-        const laterPageResults = await Promise.all(remainingPages.map((page) =>
-          listAssets(token, {
-            page,
-            pageSize: 24,
-            kind: "AUDIO",
-          }),
-        ));
-        const allAudioAssets = [
-          ...response.assets,
-          ...laterPageResults.flatMap((pageResult) => pageResult.assets),
-        ];
-        const savedAudioAssets = allAudioAssets.filter((asset) =>
-          asset.kind === "AUDIO" && Boolean(asset.contentUrl) && Boolean(asset.mimeType),
-        );
-
-        const tracks = await Promise.all(savedAudioAssets.map(async (asset: LibraryAsset) => {
-          const url = await createAssetObjectUrl(token, asset);
-          objectUrls.push(url);
-          const prompt = asset.prompt ?? "";
-          const lowerPrompt = prompt.toLowerCase();
-          const isVoiceover = lowerPrompt.includes("voiceover");
-          const isAiMusic = lowerPrompt.includes("ai-generated music");
-          const durationSeconds = asset.durationSeconds ?? await getAudioDurationSeconds(url);
-          const voice = prompt.match(/Voice preset:\s*([a-z0-9_-]+)/i)?.[1];
-          const language = prompt.match(/Language:\s*([a-z0-9_-]+)/i)?.[1];
-          const script = prompt.match(/Script:\s*([\s\S]*?)(?:\nBusiness context:|\nDuration preset:|$)/i)?.[1]?.trim();
-          const musicPrompt = prompt.match(/Music prompt:\s*([\s\S]*?)(?:\nBusiness context:|\nDuration preset:|$)/i)?.[1]?.trim();
-          const businessContext = prompt.match(/Business context:\s*([\s\S]*?)(?:\nDuration preset:|$)/i)?.[1]?.trim();
-          const durationPresetMatch = prompt.match(/Duration preset:\s*(10|15|20)/i);
-          const durationPreset = durationPresetMatch
-            ? Number(durationPresetMatch[1]) as 10 | 15 | 20
-            : undefined;
-          return {
-            id: `library:${asset.id}`,
-            name: asset.name,
-            kind: isVoiceover
-              ? "VOICEOVER"
-              : isAiMusic
-                ? "AI_MUSIC"
-                : lowerPrompt.includes("instrumental")
-                  ? "INSTRUMENTAL"
-                  : "LIBRARY",
-            ...(voice ? { voice } : {}),
-            ...(language ? { language } : {}),
-            ...(script ? { script } : {}),
-            ...(musicPrompt ? { prompt: musicPrompt } : {}),
-            ...(businessContext ? { businessContext } : {}),
-            ...(durationPreset ? { durationPreset } : {}),
-            savedAssetId: asset.id,
-            generatedAt: asset.createdAt,
-            media: {
-              type: "AUDIO" as const,
-              url,
-              mimeType: asset.mimeType!,
-              provider: "asset-library",
-              fileSizeBytes: asset.sizeBytes ?? 0,
-              ...(durationSeconds ? { durationSeconds } : {}),
-              isPlaceholder: false as const,
-            },
-          } satisfies GeneratedAudioTrack;
-        }));
-
-        if (cancelled) return;
-        setGeneratedAudioTracks((current) => {
-          const generated = current.filter((track) => !track.savedAssetId);
-          return [...tracks, ...generated];
-        });
-        setSavedAudioTrackIds((current) => [
-          ...new Set([...current, ...tracks.map((track) => track.id)]),
-        ]);
-      } catch (error) {
-        if (!cancelled) {
-          setLibraryAudioError(error instanceof Error ? error.message : "Unable to load saved audio assets.");
-        }
-      } finally {
-        if (!cancelled) setIsLoadingLibraryAudio(false);
-      }
-    };
-
-    void loadLibraryAudio();
-    return () => {
-      cancelled = true;
-      objectUrls.forEach((url) => URL.revokeObjectURL(url));
-    };
-  }, [getToken, isLoaded, isSignedIn]);
-
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) return;
-    let cancelled = false;
-    const objectUrls: string[] = [];
-
-    const loadAllKind = async (token: string, kind: "IMAGE" | "LOGO") => {
+ = async (token: string, kind: "IMAGE" | "LOGO") => {
       const firstPage = await listAssets(token, {
         page: 1,
         pageSize: 100,
@@ -1381,378 +1182,7 @@ function Page() {
     }
   };
 
-  const getAudioCampaignContext = () => [
-    businessName.trim() ? `Business: ${businessName.trim()}` : "",
-    productHint.trim() ? `Product/service: ${productHint.trim()}` : "",
-    industry.trim() ? `Industry: ${industry.trim()}` : "",
-    targetAudience.trim() ? `Audience: ${targetAudience.trim()}` : "",
-    creativeStyle.trim() ? `Creative style: ${creativeStyle.trim()}` : "",
-  ].filter(Boolean).join("; ");
 
-  const generateStandaloneAudioTrack = async () => {
-    if (isGeneratingAudio) return;
-    setIsGeneratingAudio(true);
-    setAudioGenerationError("");
-    try {
-      const media = await generateAmbientAudio(audioDurationSeconds);
-      const track: GeneratedAudioTrack = {
-        id: crypto.randomUUID(),
-        name: `AdSyntra instrumental ${audioDurationSeconds}s`,
-        kind: "INSTRUMENTAL",
-        durationPreset: audioDurationSeconds,
-        businessContext: getAudioCampaignContext(),
-        media,
-        generatedAt: new Date().toISOString(),
-      };
-      setGeneratedAudioTracks((current) => [track, ...current]);
-      setAssetSaveMessage("Instrumental preview generated. Click Use in video to attach it; approve and save it separately to the Asset Library.");
-    } catch (error) {
-      setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the instrumental track.");
-    } finally {
-      setIsGeneratingAudio(false);
-    }
-  };
-
-  const generateAiMusicTrack = async () => {
-    const prompt = aiMusicPrompt.trim();
-    const businessContext = getAudioCampaignContext();
-    const providerPrompt = [
-      prompt,
-      businessContext ? `Campaign context: ${businessContext}` : "",
-    ].filter(Boolean).join(". ");
-    if (!prompt) {
-      setAudioGenerationError("Describe the music mood, genre, instruments and energy before generating AI music.");
-      return;
-    }
-    if (prompt.length > 2_000) {
-      setAudioGenerationError("AI music prompts must be 2,000 characters or fewer.");
-      return;
-    }
-    if (isGeneratingAudio) return;
-
-    setIsGeneratingAudio(true);
-    setAudioGenerationError("");
-    try {
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in again to generate AI music.");
-      const response = await fetch(`${API_BASE_URL}/api/ai-creative/audio/music`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ prompt: providerPrompt, durationSeconds: audioDurationSeconds }),
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        const payload: unknown = await response.json().catch(() => null);
-        const message = isRecord(payload) && typeof payload.message === "string"
-          ? payload.message
-          : `AI music generation failed (HTTP ${response.status}).`;
-        throw new Error(message);
-      }
-      const contentType = (response.headers.get("content-type") || "")
-        .split(";")[0]?.trim().toLowerCase();
-      if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
-        throw new Error(`The music provider returned an unsupported format (${contentType || "unknown"}).`);
-      }
-      const responseBlob = await response.blob();
-      if (responseBlob.size < 1_024) {
-        throw new Error("The music provider returned an empty track.");
-      }
-
-      const audioBlob = new Blob([responseBlob], { type: "audio/mpeg" });
-      const url = URL.createObjectURL(audioBlob);
-      const measuredDuration = await getAudioDurationSeconds(url);
-      const track: GeneratedAudioTrack = {
-        id: crypto.randomUUID(),
-        name: `AI music ${measuredDuration ? Math.round(measuredDuration) : audioDurationSeconds}s`,
-        kind: "AI_MUSIC",
-        prompt,
-        businessContext,
-        durationPreset: audioDurationSeconds,
-        generatedAt: new Date().toISOString(),
-        media: {
-          type: "AUDIO",
-          url,
-          mimeType: "audio/mpeg",
-          provider: "pollinations-music",
-          fileSizeBytes: audioBlob.size,
-          ...(measuredDuration ? { durationSeconds: measuredDuration } : {}),
-          isPlaceholder: false,
-        },
-      };
-      setGeneratedAudioTracks((current) => [track, ...current]);
-      setAssetSaveMessage("AI music preview generated. Click Use in video when you have reviewed and selected this track; saving is a separate approval action.");
-    } catch (error) {
-      setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate AI music.");
-    } finally {
-      setIsGeneratingAudio(false);
-    }
-  };
-
-  const generateVoiceoverTrack = async () => {
-    const script = voiceoverScript.trim();
-    const businessContext = getAudioCampaignContext();
-    if (!script) {
-      setAudioGenerationError("Enter or reuse an ad script before generating a voiceover.");
-      return;
-    }
-    if (script.length > 4_000) {
-      setAudioGenerationError("Voiceover scripts must be 4,000 characters or fewer.");
-      return;
-    }
-    if (isGeneratingAudio) return;
-
-    setIsGeneratingAudio(true);
-    setAudioGenerationError("");
-    try {
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in again to generate a voiceover.");
-
-      const response = await fetch(`${API_BASE_URL}/api/ai-creative/audio/speech`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ text: script, voice: selectedTtsVoice }),
-        cache: "no-store",
-      });
-
-      if (!response.ok) {
-        const payload: unknown = await response.json().catch(() => null);
-        const message = isRecord(payload) && typeof payload.message === "string"
-          ? payload.message
-          : `Voiceover generation failed (HTTP ${response.status}).`;
-        throw new Error(message);
-      }
-
-      const contentType = (response.headers.get("content-type") || "")
-        .split(";")[0]
-        ?.trim()
-        .toLowerCase();
-      if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
-        throw new Error(`The speech provider returned an unsupported format (${contentType || "unknown"}).`);
-      }
-
-      const responseBlob = await response.blob();
-      if (responseBlob.size < 1_024) {
-        throw new Error("The speech provider returned an empty voiceover.");
-      }
-      const audioBlob = new Blob([responseBlob], { type: "audio/mpeg" });
-      const url = URL.createObjectURL(audioBlob);
-      const durationSeconds = await getAudioDurationSeconds(url);
-      const track: GeneratedAudioTrack = {
-        id: crypto.randomUUID(),
-        name: `AI voiceover · ${selectedTtsVoice}`,
-        kind: "VOICEOVER",
-        voice: selectedTtsVoice,
-        language: voiceoverLanguage,
-        script,
-        businessContext,
-        generatedAt: new Date().toISOString(),
-        media: {
-          type: "AUDIO",
-          url,
-          mimeType: "audio/mpeg",
-          provider: "pollinations-tts",
-          fileSizeBytes: audioBlob.size,
-          ...(durationSeconds ? { durationSeconds } : {}),
-          isPlaceholder: false,
-        },
-      };
-      setGeneratedAudioTracks((current) => [track, ...current]);
-      setAssetSaveMessage(
-        durationSeconds
-          ? "Voiceover preview generated. Click Use in video to attach it; video length changes only after that explicit selection."
-          : "Voiceover preview generated, but duration could not be measured. Regenerate before saving or using it in a video.",
-      );
-    } catch (error) {
-      setAudioGenerationError(error instanceof Error ? error.message : "Unable to generate the voiceover.");
-    } finally {
-      setIsGeneratingAudio(false);
-    }
-  };
-
-  const regenerateAudioTrack = async (track: GeneratedAudioTrack) => {
-    if (isGeneratingAudio) return;
-    if (!["VOICEOVER", "AI_MUSIC", "INSTRUMENTAL"].includes(track.kind)) {
-      setAssetSaveMessage("This saved audio asset has no generation prompt to regenerate. Choose a replacement file from the Asset Library instead.");
-      return;
-    }
-
-    setIsGeneratingAudio(true);
-    setAudioGenerationError("");
-    try {
-      let replacement: GeneratedAudioTrack;
-
-      if (track.kind === "INSTRUMENTAL") {
-        const measuredOrPreset = track.durationPreset ?? track.media.durationSeconds ?? 10;
-        const durationPreset: 10 | 15 | 20 = measuredOrPreset >= 17.5
-          ? 20
-          : measuredOrPreset >= 12.5
-            ? 15
-            : 10;
-        const media = await generateAmbientAudio(durationPreset);
-        replacement = {
-          id: crypto.randomUUID(),
-          name: `AdSyntra instrumental ${durationPreset}s · regenerated`,
-          kind: "INSTRUMENTAL",
-          durationPreset,
-          businessContext: track.businessContext,
-          media,
-          generatedAt: new Date().toISOString(),
-        };
-      } else {
-        const token = await getToken();
-        if (!token) throw new Error("Please sign in again to regenerate this audio track.");
-
-        const isVoiceover = track.kind === "VOICEOVER";
-        const endpoint = isVoiceover
-          ? `${API_BASE_URL}/api/ai-creative/audio/speech`
-          : `${API_BASE_URL}/api/ai-creative/audio/music`;
-        const requestBody: {
-          text?: string;
-          voice?: string;
-          prompt?: string;
-          durationSeconds?: number;
-        } = isVoiceover
-          ? { text: track.script || "", voice: track.voice || "alloy" }
-          : {
-              prompt: [
-                track.prompt || "",
-                track.businessContext ? `Campaign context: ${track.businessContext}` : "",
-              ].filter(Boolean).join(". "),
-              durationSeconds: track.durationPreset ?? audioDurationSeconds,
-            };
-
-        if (isVoiceover && !String(requestBody.text ?? "").trim()) {
-          throw new Error("This saved voiceover has no script metadata. Replace it with a new script instead.");
-        }
-        if (!isVoiceover && !String(requestBody.prompt ?? "").trim()) {
-          throw new Error("This saved AI music track has no prompt metadata. Create a new prompt instead.");
-        }
-
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(requestBody),
-          cache: "no-store",
-        });
-        if (!response.ok) {
-          const payload: unknown = await response.json().catch(() => null);
-          const message = isRecord(payload) && typeof payload.message === "string"
-            ? payload.message
-            : `Audio regeneration failed (HTTP ${response.status}).`;
-          throw new Error(message);
-        }
-
-        const contentType = (response.headers.get("content-type") || "")
-          .split(";")[0]?.trim().toLowerCase();
-        if (contentType !== "audio/mpeg" && contentType !== "audio/mp3") {
-          throw new Error(`The provider returned an unsupported audio format (${contentType || "unknown"}).`);
-        }
-
-        const responseBlob = await response.blob();
-        if (responseBlob.size < 1_024) {
-          throw new Error("The provider returned an empty audio file.");
-        }
-        const audioBlob = new Blob([responseBlob], { type: "audio/mpeg" });
-        const url = URL.createObjectURL(audioBlob);
-        const durationSeconds = await getAudioDurationSeconds(url);
-        if (!durationSeconds) {
-          throw new Error("The regenerated audio duration could not be verified. The previous track was kept unchanged.");
-        }
-
-        replacement = {
-          id: crypto.randomUUID(),
-          name: isVoiceover
-            ? `AI voiceover · ${track.voice || "alloy"} · regenerated`
-            : `AI music ${Math.round(durationSeconds)}s · regenerated`,
-          kind: track.kind,
-          ...(track.voice ? { voice: track.voice } : {}),
-          ...(track.language ? { language: track.language } : {}),
-          ...(track.script ? { script: track.script } : {}),
-          ...(track.prompt ? { prompt: track.prompt } : {}),
-          ...(track.businessContext ? { businessContext: track.businessContext } : {}),
-          ...(!isVoiceover ? { durationPreset: track.durationPreset ?? audioDurationSeconds } : {}),
-          generatedAt: new Date().toISOString(),
-          media: {
-            type: "AUDIO",
-            url,
-            mimeType: "audio/mpeg",
-            provider: isVoiceover ? "pollinations-tts" : "pollinations-music",
-            fileSizeBytes: audioBlob.size,
-            durationSeconds,
-            isPlaceholder: false,
-          },
-        };
-      }
-
-      setGeneratedAudioTracks((current) => [replacement, ...current]);
-      setAssetSaveMessage(
-        `A new ${replacement.kind === "VOICEOVER" ? "voiceover" : replacement.kind === "AI_MUSIC" ? "AI music" : "instrumental"} draft was generated. The previous track and your current video audio choice were not changed; preview it and explicitly choose Use in video.`,
-      );
-    } catch (error) {
-      setAudioGenerationError(error instanceof Error ? error.message : "Unable to regenerate this audio track.");
-    } finally {
-      setIsGeneratingAudio(false);
-    }
-  };
-
-  const saveAudioTrackToAssets = async (track: GeneratedAudioTrack) => {
-    if (assetSaveLockRef.current || track.savedAssetId || savedAudioTrackIds.includes(track.id)) return;
-    assetSaveLockRef.current = true;
-    setSavingAsset(true);
-    setAssetSaveMessage("");
-    try {
-      const token = await getToken();
-      if (!token) throw new Error("Please sign in again to save audio to your Asset Library.");
-      if (!track.media.durationSeconds || track.media.durationSeconds <= 0) {
-        throw new Error("The audio duration could not be verified. Regenerate the track before saving it.");
-      }
-      const file = await generatedMediaToFile(track.media.url, track.name, track.media.mimeType);
-      const uploadResponse = await uploadAsset(token, {
-        name: track.name,
-        kind: "AUDIO",
-        file,
-        origin: "AI_STUDIO",
-        prompt: track.kind === "VOICEOVER"
-          ? `AI-generated voiceover. Language: ${track.language || "auto"}. Voice preset: ${track.voice || "alloy"}. Script: ${track.script || ""}
-Business context: ${track.businessContext || ""}`
-          : track.kind === "AI_MUSIC"
-            ? `AI-generated music. Model: elevenlabs/music-v2.5. Instrumental: true. Music prompt: ${track.prompt || ""}
-Business context: ${track.businessContext || ""}
-Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`
-            : `Original procedural instrumental soundtrack generated locally by AdSyntra Creative Studio. Instrumental only; no speech or voice cloning.
-Business context: ${track.businessContext || ""}
-Duration preset: ${track.durationPreset || Math.round(track.media.durationSeconds || 10)}`,
-        platformTargets: [],
-        durationSeconds: track.media.durationSeconds,
-        idempotencyKey: `ai-studio-audio:${track.id}`,
-      });
-      setSavedAudioTrackIds((current) =>
-        current.includes(track.id) ? current : [...current, track.id],
-      );
-      setGeneratedAudioTracks((current) => current.map((item) =>
-        item.id === track.id
-          ? { ...item, savedAssetId: uploadResponse.asset.id }
-          : item,
-      ));
-      setAssetSaveMessage(`"${track.name}" saved to your Asset Library.`);
-    } catch (error) {
-      setAssetSaveMessage(error instanceof Error ? error.message : "Unable to save the audio asset.");
-    } finally {
-      assetSaveLockRef.current = false;
-      setSavingAsset(false);
-    }
-  };
-
-  const regenerateCampaignImageAsset = async (asset: GeneratedCreativeAsset) => {
     const originalRequest = lastCampaignGenerationRequestRef.current;
     if (!originalRequest || asset.mediaType !== "IMAGE") {
       setAssetSaveMessage("This campaign image can no longer be regenerated. Generate a new creative set and try again.");
@@ -1994,17 +1424,6 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
       setAssetSaveMessage("Review and regenerate all three storyboard frames before rendering the video.");
       return;
     }
-    if (selectedAudioTrack?.kind === "VOICEOVER") {
-      const voiceoverDuration = selectedAudioTrack.media.durationSeconds;
-      if (!voiceoverDuration) {
-        setAssetSaveMessage("This voiceover's duration could not be verified. Reload or regenerate the audio before rendering.");
-        return;
-      }
-      if (voiceoverDuration > videoDurationSeconds - 0.2) {
-        setAssetSaveMessage("This voiceover is longer than the selected video duration. Increase the video duration or shorten the script before rendering.");
-        return;
-      }
-    }
 
     setRenderingStoryboardAssetIds((current) => [...current, asset.id]);
     setAssetSaveMessage("");
@@ -2017,10 +1436,6 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
         callToAction: "",
         durationSeconds: videoDurationSeconds,
         showTextOverlay: false,
-        includeBackgroundMusic: selectedAudioTrack ? false : includeVideoAudio,
-        audioTrackUrl: selectedAudioTrack?.media.url,
-        loopAudioTrack: selectedAudioTrack?.kind !== "VOICEOVER",
-        audioContext: motionAudioContextRef.current ?? undefined,
       });
       setGeneratedAssets((current) => current.map((item) =>
         item.id === asset.id
@@ -2034,10 +1449,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
     } finally {
       setRenderingStoryboardAssetIds((current) => current.filter((id) => id !== asset.id));
     }
-  };
-
-  /* ------------------------------------------------------------------------ */
-  /* Load connected providers                                                 */
+  };                                                 */
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
@@ -2359,23 +1771,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
       return;
     }
 
-    // Prime Web Audio during the Generate click before asynchronous media generation begins.
-    if (creativeKind === "VIDEO" && includeVideoAudio && !motionAudioContextRef.current) {
-      if (typeof AudioContext === "undefined") {
-        setGenerationError("This browser does not support background audio in generated videos. Choose No audio or use a current browser.");
-        return;
-      }
-      try {
-        motionAudioContextRef.current = new AudioContext();
-        void motionAudioContextRef.current.resume().catch(() => undefined);
-      } catch (error) {
-        setGenerationError(error instanceof Error ? error.message : "Unable to initialize video audio.");
-        return;
-      }
-    }
 
-    try {
-      setIsGenerating(true);
 
       const token = await getToken();
       if (!token) throw new Error("Unable to get authentication token.");
@@ -2658,11 +2054,6 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
             return await renderVariationMotionVideo(
               variation,
               videoDurationSeconds,
-              motionAudioContextRef.current ?? undefined,
-              includeVideoAudio && !selectedAudioTrack,
-              selectedAudioTrack?.media.url,
-              selectedAudioTrack?.kind !== "VOICEOVER",
-              selectedAudioTrack?.media.durationSeconds,
             );
           } catch (error) {
             return {
@@ -2714,7 +2105,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
         : "";
       if (mediaOnly) {
         setGenerationNotice(creativeKind === "VIDEO"
-          ? "Generated " + readyVariations.length + " video asset(s) without ad copy." + (includeVideoAudio ? " An original instrumental soundtrack is included." : "") + videoReferenceNotice + videoFormatNotice
+          ? "Generated " + readyVariations.length + " silent motion-video asset(s) without ad copy." + videoReferenceNotice + videoFormatNotice
           : "Generated " + readyVariations.length + " image asset(s) without ad copy.");
       } else if (creativeKind === "VIDEO") {
         const readyVideoCount = readyVariations.filter((item) => item.media?.type === "VIDEO").length + readyAssets.filter((item) => item.mediaType === "VIDEO" && item.media.type === "VIDEO").length;
@@ -2743,9 +2134,6 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
         error instanceof Error ? error.message : "AI creative generation failed.",
       );
     } finally {
-      const audioContext = motionAudioContextRef.current;
-      motionAudioContextRef.current = null;
-      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       setIsGenerating(false);
     }
   };
@@ -2754,41 +2142,23 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
   const retryMotionVideo = async (variation: CreativeVariation) => {
     if (renderingMotionIds.includes(variation.id)) return;
     setRenderingMotionIds((current) => [...current, variation.id]);
-    let audioContext: AudioContext | undefined;
     try {
-      const renderWithAudio = includeVideoAudio || Boolean(selectedAudioTrack);
-      if (renderWithAudio) {
-        if (typeof AudioContext === "undefined") throw new Error("This browser does not support video background audio.");
-        audioContext = new AudioContext();
-        await audioContext.resume();
-      }
       const updated = await renderVariationMotionVideo(
         variation,
         videoDurationSeconds,
-        audioContext,
-        includeVideoAudio && !selectedAudioTrack,
-        selectedAudioTrack?.media.url,
-        selectedAudioTrack?.kind !== "VOICEOVER",
-        selectedAudioTrack?.media.durationSeconds,
       );
       setCreativeVariations((current) => current.map((item) => item.id === variation.id ? updated : item));
-      setGenerationNotice(selectedAudioTrack
-        ? `Motion video rendered with the selected ${selectedAudioTrack.kind === "VOICEOVER" ? "voiceover" : "audio track"}.`
-        : includeVideoAudio
-          ? "Multi-scene campaign video rendered with its instrumental soundtrack. Preview and save it to your Asset Library."
-          : "Multi-scene campaign video rendered without audio. Preview and save it to your Asset Library.");
+      setGenerationNotice("Multi-scene silent motion video rendered. Preview and save it to your Asset Library.");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Motion-video rendering failed."; 
+      const message = error instanceof Error ? error.message : "Motion-video rendering failed.";
       setCreativeVariations((current) => current.map((item) => item.id === variation.id
         ? { ...item, mediaGenerationError: { provider: "motion-video-builder", code: "MOTION_VIDEO_RENDER_FAILED", message: message.slice(0, 450) } }
         : item));
     } finally {
-      if (audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
       setRenderingMotionIds((current) => current.filter((id) => id !== variation.id));
     }
   };
-  /* ------------------------------------------------------------------------ */
-  /* UI                                                                       */
+                                                                       */
   /* ------------------------------------------------------------------------ */
 
   return (
@@ -3337,31 +2707,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
                   <p className="mt-1 text-[10px] leading-4 text-slate-500">
                     The rendered video is at least 10 seconds. Longer options create a slower motion sequence.
                   </p>
-                  <div className="mt-3">
-                    <label className={LABEL_CLASS}>Video audio track</label>
-                    <select
-                      value={selectedAudioTrack ? "CUSTOM" : includeVideoAudio ? "MUSIC" : "NONE"}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "CUSTOM") {
-                          const nextTrack = generatedAudioTracks[0];
-                          if (nextTrack) setSelectedAudioTrackId(nextTrack.id);
-                          setIncludeVideoAudio(Boolean(nextTrack));
-                          return;
-                        }
-                        setSelectedAudioTrackId(null);
-                        setIncludeVideoAudio(value === "MUSIC");
-                      }}
-                      className={INPUT_CLASS}
-                    >
-                      <option value="MUSIC">Default instrumental soundtrack</option>
-                      <option value="CUSTOM" disabled={generatedAudioTracks.length === 0}>Use a generated audio asset</option>
-                      <option value="NONE">No audio</option>
-                    </select>
-                    <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                      Choose the default instrumental, a separately generated audio asset, or no audio. A selected audio asset is mixed into the final rendered video.
-                    </p>
-                  </div>
+
                 </div>
               )}
 
@@ -3717,243 +3063,7 @@ Duration preset: ${track.durationPreset || Math.round(track.media.durationSecond
           </div>
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-          <div>
-            <h2 className="font-bold text-slate-900">Audio Studio · Music and voiceover</h2>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Generate AI music, a local procedural fallback or spoken voiceover independently from image and storyboard generation. Preview, approve and save each output as an AUDIO asset, or select it for a reviewed video render.
-            </p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-            <div>
-              <label className={LABEL_CLASS}>Track duration</label>
-              <select
-                value={audioDurationSeconds}
-                onChange={(event) => setAudioDurationSeconds(Number(event.target.value) as 10 | 15 | 20)}
-                disabled={isGeneratingAudio}
-                className={INPUT_CLASS}
-              >
-                <option value={10}>10 seconds</option>
-                <option value={15}>15 seconds</option>
-                <option value={20}>20 seconds</option>
-              </select>
-            </div>
-            <button
-              type="button"
-              onClick={() => void generateStandaloneAudioTrack()}
-              disabled={isGeneratingAudio}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isGeneratingAudio ? "Generating local soundbed…" : "Generate local procedural fallback"}
-            </button>
-          </div>
-          <div className="rounded-xl border border-violet-200 p-4">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">AI music generation</h3>
-              <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                Generate an original instrumental track from a description using the configured Pollinations music model. Instrumental output is requested; the selected model's actual MP3 is returned for preview and approval.
-              </p>
-            </div>
-            <label className={`${LABEL_CLASS} mt-3`}>Music prompt</label>
-            <textarea
-              value={aiMusicPrompt}
-              onChange={(event) => setAiMusicPrompt(event.target.value)}
-              maxLength={2_000}
-              rows={3}
-              placeholder="Premium modern home decor ad, warm minimal piano, soft organic percussion, gentle uplifting build, no vocals, clean cinematic finish."
-              className={`${INPUT_CLASS} mt-1 min-h-20 resize-y`}
-            />
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[10px] text-slate-500">{aiMusicPrompt.length.toLocaleString()} / 2,000 characters · instrumental MP3</p>
-              <button
-                type="button"
-                onClick={() => void generateAiMusicTrack()}
-                disabled={isGeneratingAudio || !aiMusicPrompt.trim()}
-                className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isGeneratingAudio ? "Generating AI music…" : "Generate AI music"}
-              </button>
-            </div>
-          </div>
-          {audioGenerationError && (
-            <p className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700">{audioGenerationError}</p>
-          )}
-          {isLoadingLibraryAudio && (
-            <p className="text-xs text-slate-500">Loading saved audio from your Asset Library…</p>
-          )}
-          {libraryAudioError && (
-            <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{libraryAudioError}</p>
-          )}
-          {generatedAudioTracks.length > 0 && (
-            <div className="grid gap-3 md:grid-cols-2">
-              {generatedAudioTracks.map((track) => {
-                const selected = selectedAudioTrackId === track.id;
-                const saved = Boolean(track.savedAssetId) || savedAudioTrackIds.includes(track.id);
-                return (
-                  <article key={track.id} className="space-y-3 rounded-xl border border-slate-200 p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-slate-900">{track.name}</p>
-                        <p className="mt-1 text-[10px] text-slate-500">
-                          {track.kind === "VOICEOVER"
-                            ? `Voiceover · ${track.voice || "preset voice"} · ${track.language || "language not set"}`
-                            : track.kind === "AI_MUSIC"
-                              ? "AI-generated instrumental music"
-                              : track.kind === "INSTRUMENTAL"
-                                ? "Local procedural instrumental"
-                                : "Saved audio asset"}
-                          {track.media.durationSeconds ? ` · ${track.media.durationSeconds}s` : " · duration not verified"}
-                          { ` · ${track.media.mimeType} · ${(track.media.fileSizeBytes / 1024).toFixed(0)} KB`}
-                        </p>
-                        {track.script && (
-                          <p className="line-clamp-2 text-[10px] leading-4 text-slate-500">{track.script}</p>
-                        )}
-                        {track.businessContext && (
-                          <p className="line-clamp-2 text-[10px] leading-4 text-slate-500">
-                            Context: {track.businessContext}
-                          </p>
-                        )}
-                      </div>
-                      {selected && (
-                        <span className="shrink-0 rounded-full bg-violet-50 px-2 py-1 text-[10px] font-semibold text-violet-700">
-                          Selected for video
-                        </span>
-                      )}
-                    </div>
-                    <audio src={track.media.url} controls preload="metadata" className="w-full" />
-                    <div className="flex flex-wrap gap-2">
-                      {["VOICEOVER", "AI_MUSIC", "INSTRUMENTAL"].includes(track.kind) && (
-                        <button
-                          type="button"
-                          onClick={() => void regenerateAudioTrack(track)}
-                          disabled={isGeneratingAudio}
-                          className="rounded-lg border border-slate-300 px-3 py-2 text-[11px] font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {isGeneratingAudio ? "Generating…" : "Regenerate"}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const duration = track.media.durationSeconds;
-                          if (!duration) {
-                            setAssetSaveMessage("Audio duration could not be verified. Regenerate or replace this track before using it in a video.");
-                            return;
-                          }
-                          if (track.kind === "VOICEOVER" && !duration) {
-                            setAssetSaveMessage("Voiceover duration could not be verified. Preview or regenerate the track before using it in a video.");
-                            return;
-                          }
-                          if (track.kind === "VOICEOVER" && duration && duration > 19.75) {
-                            setAssetSaveMessage("This voiceover is longer than the maximum 20-second Studio video. Shorten the script before using it.");
-                            return;
-                          }
-                          if (track.kind === "VOICEOVER" && duration && duration > videoDurationSeconds - 0.25) {
-                            const nextDuration = ([10, 15, 20] as const).find((value) => value >= duration + 0.25);
-                            if (nextDuration) setVideoDurationSeconds(nextDuration);
-                          }
-                          setSelectedAudioTrackId(track.id);
-                          setIncludeVideoAudio(true);
-                        }}
-                        disabled={!track.media.durationSeconds || (track.kind === "VOICEOVER" && track.media.durationSeconds > 19.75)}
-                        className="rounded-lg border border-violet-200 px-3 py-2 text-[11px] font-semibold text-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {selected ? "Selected" : "Use in video"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void saveAudioTrackToAssets(track)}
-                        disabled={savingAsset || saved || !track.media.durationSeconds}
-                        className="rounded-lg bg-slate-900 px-3 py-2 text-[11px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {saved ? "Approved & saved" : savingAsset ? "Saving…" : "Approve & save audio to Asset Library"}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-          <div className="rounded-xl border border-slate-200 p-4">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-900">AI voiceover</h3>
-              <p className="mt-1 text-[10px] leading-4 text-slate-500">
-                Generate speech from a reviewed script using the configured Pollinations speech model. Preset voices only; voice cloning is not used.
-              </p>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-slate-700" htmlFor="ai-voiceover-script">Voiceover script</label>
-              {selectedVariation?.primaryText && (
-                <button
-                  type="button"
-                  onClick={() => setVoiceoverScript(selectedVariation.primaryText.slice(0, 4_000))}
-                  className="text-[10px] font-semibold text-violet-700"
-                >
-                  Use selected ad primary text
-                </button>
-              )}
-            </div>
-            <textarea
-              id="ai-voiceover-script"
-              value={voiceoverScript}
-              onChange={(event) => setVoiceoverScript(event.target.value)}
-              maxLength={4_000}
-              rows={4}
-              placeholder="Write the exact words the narrator should speak. Review claims, offers and pronunciation before generating."
-              className={`${INPUT_CLASS} mt-1 min-h-24 resize-y`}
-            />
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className={LABEL_CLASS}>Voiceover language (review label)</label>
-                <select
-                  value={voiceoverLanguage}
-                  onChange={(event) => setVoiceoverLanguage(event.target.value)}
-                  disabled={isGeneratingAudio}
-                  className={INPUT_CLASS}
-                >
-                  <option value="auto">Use the language written in the script</option>
-                  <option value="en">English</option>
-                  <option value="hi">Hindi</option>
-                  <option value="es">Spanish</option>
-                  <option value="fr">French</option>
-                  <option value="de">German</option>
-                  <option value="pt">Portuguese</option>
-                  <option value="ar">Arabic</option>
-                  <option value="ja">Japanese</option>
-                </select>
-              </div>
-              <div>
-                <label className={LABEL_CLASS}>Voice preset</label>
-                <select
-                  value={selectedTtsVoice}
-                  onChange={(event) => setSelectedTtsVoice(event.target.value)}
-                  disabled={isGeneratingAudio}
-                  className={INPUT_CLASS}
-                >
-                  <option value="alloy">Alloy · neutral</option>
-                  <option value="echo">Echo</option>
-                  <option value="fable">Fable</option>
-                  <option value="onyx">Onyx</option>
-                  <option value="nova">Nova</option>
-                  <option value="shimmer">Shimmer</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={() => void generateVoiceoverTrack()}
-                disabled={isGeneratingAudio || !voiceoverScript.trim()}
-                className="rounded-lg bg-violet-700 px-4 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isGeneratingAudio ? "Generating audio…" : "Generate AI voiceover"}
-              </button>
-            </div>
-            <p className="mt-2 text-[10px] leading-4 text-slate-500">
-              {voiceoverScript.length.toLocaleString()} / 4,000 characters. The language choice is saved as review metadata; the current speech request sends the script and voice preset, not a separate language-control parameter. Write the script in the intended language. The TTS model does not verify claims or clone a voice.
-            </p>
-          </div>
-        </section>
 
-        {generatedAssets.length > 0 && (
           <section className="space-y-4 rounded-2xl border border-violet-200 bg-white p-6">
             <div>
               <h2 className="font-bold text-slate-900">Campaign-format media previews</h2>

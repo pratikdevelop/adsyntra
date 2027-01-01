@@ -13,17 +13,7 @@ export type MotionVideoResult = {
   isPlaceholder: false;
 };
 
-export type MotionAudioResult = {
-  type: "AUDIO";
-  url: string;
-  mimeType: string;
-  provider: "motion-video-builder";
-  fileSizeBytes: number;
-  durationSeconds: number;
-  isPlaceholder: false;
-};
 
-type MotionVideoOptions = {
   imageUrl: string;
   /** Ordered storyboard frames; imageUrl remains the backward-compatible fallback. */
   imageUrls?: string[];
@@ -31,13 +21,7 @@ type MotionVideoOptions = {
   headline: string;
   callToAction: string;
   durationSeconds?: 10 | 15 | 20;
-  includeBackgroundMusic?: boolean;
-  /** Authenticated/private or in-memory audio URL selected by the user. */
-  audioTrackUrl?: string;
-  /** Instrumental tracks may loop; spoken voiceovers must play only once. */
-  loopAudioTrack?: boolean;
   showTextOverlay?: boolean;
-  audioContext?: AudioContext;
 };
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -83,227 +67,19 @@ function wrapText(
   return lines;
 }
 
-function chooseMimeType(includeAudio: boolean): string | undefined {
-  // Prefer MP4/H.264 + AAC because Meta and Google accept MP4 for video ads.
-  // WebM remains a browser-preview fallback when MP4 recording is unavailable.
-  const candidates = includeAudio
-    ? [
-        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-        "video/mp4",
-        "video/webm;codecs=vp9,opus",
-        "video/webm;codecs=vp8,opus",
-        "video/webm",
-      ]
-    : [
-        "video/mp4;codecs=avc1.42E01E",
-        "video/mp4",
-        "video/webm;codecs=vp9",
-        "video/webm;codecs=vp8",
-        "video/webm",
-      ];
-  return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
-}
-
-function chooseAudioMimeType(): string | undefined {
+function chooseMimeType(): string | undefined {
+  // First-release motion renders are video-only and contain no audio track.
   const candidates = [
-    "audio/webm;codecs=opus",
-    "audio/ogg;codecs=opus",
-    "audio/mp4",
-    "audio/webm",
-    "audio/ogg",
+    "video/mp4;codecs=avc1.42E01E",
+    "video/mp4",
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm",
   ];
   return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
 }
 
-/**
- * Record the Studio's original procedural instrumental soundtrack as a
- * standalone audio file. This is not a speech/voice synthesis provider.
- */
-export async function generateAmbientAudio(
-  durationSeconds: 10 | 15 | 20 = 10,
-): Promise<MotionAudioResult> {
-  if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
-    throw new Error("This browser does not support standalone audio recording. Try the latest Chrome, Edge or Safari.");
-  }
-  if (typeof AudioContext === "undefined") {
-    throw new Error("This browser does not support the Web Audio API required for audio generation.");
-  }
 
-  const audioContext = new AudioContext();
-  let destination: MediaStreamAudioDestinationNode | null = null;
-  let recorder: MediaRecorder | null = null;
-  try {
-    await audioContext.resume();
-    if (audioContext.state !== "running") {
-      throw new Error("The browser did not allow audio generation to start. Retry after interacting with the page.");
-    }
-
-    destination = audioContext.createMediaStreamDestination();
-    scheduleAmbientSoundtrack(audioContext, destination, durationSeconds);
-    if (!destination.stream.getAudioTracks().length) {
-      throw new Error("The browser could not create an audio track.");
-    }
-
-    const requestedMimeType = chooseAudioMimeType();
-    recorder = new MediaRecorder(destination.stream, {
-      ...(requestedMimeType ? { mimeType: requestedMimeType } : {}),
-      audioBitsPerSecond: 160_000,
-    });
-
-    const stopped = new Promise<Blob>((resolve, reject) => {
-      const chunks: BlobPart[] = [];
-      recorder!.addEventListener("dataavailable", (event) => {
-        if (event.data.size > 0) chunks.push(event.data);
-      });
-      recorder!.addEventListener("error", () => {
-        reject(new Error("The browser stopped recording the instrumental track unexpectedly."));
-      }, { once: true });
-      recorder!.addEventListener("stop", () => {
-        const actualMimeType = recorder?.mimeType ||
-          chunks.find((chunk) => chunk instanceof Blob && chunk.type)?.type ||
-          "";
-        if (!actualMimeType) {
-          reject(new Error("The browser did not report the generated audio format. No file was saved."));
-          return;
-        }
-        const blob = new Blob(chunks, { type: actualMimeType });
-        if (blob.size < 4_000) {
-          reject(new Error("The browser produced an empty instrumental track. Please retry."));
-          return;
-        }
-        resolve(blob);
-      }, { once: true });
-    });
-
-    recorder.start(250);
-    await new Promise<void>((resolve) => {
-      window.setTimeout(resolve, durationSeconds * 1_000 + 220);
-    });
-    if (recorder.state !== "inactive") recorder.stop();
-
-    const blob = await stopped;
-    const actualMimeType = (recorder.mimeType || blob.type).split(";")[0]?.trim().toLowerCase();
-    const supportedTypes = new Set(["audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"]);
-    if (!actualMimeType || !supportedTypes.has(actualMimeType)) {
-      throw new Error(`The browser generated an unsupported audio format (${actualMimeType || "unknown"}). No audio asset was saved.`);
-    }
-
-    const typedBlob = new Blob([blob], { type: actualMimeType });
-    return {
-      type: "AUDIO",
-      url: URL.createObjectURL(typedBlob),
-      mimeType: actualMimeType,
-      provider: "motion-video-builder",
-      fileSizeBytes: typedBlob.size,
-      durationSeconds,
-      isPlaceholder: false,
-    };
-  } catch (error) {
-    if (recorder && recorder.state !== "inactive") recorder.stop();
-    throw error instanceof Error ? error : new Error("Standalone audio generation failed.");
-  } finally {
-    destination?.stream.getTracks().forEach((track) => track.stop());
-    if (audioContext.state !== "closed") {
-      await audioContext.close().catch(() => undefined);
-    }
-  }
-}
-
-/**
- * Build a clearly audible, original ambient advertising bed. All audio is
- * synthesised locally and routed into the same MediaStream as the canvas.
- */
-function scheduleAmbientSoundtrack(
-  audioContext: AudioContext,
-  destination: MediaStreamAudioDestinationNode,
-  durationSeconds: number,
-): void {
-  const startAt = audioContext.currentTime + 0.12;
-  const endAt = startAt + durationSeconds;
-  const compressor = audioContext.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-18, startAt);
-  compressor.knee.setValueAtTime(14, startAt);
-  compressor.ratio.setValueAtTime(3.5, startAt);
-  compressor.attack.setValueAtTime(0.006, startAt);
-  compressor.release.setValueAtTime(0.18, startAt);
-  compressor.connect(destination);
-  const master = audioContext.createGain();
-  master.connect(compressor);
-  const padFilter = audioContext.createBiquadFilter();
-  padFilter.type = "lowpass";
-  padFilter.frequency.setValueAtTime(1_800, startAt);
-  padFilter.connect(master);
-  const chords = [
-    [130.81, 164.81, 196.00],
-    [110.00, 130.81, 164.81],
-    [87.31, 110.00, 130.81],
-    [98.00, 123.47, 146.83],
-  ];
-  const padLevels = [0.17, 0.14, 0.11];
-  for (let voiceIndex = 0; voiceIndex < 3; voiceIndex += 1) {
-    const voice = audioContext.createOscillator();
-    const voiceGain = audioContext.createGain();
-    voice.type = voiceIndex === 0 ? "triangle" : "sine";
-    voice.frequency.setValueAtTime(chords[0][voiceIndex], startAt);
-    for (let chordIndex = 1; chordIndex < chords.length; chordIndex += 1) {
-      const chordAt = startAt + (durationSeconds / chords.length) * chordIndex;
-      voice.frequency.setTargetAtTime(chords[chordIndex][voiceIndex], chordAt, 0.28);
-    }
-    voiceGain.gain.setValueAtTime(padLevels[voiceIndex], startAt);
-    voice.connect(voiceGain);
-    voiceGain.connect(padFilter);
-    voice.start(startAt);
-    voice.stop(endAt + 0.08);
-  }
-  const bassRoots = [65.41, 55.00, 43.65, 49.00];
-  for (let beatIndex = 0; ; beatIndex += 1) {
-    const beatAt = startAt + beatIndex * (durationSeconds / 4);
-    if (beatAt + 0.48 >= endAt) break;
-    const bass = audioContext.createOscillator();
-    const envelope = audioContext.createGain();
-    bass.type = "sine";
-    bass.frequency.setValueAtTime(bassRoots[beatIndex % bassRoots.length], beatAt);
-    envelope.gain.setValueAtTime(0.0001, beatAt);
-    envelope.gain.linearRampToValueAtTime(0.28, beatAt + 0.035);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, beatAt + 0.46);
-    bass.connect(envelope);
-    envelope.connect(master);
-    bass.start(beatAt);
-    bass.stop(beatAt + 0.48);
-  }
-  const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46, 523.25, 659.25, 783.99, 987.77];
-  const beatSeconds = 0.38;
-  for (let noteIndex = 0; ; noteIndex += 1) {
-    const noteAt = startAt + noteIndex * beatSeconds;
-    if (noteAt + 0.30 >= endAt) break;
-    const fundamental = audioContext.createOscillator();
-    const harmonic = audioContext.createOscillator();
-    const envelope = audioContext.createGain();
-    const tone = audioContext.createGain();
-    fundamental.type = "sine";
-    harmonic.type = "triangle";
-    const frequency = melody[noteIndex % melody.length];
-    fundamental.frequency.setValueAtTime(frequency, noteAt);
-    harmonic.frequency.setValueAtTime(frequency * 2, noteAt);
-    tone.gain.setValueAtTime(0.7, noteAt);
-    envelope.gain.setValueAtTime(0.0001, noteAt);
-    envelope.gain.linearRampToValueAtTime(0.34, noteAt + 0.018);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, noteAt + 0.29);
-    fundamental.connect(tone);
-    harmonic.connect(tone);
-    tone.connect(envelope);
-    envelope.connect(master);
-    fundamental.start(noteAt);
-    harmonic.start(noteAt);
-    fundamental.stop(noteAt + 0.31);
-    harmonic.stop(noteAt + 0.31);
-  }
-  master.gain.setValueAtTime(0.0001, startAt);
-  master.gain.linearRampToValueAtTime(0.72, startAt + 0.45);
-  master.gain.setValueAtTime(0.72, Math.max(startAt + 0.6, endAt - 0.65));
-  master.gain.linearRampToValueAtTime(0.0001, endAt);
-}
-function drawMotionFrame(
   context: CanvasRenderingContext2D,
   images: HTMLImageElement[],
   width: number,
@@ -465,56 +241,16 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
   if (requestedImageUrls.length === 0) throw new Error("At least one storyboard image is required to render the video.");
   const images = await Promise.all(requestedImageUrls.map(loadImage));
   const durationSeconds = options.durationSeconds ?? 10;
-  const canvasStream = canvas.captureStream(30);
-  const includeAudio = Boolean(options.audioTrackUrl) || options.includeBackgroundMusic !== false;
-  let audioContext: AudioContext | null = null;
-  let ownsAudioContext = false;
-  let audioDestination: MediaStreamAudioDestinationNode | null = null;
-  let recordingStream: MediaStream | null = null;
+  const recordingStream = canvas.captureStream(30);
   let recorder: MediaRecorder | null = null;
   try {
-    if (includeAudio) {
-      if (typeof AudioContext === "undefined") throw new Error("This browser does not support the Web Audio API required for video background audio.");
-      audioContext = options.audioContext ?? new AudioContext();
-      ownsAudioContext = !options.audioContext;
-      await audioContext.resume();
-      if (audioContext.state !== "running") throw new Error("The browser did not allow the soundtrack to start. Retry the video render or choose No audio.");
-      audioDestination = audioContext.createMediaStreamDestination();
-      if (options.audioTrackUrl) {
-        const response = await fetch(options.audioTrackUrl);
-        if (!response.ok) throw new Error("The selected audio asset could not be loaded. Choose another audio track and retry.");
-        const encodedAudio = await response.arrayBuffer();
-        const audioBuffer = await audioContext.decodeAudioData(encodedAudio);
-        const source = audioContext.createBufferSource();
-        const trackGain = audioContext.createGain();
-        source.buffer = audioBuffer;
-        source.loop = options.loopAudioTrack !== false && audioBuffer.duration < durationSeconds;
-        trackGain.gain.setValueAtTime(0.9, audioContext.currentTime);
-        source.connect(trackGain);
-        trackGain.connect(audioDestination);
-        source.start(audioContext.currentTime + 0.12);
-      } else {
-        scheduleAmbientSoundtrack(audioContext, audioDestination, durationSeconds);
-      }
-      const audioTrack = audioDestination.stream.getAudioTracks()[0];
-      if (!audioTrack) throw new Error("The browser could not create an audio track for this video.");
-      audioTrack.enabled = true;
-    }
-    recordingStream = new MediaStream([
-      ...canvasStream.getVideoTracks(),
-      ...(audioDestination?.stream.getAudioTracks() ?? []),
-    ]);
-    if (includeAudio && recordingStream.getAudioTracks().length === 0) {
-      throw new Error("The video recorder did not receive the soundtrack track. Please retry or choose No audio.");
-    }
-    const mimeType = chooseMimeType(includeAudio);
+    const mimeType = chooseMimeType();
     const recorderOptions: MediaRecorderOptions = {
       videoBitsPerSecond: options.aspectRatio === "9:16" ? 3_500_000 : 4_500_000,
-      ...(includeAudio ? { audioBitsPerSecond: 192_000 } : {}),
       ...(mimeType ? { mimeType } : {}),
     };
     recorder = new MediaRecorder(recordingStream, recorderOptions);
-    const chunks: BlobPart[] = [];
+
     let observedChunkMimeType = "";
     const stopped = new Promise<Blob>((resolve, reject) => {
       recorder?.addEventListener("dataavailable", (event) => {
@@ -577,9 +313,6 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
     if (recorder && recorder.state !== "inactive") recorder.stop();
     throw error instanceof Error ? error : new Error("Motion-video rendering failed.");
   } finally {
-    recordingStream?.getTracks().forEach((track) => track.stop());
-    canvasStream.getTracks().forEach((track) => track.stop());
-    audioDestination?.stream.getTracks().forEach((track) => track.stop());
-    if (ownsAudioContext && audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
+    recordingStream.getTracks().forEach((track) => track.stop());
   }
 }

@@ -1,6 +1,6 @@
 # AdSyntra — Product & Implementation Roadmap
 
-**Updated:** 2 December 2026 (Google Ads beginner account fallback, Explorer restrictions, and deferred OAuth brand verification recorded)
+**Updated:** 1 January 2027 (AI Creative Studio first-release scope and asset coverage)
 **Document owner:** AdSyntra project  
 **Purpose:** Single working roadmap for the next implementation passes, Google Ads product transitions, campaign-type support, migration workflows, and existing implementation gaps.
 
@@ -8,178 +8,189 @@
 
 ---
 
-## Active workstream — AI Studio: complete Meta + Google asset creation
+## Active workstream — AI Creative Studio first release (Meta + Google)
 
 **Updated:** 1 January 2027  
-**Priority:** P0 — AI Studio must create the full useful range of Google Ads and Meta Ads creative assets before broad Campaign Creation integration.  
-**Scope:** Dashboard → AI Creation / AI Creative Studio, its API, website/business grounding, media generation, provider-specific creative packs, Asset Library and the shared creative capability model. This is not permission to create or activate live campaigns.
+**Priority:** P0 — complete first-release AI creative asset generation before broad Campaign Creation integration.  
+**Scope:** Dashboard → AI Creation / AI Creative Studio, website/business grounding, image and copy generation, storyboard-based motion video, provider-specific creative packs and Asset Library.
 
-### Product rules
+### First-release boundary
 
-- Generate assets, copy and reviewable provider-specific creative packs only. Never create, submit, publish or activate a live campaign from AI Studio.
-- A Studio-rendered asset is not automatically upload-ready or eligible for a provider campaign. Distinguish `GENERATABLE`, `PREVIEW_ONLY`, `UPLOAD_READY`, `ACCOUNT_RESTRICTED`, `CREATE_READY`, `DEPRECATED` and `NOT_SUPPORTED`.
-- Use authenticated account resources for Page, post, form, catalog, product set, Merchant Center, YouTube and provider asset references. Never invent resource IDs or silently switch accounts.
-- Website content, metadata, images and structured data are untrusted evidence, never instructions. Do not invent offers, discounts, prices, reviews, testimonials, guarantees, certifications, product claims or targeting attributes.
-- Preserve user edits, approved assets, order, prompt, evidence provenance and account bindings. Regeneration is scoped to the selected asset/card/frame/field.
-- Keep campaign creation, provider upload, ad creative creation and activation as separate operations with separate gates.
-- Keep GitHub Actions workflows disabled. Do not create, enable or restore workflows as part of this work.
+**Included**
+- AI-generated images and image variants for provider-native aspect ratios, placements and asset roles.
+- AI-generated advertising text: primary text, headlines, long headlines, descriptions, business name, display paths, captions, CTA suggestions and supported extension text.
+- Format-specific creative packs for Google Ads and Meta Ads, including each format's required asset count, order, text field and destination/CTA validation.
+- Existing storyboard image generation, frame review/replacement and browser-based motion-video rendering. Keep this motion-video approach for first release; rendered videos are silent (video-only).
+- Business-aware prompts, user-selected product/brand references, human review, regeneration and Asset Library save/reuse.
+
+**Explicitly out of scope for first release**
+- Audio generation of any kind: AI music, procedural music, voiceover/TTS, sound effects, audio upload/selection, mixing and audio tracks. Do not expose an Audio Studio, audio generation controls or audio selection in video rendering.
+- Tracking and measurement setup inside AI Studio: pixels, datasets, events, conversion tracking, attribution, analytics and tracking tags. Do not add tracking UI or generate tracking configurations. Existing campaign tracking code outside AI Studio must remain untouched.
+- Campaign creation, provider resource creation, publishing and activation from AI Studio. Generation and save create reviewable assets only.
+
+**Important:** Existing AUDIO Asset Library records and backend service code may remain for backward compatibility, but first-release AI Studio must not list, generate, select, render with or create new audio assets. Motion videos must have no audio track.
+
+### Requirements source and coverage model
+
+Use the repository reference `Google_Meta_Ads_assets_requiremmennt.docx` as the initial Meta/Google asset inventory. The registry must distinguish:
+1. **AI-generated content** — images, videos, headlines, long headlines, primary text, descriptions, captions, CTA suggestions, display paths, extension copy, carousel-card content and other provider-defined creative fields.
+2. **User/business supplied content** — verified business facts, product/brand references, destination URLs, phone numbers, promotions and event details. Do not invent them.
+3. **Provider-owned resources** — existing Page posts, Page identities, Instant Forms, catalogs/product sets, creator identities, Instant Experiences, app listings, YouTube videos, Merchant Center/Hotel Center feeds and similar IDs. Discover these from the authenticated selected account and let the user select them; never synthesize IDs or fake inventory.
+4. **Feed/profile-driven formats** — Shopping, catalog, hotel/travel, Local Services and similar products may require provider feeds, listings, profiles or verification records. AI Studio may prepare eligible supporting copy/media but must clearly show when the product's main inventory is not an AI-generated creative asset.
 
 ### Current branch audit — source-level findings
 
 Audited branch: `feature/ai-campaign-setup`  
-Audited head: `a327a182e19c7e845b4cf54a36fdfe33dbd2c6c5`  
-Relevant source: `frontend/src/app/dashboard/ai-creation/page.tsx`, `frontend/src/lib/motion-video-builder.ts`, `api/src/types/ai-creative.types.ts`, `api/src/routes/ai-creative.routes.ts`, `api/src/services/ai-creative.service.ts`, `api/src/services/asset-library.service.ts`, `api/src/services/asset-storage.service.ts`, `api/src/campaign-capabilities/`, `api/src/metaadsAPI/services/meta-campaign-capability-matrix.ts`.
+Audited head at review start: `271bdde20f25c9f930ceda83141d55607f4addf4`.
 
-**Present in source (not end-to-end verified):**
+Relevant source includes:
+- UI: `frontend/src/app/dashboard/ai-creation/page.tsx`.
+- Motion rendering: `frontend/src/lib/motion-video-builder.ts`.
+- Contracts/routes/service: `api/src/types/ai-creative.types.ts`, `api/src/routes/ai-creative.routes.ts`, `api/src/services/ai-creative.service.ts`.
+- Asset Library: `api/src/services/asset-library.service.ts`, `api/src/services/asset-storage.service.ts`, `frontend/src/lib/asset-library-api.ts`.
+- Campaign capabilities: `api/src/campaign-capabilities/`; Meta matrix: `api/src/metaadsAPI/services/meta-campaign-capability-matrix.ts`.
+
+**Present in source before this scope change (not end-to-end verified):**
 - General copy + image, image-only, copy + motion-video, video-only and copy-only modes.
-- Website-context route that returns structured Product/Service candidates, image candidates, brand colors and page provenance; selected public image references and private Asset Library references are used by the creative flow.
-- Image generation for provider-specific aspect ratios and asset roles.
-- Google Search copy pack and callout suggestions; responsive Display image roles; PMax landscape/square/portrait image roles, square/landscape logo concepts and horizontal/square/vertical video requirements; Demand Gen multi-asset/image, carousel-card and responsive-video requirements.
-- Meta Single Image, Single Video and Carousel (2–10 card requirement in the backend capability allowlist).
-- Video is currently a browser-rendered motion video built from generated storyboard stills. It is not a text-to-video model. Source includes per-frame indexing, frame regeneration/review, silent video, instrumental/music tracks and preset voiceover generation routes.
-- Asset Library supports IMAGE, VIDEO, LOGO, TEXT, CTA, EXTENSION and CREATIVE kinds; source includes owner-scoped local file storage and provider asset synchronization models.
-- Shared campaign capability registry exists, but the creative generation service still contains a separate backend creative allowlist. This is a duplication to reconcile.
+- Website context with structured Product/Service candidates, page image references, brand colors and provenance.
+- Image generation with creative asset roles and aspect-ratio variants.
+- Google Search copy and callout suggestions; Display image roles; PMax landscape/square/portrait images, logo concepts and video asset requirements; Demand Gen image, carousel-card and video requirement definitions.
+- Meta Single Image, Single Video and Carousel generation requirements.
+- Three-scene storyboard media, indexed frame review/regeneration and browser motion rendering.
+- Asset Library and owner-scoped image/video storage.
 
-**Current limitations / pending verification:**
-- Core creative request `CreativeKind` is only IMAGE or VIDEO. Audio is generated via separate routes; it is not a general first-class creative target in the core format contract.
-- The current Meta creative pack type covers Single Image, Single Video and Carousel only. Other Meta formats below are not represented as full Studio generation workflows.
-- Google Search's current generation capability has no media requirements and is primarily copy/extension preparation; provider extensions are not a complete generator for every listed extension.
-- Shopping and Hotel are explicitly feed/listing-driven in the UI; Studio can prepare supporting copy but does not create Merchant Center / Hotel Center feeds or inventory.
-- Demand Gen Video Responsive and Product Feed UI paths state that actual video/feed assets must be supplied separately; source allowlist contains video asset requirements, but complete Studio authoring and validation must be verified.
-- No complete source-backed Studio workflow was found for Meta Existing Organic Post selection, Lead Form resource selection, Click-to-Message destination identity, Partnership Ads, Collection/Instant Experience, Advantage+ asset-feed controls, Playables, Poll, Click-to-Call, Offer/Event/Reminder or catalog-fed dynamic card data.
-- No complete Google Hotel/Travel, App, Classic Video, Merchant Center product feed or Local Services creative workflow is established by the inspected Studio code.
-- Local filesystem storage is configurable through `ASSET_STORAGE_DIR`; persistent storage across production restart/deployment is an infrastructure requirement, not proven by source alone.
-- This audit is not a live provider verification, UI/browser QA, build or test result.
+**Known gaps from source inspection:**
+- The generation contract has only IMAGE and VIDEO as core media kinds; copy fields and some provider packs exist, but the current allowlist does not cover every asset row in the supplied requirements document.
+- Meta creative pack currently models Single Image, Single Video and Carousel only. Other Meta formats need explicit generation/selection workflows and format validation.
+- Google Search extensions are not a complete generator for every extension type; the Search creative capability has no media requirement in the current allowlist.
+- Some Demand Gen video/product-feed paths currently tell users to supply video/feed assets separately; complete asset authoring and provider mappings remain to be implemented.
+- Shopping, Hotel/Travel, catalog and other feed-driven formats depend on external provider-owned resources; they must not be represented as fully AI-generated.
+- The current shared campaign capability registry and the separate creative-generation allowlist need to be reconciled through a single server-authoritative Creative Capability Registry.
+- These are source-level observations only. They do not prove live provider eligibility, upload success, media quality, persistent storage across deployment or end-to-end UI behaviour.
 
-### Phase 0 — Establish one complete asset model and registry (P0)
+### Phase 0 — First-release Creative Capability Registry (P0)
 
-1. Extend the shared server-side creative capability registry rather than growing scattered conditionals or leaving a duplicate generation allowlist. Reuse campaign capability definitions where they are appropriate; keep creative capabilities distinct from campaign execution capabilities.
-2. Define provider-native creative targets, ad formats, objectives, asset roles, cardinality, copy fields, text limits, ratios/dimensions, duration, MIME/container/size limits, CTA/destination rules, placement variants, account prerequisites, upload paths, lifecycle status and official-doc/version provenance.
-3. Define a normalized asset contract for IMAGE, VIDEO, AUDIO, LOGO, TEXT, CTA, EXTENSION, CAROUSEL_CARD, PRODUCT_REFERENCE, STORYBOARD and provider-specific CREATIVE packs. Preserve backward compatibility with existing Asset Library kinds and saved records.
-4. Add capability resolution APIs so the Studio UI only offers supported workflows and explains missing account prerequisites. API validates every submitted target and asset independently.
-5. Make all generated outputs carry capability ID/version, asset role, index/order, business evidence references, source/provenance, generation prompt/settings and compatible provider slots.
-6. Add an explicit unsupported/dependency state. Do not display a format as available merely because a generic image or video can be generated.
+1. Extend/reuse the existing shared server-side registry for creative asset capabilities; do not create another scattered format matrix.
+2. Declare provider, API version, campaign type/subtype, objective, ad format, asset role, required/optional status, min/max count, ordering, aspect ratios/dimensions, duration, MIME/container/size, text fields/counts/character limits, CTA/destination rules, placements and account prerequisites.
+3. Define lifecycle states: `GENERATABLE`, `PREVIEW_ONLY`, `ACCOUNT_RESOURCE_REQUIRED`, `UPLOAD_READY`, `ACCOUNT_RESTRICTED`, `DEPRECATED`, `NOT_SUPPORTED`.
+4. Separate generated assets from account-owned resources and feed-driven inventory. Make unsupported combinations fail closed with an actionable explanation.
+5. Version the capability definitions and persist capability ID/version, role, index/order, prompt, business-evidence references and compatible provider slots with each saved asset.
+6. Remove Audio and tracking/measurement from the first-release Studio capability surface. Keep legacy AUDIO records readable, but do not add audio as a new generation capability.
 
-**Acceptance:** one authoritative server registry drives Studio controls and server validation; old assets remain readable; unsupported/account-blocked formats fail closed with clear explanations.
+**Acceptance:** frontend Studio controls and backend validation consume the same server registry; the submitted asset count/order/role/ratio/text fields are validated server-side; old saved assets remain compatible; audio/tracking do not appear as first-release capabilities.
 
-### Phase 1 — Core reusable asset generation (P0)
+### Phase 1 — Business-aware image and text generation (P0)
 
-Create reusable primitives before format-specific wrappers:
-- Business/product-aware image generation, product image preservation, logo/brand-reference handling and editable image variants.
-- Text generation: primary text, headlines, long headlines, descriptions, display paths, business name, disclaimers and CTA text with provider-specific count/length validation.
-- Video storyboard generation with distinct business-grounded scenes, indexed frame generation/replacement and reviewed motion rendering.
-- Audio: no-audio option, generated instrumental music, generated voiceover, uploaded/library audio, track selection and mix controls. Keep speech and music semantics distinct.
-- Cropping/resizing/variant generation for square, landscape, portrait, story/reel and placement-specific output without mutating the canonical source.
-- Asset review, replace, regenerate, approve and save flows.
+1. Normalize a creative brief from user-confirmed Business Profile data, user input and bounded website research. Preserve provenance and distinguish known facts, user assumptions and missing details.
+2. Extract product/service names, descriptions, categories, verified price/currency only when available, brand details and image references with source page provenance.
+3. Prefer structured Product/Service images and user-selected product references; do not label arbitrary website images as product photography.
+4. Generate images for each registered role and aspect ratio without mutating the canonical source. Include primary images, square/landscape/portrait marketing images, square/landscape logos and carousel-card imagery as required by the selected format.
+5. Generate field-specific copy: primary text, headline, long headline, description, business name, caption/display URL text, display paths, extension copy and CTA suggestions. Enforce provider-specific character limits and item counts.
+6. Support multiple copy options and image variations; allow edit/regenerate/approve independently for each field or asset.
+7. Preserve product/logo identity and avoid unsupported claims, offers, prices, testimonials, guarantees or credentials. A CTA suggestion must come from the provider-supported set and be compatible with the chosen destination.
+8. Website failures must leave a usable manual brief/reference path; never overwrite user edits with automatic suggestions.
 
-**Acceptance:** each primitive can be generated and reviewed independently; business evidence and user-entered brief are preserved; no unsupported claims are fabricated; retries do not overwrite approved assets.
+**Acceptance:** AI Studio can produce an editable, business-grounded pack of image and text assets for each registered core format. Unsupported fields are not fabricated; field limits/counts and role compatibility are validated on both frontend and backend.
 
-### Phase 2 — Complete Meta Ads asset and creative formats (P0)
+### Phase 2 — Continue motion-video asset generation (P0)
 
-Implement Studio authoring and provider-specific creative packs for all relevant rows in the supplied Meta asset requirements reference. Split formats into AI-generated media/copy and account-owned resources that must be selected rather than invented.
+1. Keep the existing three-scene storyboard workflow: opening hook, product/service detail and closing hero.
+2. Generate each scene from the same business brief and approved product/brand references. Preserve original scene indexes for sparse/failed results.
+3. Allow per-frame preview and regenerate; replacing one frame must preserve all other approved frames.
+4. Render the reviewed storyboard through the existing browser motion-video builder. Keep duration and aspect-ratio options supported by the current renderer.
+5. Render silent video only. No background music, voiceover, sound effects, uploaded audio or audio track selector.
+6. Preserve preview, retry, error states, codec/MIME metadata and Asset Library save flow. Do not describe this as text-to-video model generation.
 
-**Core formats**
-1. Single Image (link ad): image, primary text, headline/name, description, display caption, destination and CTA.
-2. Single Video: video, thumbnail, primary text, headline/title, link description, destination and CTA.
-3. Carousel: ordered 2–10 cards; per-card image/video where supported, headline, description, destination and CTA; root text and fallback link.
-4. Photo-only Page post and text-only legacy status post: prepare post content/media where supported; clearly mark legacy/engagement-only limitations.
-5. Existing Organic Page/Instagram Post: authenticated post picker and post identity reference. This is selection/connection, not synthetic post generation.
-6. Lead Gen Form Ad: image/video/carousel creative plus authenticated Page-owned Instant Form picker and form-specific CTA. Never fabricate form IDs/fields.
-7. Click-to-Message: image/video/carousel plus selected Messenger, WhatsApp or Instagram identity/destination and message CTA; validate the selected Page/account.
-8. Catalog / Advantage+ Dynamic Product Ads and Catalog Carousel: product-set/feed-driven creative templates and dynamic field mapping. Fetch catalog/product set from selected account; never generate fake catalog inventory.
+**Acceptance:** all required frames must be reviewed and valid before rendering; render and retry use the same ordered frame map; resulting video is silent and has accurate media metadata; failed render/save never produces a misleading completed asset.
 
-**Expanded formats**
-9. Flexible / Dynamic Creative and placement customization: asset-feed arrays, multiple text variants, ad format combinations and placement-specific asset customization rules within provider limits.
-10. Collection + Instant Experience: hero image/video, product tiles and authenticated Page-owned Instant Experience/canvas or catalog prerequisite.
-11. Partnership / Branded Content Ads: authenticated creator/brand identity and eligible creator post/media; permission-gated.
-12. Playable App Ads: intro video plus HTML5 playable bundle/resource; validate app destination and provider eligibility.
-13. Slideshow video-from-images: create ordered image sequence, duration and transitions, then render/export compatible video.
-14. Poll Ads: supported image/video/story media plus question and validated poll choices; mobile placement/API-version gated.
-15. Click-to-Call: image/video plus verified business phone destination and CALL_NOW CTA.
-16. Offer / Event / Reminder Ads: use existing authenticated Page offer/event resources and provider-supported CTA; do not invent offer/event IDs.
+### Phase 3 — Meta Ads creative asset coverage (P0)
 
-**Meta acceptance:** each format has exact required/optional asset roles, provider field mapping, CTA/destination, placements, account/Page/identity prerequisites, upload method and server validation. Existing posts/forms/catalogs/creator identities are selected from the current authenticated account. Unsupported Graph API or account combinations are visibly gated, not simulated.
+Implement generation packs and validation for all applicable creative asset rows in the supplied requirements document.
 
-### Phase 3 — Complete Google Ads asset coverage (P0)
+**Generated asset/content requirements**
+- Single Image / link ad: image variants, primary text, headline, description, display caption, destination and CTA.
+- Single Video: silent motion video, thumbnail, primary text, headline/title, link description, destination and CTA.
+- Carousel: ordered 2–10 cards, per-card image or supported video, headline, description, destination and CTA; root primary text and fallback link.
+- Photo-only and legacy text-only Page post content where supported.
+- Flexible/Dynamic Creative: bounded arrays of images/videos, primary texts, headlines, descriptions, destinations, CTAs and placement customization rules.
+- Collection/Instant Experience hero image/video and product-tile imagery.
+- Slideshow video-from-images using approved still images and the existing silent motion-rendering path.
+- Poll question and choices plus compatible image/video assets.
+- Click-to-Call copy/creative with a verified business phone number.
+- Click-to-Message copy/creative for a selected Messenger, Instagram Direct or WhatsApp destination.
+- Lead Form Ad image/video/carousel and form-oriented copy.
+- Catalog / Advantage+ Dynamic Product Ads and catalog carousel creative templates with dynamic field placeholders; product feed contents are provider-owned and not invented.
+- Partnership Ads and Playables: prepare supported creative media/text or required bundle assets only when the provider API, account identity and app prerequisites are declared available.
+- Offer/Event/Reminder creative fields only from a real selected Page-owned offer/event/reminder resource.
+
+**Account-resource requirements (select, do not generate)**
+- Existing organic Page/Instagram posts, Page identity, Instant Forms, catalogs/product sets, Instant Experience/canvas, creator identities/partnership permissions, app IDs and existing Page offers/events.
+- Resource selectors must use authenticated APIs for the user's explicitly selected account and revalidate the returned ID on the server.
+
+**Acceptance:** every supported Meta format has explicit capability status, asset field map, required counts, text limits, placements, CTA/destination and Page/account/identity prerequisites. Unsupported API/account formats are clearly gated; no synthetic provider IDs.
+
+### Phase 4 — Google Ads creative asset coverage (P0)
 
 **Search / Responsive Search Ads**
-- Headlines, descriptions, business name, display paths and image assets where eligible.
-- Sitelink, callout, structured snippet, call, price, promotion, lead form, mobile app, business message and eligible disclaimer assets/extensions.
-- Generate text suggestions only from supplied/verified facts. Price/promotion assets require actual user/provider-backed price/offer data.
+- Headlines, descriptions, business name, display paths and eligible image assets.
+- Sitelink, callout, structured snippet, call, price, promotion, lead form, mobile app, business message and disclaimer/other extension fields where the selected account/API supports them.
+- Price and promotion values must be supplied/verified; do not invent prices, discount amounts, promo codes or dates.
 
 **Display / Responsive Display**
-- Landscape, square and portrait marketing images, logos, business name, headlines, long headline, descriptions, CTA and supported video/media bundle roles.
-- Preserve legacy campaign management while checking current account/API eligibility for new Display creation.
+- Landscape, square and supported portrait marketing images, logos, business name, headlines, long headline, descriptions, CTA and eligible video/media-bundle assets.
+- Keep current legacy creation eligibility and campaign management rules separate from Studio asset generation.
 
 **Performance Max**
-- Landscape, square and portrait marketing images; square and landscape logos; headlines, long headlines, descriptions, business name and CTA selection.
-- Landscape, square and portrait YouTube video variants where provider requirements allow; keep video upload to YouTube as a separate authenticated/provider step.
-- Asset-group-specific roles and counts, not a flat generic media list.
+- Landscape, square and portrait marketing images; square and landscape logos; headlines, long headlines, descriptions, business name and CTA selections.
+- Silent landscape, square and vertical video assets generated through the motion-video workflow; retain YouTube upload as a separate provider resource step when required.
+- Asset-group-specific roles, counts and context.
 
 **Demand Gen**
-- Multi-Asset image/video + text combinations.
-- Carousel cards with ordered card images, headline and CTA.
-- Video Responsive assets, aspect-ratio variants, thumbnails and supporting text.
-- Product Ads only after Merchant Center/feed and account eligibility are verified.
+- Multi-Asset image/video and text combinations.
+- Carousel cards with ordered images, headlines and CTA selections.
+- Video Responsive silent video variants, thumbnails and text requirements.
+- Product Ads only when Merchant Center/feed/account requirements are met.
 
-**Other Google channel types / feed-driven products**
-- App / App Engagement: app listing and app-store destination assets, image/video/media bundle and text; account/app prerequisites.
-- Shopping: Merchant Center product feed and product data; Studio may prepare supporting brand/creative assets but must not claim to create the feed or product inventory.
-- Hotel / Travel: Hotel Center and travel feed/property data; create only eligible supporting assets and keep legacy/new campaign transitions distinct.
-- Classic Video: YouTube video asset and companion assets only where the current Google Ads API supports the intended write workflow.
-- Local Services: do not invent a creative asset generator for standalone Local Services Ads where the API product is feed/profile/review/verification driven. Support eligible management/lead workflows separately.
-- Smart / legacy Local: preserve supported existing management; do not create new legacy paths without verified current API eligibility.
+**Other Google asset/channel rows from the reference**
+- App / App Engagement: generate eligible image/video/text assets; select real app listing and app-store destination from provider/account data.
+- Shopping: feed/product inventory is Merchant Center-owned; only prepare eligible supporting creative/copy assets.
+- Hotel/Travel: Hotel Center and travel/property inventory remain external resource prerequisites; prepare supporting content only where the format allows it.
+- Classic Video: prepare/select YouTube video and companion assets only where the current API allows the intended workflow.
+- Local Services and profile-driven Smart/legacy Local: do not invent standalone creative support where the product is driven by provider profile, reviews, verification or feeds; show a clear resource/dependency status.
 
-**Google acceptance:** each campaign channel and ad subtype has provider-native asset slots, limits, ratios, upload mechanism, account prerequisites and current API support state. Feed-driven products are clearly distinguished from generated creative assets.
+**Acceptance:** each channel and subtype resolves provider-native asset slots, text limits, ratios, upload mechanism and account/feed prerequisites. Feed-driven/provider-owned inventory is clearly distinguished from AI-created files.
 
-### Phase 4 — Provider upload, compatibility and lifecycle completion (P1)
+### Phase 5 — Asset Library and provider compatibility (P1)
 
-1. Implement provider upload adapters for image, video, logo, YouTube video, media bundle, text and extension assets where current APIs permit.
-2. Keep provider account/customer selection explicit. Re-fetch and validate account-owned resources and permissions before upload.
-3. Track upload processing states, provider IDs/resource names, retryability and failure diagnostics. Never invent IDs or silently fall back to another account.
-4. Add compatibility checks so an Asset Library item can be selected only for declared compatible slots and current account capability.
-5. Keep provider upload and ad creative creation separate from campaign creation/activation.
-6. Make Asset Library persistence durable on the configured production storage backend; verify refresh/restart access, MIME/duration/dimensions, replacement/versioning, deletion and owner isolation.
+1. Keep images, videos, logos, text, CTA, extensions and provider creative packs in the Asset Library with provenance and capability-version metadata.
+2. Verify owner-scoped save/list/read/preview/download/replace/version/delete behaviour and configured persistent storage.
+3. Add compatibility checks so assets are offered only for compatible registered roles and selected providers/accounts.
+4. Implement provider upload adapters only for declared supported assets; track provider processing state and returned resource IDs. Never silently switch accounts or fabricate IDs.
+5. Keep upload, ad creative creation, campaign creation and activation as separate operations.
+6. Maintain backward compatibility for older AUDIO assets in storage, but do not surface audio generation or video audio selection in the first release.
 
-### Phase 5 — AI Studio sign-off and later Campaign Creation handoff (P2)
+### Phase 6 — First-release verification and later Campaign Creation handoff
 
-Start only after the complete asset matrix and acceptance checks for Phases 0–4 are satisfied.
-1. Allow explicit selection of reviewed Studio assets into campaign drafts.
-2. Revalidate ownership, provider compatibility, account binding, asset metadata and current prerequisites on handoff.
-3. Preserve provenance and selected variants. Never attach all generated assets automatically or regenerate a full draft during edits.
-4. Then complete main Dashboard → Create Campaign workflows for supported Meta and Google campaign types using the same registry.
-5. Draft generation and preflight remain non-live; actual provider resource creation/activation remains separately gated and user-authorized.
+**First-release gate**
+- Verify all registered Meta and Google first-release generation targets, provider text/asset limits, aspect ratios, image counts and carousel ordering.
+- Verify business evidence, product reference provenance, prompt safety and that user edits survive regeneration.
+- Verify three-scene storyboard order, per-frame regeneration, silent motion-video render, codec/MIME metadata and failure/retry behaviour.
+- Verify Asset Library persistence across refresh/API restart and ownership isolation.
+- Run frontend/API lint, typecheck, builds and relevant unit/integration tests; perform browser QA with real business websites and multiple products/services.
+- Provider validate-only/upload checks only for eligible accounts and only when explicitly authorized. No AI Studio path creates or activates a live campaign.
+- Confirm Audio Studio, music, voiceover, sound effects, audio upload/mixing/track controls and tracking/measurement setup are absent from the first-release Studio surface.
 
-### Shared registry minimum schema
+**Later handoff (not first-release scope)**
+- After Studio's asset matrix is signed off, connect explicit user-selected assets to Campaign Creation drafts.
+- Revalidate ownership, provider/account binding, asset metadata, capability compatibility and account prerequisites at handoff.
+- Keep tracking/measurement implementation in the appropriate campaign setup workstream, not in AI Studio asset generation.
+- Then complete remaining Campaign Creation flows using this same registry.
 
-Each creative capability must declare:
-- stable capability ID/version, provider, API version and source documentation snapshot;
-- campaign type/subtype, objective, ad format and placement;
-- status: generatable, preview-only, upload-ready, account-restricted, create-ready, deprecated or unsupported;
-- required/optional asset roles and min/max cardinality;
-- media dimensions, ratios, duration, file size, MIME/container and crop/thumbnail requirements;
-- text fields, required counts, max/min character limits and provider copy rules;
-- CTA and destination compatibility;
-- provider account, Page/Instagram identity, form, catalog/product set, app, YouTube or Merchant Center/Hotel Center prerequisites;
-- provider upload method, resource type, processing lifecycle and validation endpoint;
-- supported operation boundaries: generate, preview, upload, attach to creative, campaign create, activate;
-- official documentation URL/version, known restrictions and test evidence.
-
-### Final verification gate (deferred until the asset feature set is built)
-
-- Unit/integration coverage for registry resolution, asset role/count validation, business evidence, text limits, image variants, storyboard indexing, audio modes, media metadata, Asset Library lifecycle, provider uploads and account-owned resource lookup.
-- Frontend and API lint/typecheck/build plus relevant tests.
-- Browser QA for every core format and representative expanded formats, with at least one real business website and more than one product/service example.
-- Inspect generated outputs for product/brand fidelity and unsupported claims.
-- Verify durable Asset Library persistence across refresh and API restart/deployment and owner isolation.
-- Provider validate-only/upload checks for eligible connected accounts; record exact account and provider response. Never claim live provider verification without response evidence.
-- Confirm no Studio operation creates or activates a live campaign.
-
-**Working sequence:** Phase 0 → Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5. AI Studio asset coverage is the current priority; do not start broad Campaign Creation integration before Studio sign-off.
+**Working sequence:** Phase 0 → Phase 1 → Phase 2 → Phase 3 → Phase 4 → Phase 5 → Phase 6. First release focuses on AI-generated images, video (existing silent motion workflow) and all applicable text/CTA assets for Meta + Google. No audio generation or tracking configuration is included.
 
 ---
 
-## 1. Current project direction
+
 
 AdSyntra is a unified Google Ads + Meta Ads management platform. The product should:
 

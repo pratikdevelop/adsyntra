@@ -91,6 +91,7 @@ class AiCreativeDependencyError extends Error {
         message: string,
         readonly statusCode: number,
         readonly code: string,
+        readonly retryAfterSeconds?: number,
     ) {
         super(message);
         this.name = "AiCreativeDependencyError";
@@ -2500,6 +2501,7 @@ function generateImageQueued(
                     `Image generation is paused after a provider timeout. Try again in about ${retryAfterSeconds} seconds.`,
                     503,
                     "AI_IMAGE_PROVIDER_COOLDOWN",
+                    retryAfterSeconds,
                 );
             }
             // Fail before charging quota if the external provider is not configured.
@@ -2702,6 +2704,7 @@ async function generateImage(
                     : "Image generation is temporarily unavailable. Please retry.",
                 503,
                 timedOut ? "AI_IMAGE_PROVIDER_TIMEOUT" : "AI_IMAGE_PROVIDER_FAILED",
+                timedOut ? Math.ceil(POLLINATIONS_TIMEOUT_COOLDOWN_MS / 1000) : undefined,
             );
         }
 

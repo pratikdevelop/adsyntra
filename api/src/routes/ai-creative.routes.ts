@@ -106,6 +106,24 @@ function classifyCreativeError(
     const statusCode = error && typeof error === "object" && "statusCode" in error
         ? Number((error as { statusCode?: unknown }).statusCode)
         : 0;
+    const providerErrorCode =
+        error && typeof error === "object" && "code" in error && typeof error.code === "string"
+            ? error.code
+            : "";
+    if (
+        statusCode === 503 &&
+        (providerErrorCode === "AI_IMAGE_PROVIDER_TIMEOUT" ||
+            providerErrorCode === "AI_IMAGE_PROVIDER_COOLDOWN")
+    ) {
+        return {
+            category: "PROVIDER",
+            statusCode: 503,
+            code: providerErrorCode,
+            // These two errors are created locally and contain no provider payload,
+            // prompt, reference URL or credential.
+            message,
+        };
+    }
     if (
         error instanceof AiModelError ||
         statusCode === 429 ||

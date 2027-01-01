@@ -72,8 +72,7 @@ import {
     AiModelError,
     getAiTextModel,
 } from "../ai/ai-model.adapter.js";
-import { executeAiTask } from "../ai/ai-gateway.js";
-import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
+import { executeAiTask, executeExternalAiTask } from "../ai/ai-gateway.js";
 // LEGACY VIDEO PROVIDERS (Gemini / NVIDIA Cosmos) are intentionally not imported.
 // See ai-video-creation.ts to reactivate them in a future provider milestone.
 const MOTION_VIDEO_PROVIDER = "motion-video-builder";
@@ -1213,6 +1212,7 @@ interface CampaignAssetGenerationResult {
 }
 
 export async function generateOnboardingCampaignAssets(input: {
+    userId: string;
     prompt: string;
     productHint?: string;
     businessName: string;
@@ -1268,6 +1268,7 @@ export async function generateOnboardingCampaignAssets(input: {
 
     return generateCampaignAssets({
         generationId: makeGenerationId(),
+        userId: input.userId,
         prompt: request.prompt,
         productHint: input.productHint,
         businessName: input.businessName,
@@ -1280,6 +1281,7 @@ export async function generateOnboardingCampaignAssets(input: {
 
 async function generateCampaignAssets(input: {
     generationId: string;
+    userId: string;
     prompt: string;
     productHint?: string;
     brandContext?: CreativeBrandContext;
@@ -1431,6 +1433,8 @@ async function generateCampaignAssets(input: {
                                 request.aspectRatio,
                                 (seed + sceneIndex * 1_000_033) % 2_147_483_647,
                                 input.brandContext?.referenceImageUrls,
+                                input.userId,
+                                `${input.generationId}:${request.capabilityId}:${request.requirementId}:${assetIndex}:storyboard:${sceneIndex + 1}`,
                             )),
                         );
                         const frameErrors: string[] = [];
@@ -1459,6 +1463,8 @@ async function generateCampaignAssets(input: {
                             request.aspectRatio,
                             seed,
                             input.brandContext?.referenceImageUrls,
+                            input.userId,
+                            `${input.generationId}:${request.capabilityId}:${request.requirementId}:${assetIndex}:image`,
                         );
                     }
 
@@ -2336,11 +2342,40 @@ function generateImageQueued(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
     seed: number,
-    referenceImageUrls?: string[],
+    referenceImageUrls: string[] | undefined,
+    userId: string,
+    requestId: string,
 ): Promise<GeneratedMedia> {
     const task = pollinationsQueue.then(async () => {
         try {
-            return await generateImage(prompt, aspectRatio, seed, referenceImageUrls);
+            // Development placeholders and unsupported providers do not call an external AI service.
+            if (IMAGE_PROVIDER !== "pollinations") {
+                return await generateImage(prompt, aspectRatio, seed, referenceImageUrls);
+            }
+            // Fail before charging quota if the external provider is not configured.
+            requirePollinationsKey();
+            const { width, height } = toImageDimensions(aspectRatio);
+            return await executeExternalAiTask({
+                taskId: "ai-creative.image",
+                userId,
+                requestId,
+                model: POLLINATIONS_MODEL,
+                input: {
+                    prompt,
+                    model: POLLINATIONS_MODEL,
+                    aspectRatio,
+                    width,
+                    height,
+                    referenceImageUrls: referenceImageUrls?.slice(0, 3) ?? [],
+                },
+                metadata: {
+                    aspectRatio,
+                    width,
+                    height,
+                    referenceImageCount: Math.min(referenceImageUrls?.length ?? 0, 3),
+                },
+                run: () => generateImage(prompt, aspectRatio, seed, referenceImageUrls),
+            });
         } finally {
             await new Promise<void>((resolve) => {
                 setTimeout(resolve, IMAGE_REQUEST_DELAY);
@@ -2392,14 +2427,6 @@ async function generateImage(
             "AI_IMAGE_PROVIDER_UNAVAILABLE",
         );
     }
-
-    assertAiTaskInputCompliant("ai-creative.image", {
-        prompt,
-        model: POLLINATIONS_MODEL,
-        aspectRatio,
-        width,
-        height,
-    });
 
     const apiKey = requirePollinationsKey();
 
@@ -2503,18 +2530,9 @@ async function generateImage(
         };
     } catch (error) {
         if (axios.isAxiosError(error)) {
-            const responseData = error.response?.data;
-
-            const responseText = Buffer.isBuffer(responseData)
-                ? responseData.toString("utf8").slice(0, 1000)
-                : typeof responseData === "string"
-                    ? responseData.slice(0, 1000)
-                    : JSON.stringify(responseData ?? "");
-
             console.error("POLLINATIONS API FAILED:", {
                 status: error.response?.status,
-                message: error.message,
-                response: responseText,
+                errorCode: error.code ?? "POLLINATIONS_REQUEST_FAILED",
             });
 
             throw new AiCreativeDependencyError(
@@ -2524,7 +2542,9 @@ async function generateImage(
             );
         }
 
-        console.error("POLLINATIONS IMAGE GENERATION FAILED:", error);
+        console.error("POLLINATIONS IMAGE GENERATION FAILED:", {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+        });
 
         throw error;
     }
@@ -2896,6 +2916,8 @@ export async function generateCreativeVariations(
                                 aspectRatio,
                                 (Date.now() + index * 100_003 + sceneIndex * 1_000_033 + 20_000) % 2_147_483_647,
                                 brandContext?.referenceImageUrls,
+                                userId,
+                                `${generationId}:variation:${index + 1}:storyboard:${sceneIndex + 1}`,
                             )),
                         );
                         const sceneErrors: string[] = [];
@@ -2948,6 +2970,8 @@ export async function generateCreativeVariations(
                         aspectRatio,
                         seed,
                         brandContext?.referenceImageUrls,
+                        userId,
+                        `${generationId}:variation:${index + 1}:primary-image`,
                     );
                 }
 
@@ -2987,6 +3011,8 @@ export async function generateCreativeVariations(
                         googleAspectRatio,
                         (Date.now() + index + 10_000) % 2_147_483_647,
                         brandContext?.referenceImageUrls,
+                        userId,
+                        `${generationId}:variation:${index + 1}:google-image`,
                     );
 
                     console.log(
@@ -3194,6 +3220,7 @@ export async function generateCreativeVariations(
 
     const campaignAssetResult = await generateCampaignAssets({
         generationId,
+        userId,
         prompt,
         productHint: brandContext?.productHint,
         brandContext,

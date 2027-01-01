@@ -100,6 +100,8 @@ export interface DailyAiQuotaOptions {
   defaultLimit: number;
   store?: AiUsageStore;
   now?: () => Date;
+  /** Fail closed when a provider call must not bypass quota enforcement. */
+  failClosed?: boolean;
 }
 
 export interface DailyAiQuotaResult {
@@ -139,10 +141,16 @@ export async function checkDailyAiQuota(
   const current = (options.now ?? (() => new Date()))();
   const { key, limit } = getDailyQuotaKey(userId, options, current);
   try {
+    if (!store.get && options.failClosed) {
+      throw new Error("AI usage quota store does not support reads.");
+    }
     const used = store.get ? await store.get(key) : 0;
     return { allowed: used < limit, limit, used };
   } catch (error) {
-    console.error("[AI usage] Daily quota check failed:", error);
+    console.error("[AI usage] Daily quota check failed:", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (options.failClosed) throw new Error("AI usage quota storage is unavailable.");
     return { allowed: true, limit, used: 0 };
   }
 }
@@ -183,7 +191,10 @@ export async function consumeDailyAiQuota(userId: string, options: DailyAiQuotaO
     );
     return { allowed: used <= limit, limit, used };
   } catch (error) {
-    console.error("[AI usage] Daily quota check failed:", error);
+    console.error("[AI usage] Daily quota increment failed:", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (options.failClosed) throw new Error("AI usage quota storage is unavailable.");
     return { allowed: true, limit, used: 0 };
   }
 }

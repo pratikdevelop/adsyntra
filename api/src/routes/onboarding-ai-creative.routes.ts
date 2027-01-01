@@ -550,6 +550,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     }> = [];
     if (assetRequests.length > 0) {
       const generatedAssets = await generateOnboardingCampaignAssets({
+        userId: clerkUserId,
         prompt,
         productHint: productOrService || undefined,
         businessName: profile.businessName,

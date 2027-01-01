@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-test("preview creative studio has no preview-load generation effect", () => {
+test("preview creative studio automatically triggers single-run creative generation when platforms exist", () => {
   const source = readFileSync(new URL("./ai-creative-studio.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /initialRequestStarted|void generateCreative\(\);\s*\n\s*\}, \[generateCreative/);
+  assert.match(source, /initialRequestStarted\.current/);
+  assert.match(source, /void generateCreative\(\);/);
+  assert.match(source, /canAutoGenerate/);
   assert.match(source, /const \[generating, setGenerating\] = useState\(false\)/);
 });
 

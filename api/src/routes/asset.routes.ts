@@ -410,6 +410,22 @@ function parsePlatformTargets(
 /* Google creative pack parser                                                */
 /* -------------------------------------------------------------------------- */
 
+function isValidHttpUrl(value: string): boolean {
+  if (!value || value.trim() !== value) return false;
+
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0 &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 function parseGooglePack(
   value: unknown,
 ): GoogleCreativePackRecord | undefined {
@@ -463,7 +479,7 @@ function parseGooglePack(
     pack.formatLabel.length > 200 ||
     !isString(pack.finalUrl) ||
     pack.finalUrl.length > 2048 ||
-    !/^https?:\/\//i.test(pack.finalUrl) ||
+    !isValidHttpUrl(pack.finalUrl) ||
     !isStringArray(pack.headlines) ||
     !isStringArray(pack.longHeadlines) ||
     !isStringArray(pack.descriptions) ||
@@ -480,12 +496,12 @@ function parseGooglePack(
      (
       !isString(pack.imageUrl) ||
       pack.imageUrl.length > 2048 ||
-      !/^https?:\/\//i.test(pack.imageUrl)
+      !isValidHttpUrl(pack.imageUrl)
     )
     )
   ) {
     throw new AssetLibraryServiceError(
-      "googlePack must contain text fields only. Do not send Base64/data URLs; upload media through POST /api/assets/upload. imageUrl, when supplied, must be an HTTP(S) URL no longer than 2048 characters.",
+      "googlePack must contain text fields only. finalUrl and imageUrl (when supplied) must be valid HTTP(S) URLs without embedded credentials and no longer than 2048 characters. Do not send Base64/data URLs; upload media through POST /api/assets/upload.",
     );
   }
 

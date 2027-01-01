@@ -12,6 +12,7 @@ import {
   uploadAsset,
   type LibraryAsset,
 } from "@/lib/asset-library-api";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 import {
   renderMotionVideo,
 } from "@/lib/motion-video-builder";
@@ -246,6 +247,73 @@ type CreativeVariation = {
   status?: "GENERATED" | "APPROVED" | "SAVED" | "FAILED";
 };
 
+function getCreativeVariationCopyValidationErrors(
+  variation: CreativeVariation,
+): string[] {
+  const errors: string[] = [];
+  if (variation.headline.length > 40) {
+    errors.push("Main headline must be 40 characters or fewer.");
+  }
+  if (variation.primaryText.length > 500) {
+    errors.push("Primary text must be 500 characters or fewer.");
+  }
+  if (variation.callToAction.length > 25) {
+    errors.push("Call to action must be 25 characters or fewer.");
+  }
+
+  if (variation.googlePack) {
+    const headlineLimit =
+      variation.googlePack.campaignType === "DEMAND_GEN" ? 40 : 30;
+    variation.googlePack.headlines.forEach((value, index) => {
+      if (value.length > headlineLimit) {
+        errors.push(`Google headline ${index + 1} exceeds ${headlineLimit} characters.`);
+      }
+    });
+    variation.googlePack.longHeadlines.forEach((value, index) => {
+      if (value.length > 90) {
+        errors.push(`Google long headline ${index + 1} exceeds 90 characters.`);
+      }
+    });
+    variation.googlePack.descriptions.forEach((value, index) => {
+      if (value.length > 90) {
+        errors.push(`Google description ${index + 1} exceeds 90 characters.`);
+      }
+    });
+    if ((variation.googlePack.displayPath1?.length ?? 0) > 15) {
+      errors.push("Google display path 1 must be 15 characters or fewer.");
+    }
+    if ((variation.googlePack.displayPath2?.length ?? 0) > 15) {
+      errors.push("Google display path 2 must be 15 characters or fewer.");
+    }
+  }
+
+  variation.googleExtensions?.forEach((extension, index) => {
+    if (extension.text.length > 25) {
+      errors.push(`Google callout ${index + 1} exceeds 25 characters.`);
+    }
+  });
+
+  if (variation.metaPack) {
+    variation.metaPack.primaryTexts.forEach((value, index) => {
+      if (value.length > 500) {
+        errors.push(`Meta primary text ${index + 1} exceeds 500 characters.`);
+      }
+    });
+    variation.metaPack.headlines.forEach((value, index) => {
+      if (value.length > 40) {
+        errors.push(`Meta headline ${index + 1} exceeds 40 characters.`);
+      }
+    });
+    variation.metaPack.descriptions.forEach((value, index) => {
+      if (value.length > 30) {
+        errors.push(`Meta description ${index + 1} exceeds 30 characters.`);
+      }
+    });
+  }
+
+  return errors;
+}
+
 type GeneratedCreativeAsset = {
   id: string;
   generationId: string;
@@ -344,6 +412,43 @@ type GeneratedCapabilityCopy = {
   googleExtensions?: GeneratedGoogleExtension[];
 };
 
+function getCapabilityCopyValidationErrors(
+  copy: GeneratedCapabilityCopy,
+  capability?: StudioCreativeCapability,
+): string[] {
+  const errors: string[] = [];
+  for (const field of capability?.textFields ?? []) {
+    const fieldItems = copy.texts.filter(
+      (item) => item.field.toUpperCase() === field.id.toUpperCase(),
+    );
+    const populatedItems = fieldItems.filter((item) => item.text.trim().length > 0);
+    const minimum = field.minCount ?? (field.required ? 1 : 0);
+    if (field.required && populatedItems.length < minimum) {
+      errors.push(`${field.label} requires at least ${minimum} non-empty value(s).`);
+    }
+    if (
+      typeof field.maxCount === "number" &&
+      populatedItems.length > field.maxCount
+    ) {
+      errors.push(`${field.label} allows at most ${field.maxCount} value(s).`);
+    }
+    if (typeof field.maxCharacters === "number") {
+      for (const item of populatedItems) {
+        if (item.text.length > field.maxCharacters) {
+          errors.push(`${field.label} must be ${field.maxCharacters} characters or fewer.`);
+        }
+      }
+    }
+  }
+
+  for (const [index, extension] of (copy.googleExtensions ?? []).entries()) {
+    if (extension.text.length > 25) {
+      errors.push(`Google callout ${index + 1} exceeds 25 characters.`);
+    }
+  }
+  return [...new Set(errors)];
+}
+
 type GenerateCreativeResponse = {
   success: boolean;
   generationId?: string;
@@ -381,9 +486,7 @@ type GenerateCreativeResponse = {
   message: string;
 };
 
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000"
-).replace(/\/+$/, "");
+const API_BASE_URL = getClientApiBaseUrl();
 
 const ASPECT_RATIOS: CreativeAspectRatio[] = [
   "1:1",
@@ -984,6 +1087,12 @@ function Page() {
       return;
     }
 
+    const validationErrors = getCreativeVariationCopyValidationErrors(selectedVariation);
+    if (validationErrors.length > 0) {
+      setAssetSaveMessage(`Please fix the copy limits before saving: ${validationErrors.join(" ")}`);
+      return;
+    }
+
     assetSaveLockRef.current = true;
     setSavingAsset(true);
     setAssetSaveMessage("");
@@ -1229,6 +1338,48 @@ function Page() {
     }
   };
 
+  const updateCapabilityCopyText = (
+    copyKey: string,
+    editedItem: GeneratedCapabilityText,
+    text: string,
+  ) => {
+    setGeneratedCapabilityCopies((current) =>
+      current.map((copy) =>
+        (copy.targetId ?? copy.capabilityId) !== copyKey
+          ? copy
+          : {
+              ...copy,
+              texts: copy.texts.map((item) =>
+                item.requirementId === editedItem.requirementId &&
+                item.field === editedItem.field &&
+                item.textIndex === editedItem.textIndex
+                  ? { ...item, text }
+                  : item,
+              ),
+            },
+      ),
+    );
+  };
+
+  const updateCapabilityCopyExtension = (
+    copyKey: string,
+    extensionIndex: number,
+    text: string,
+  ) => {
+    setGeneratedCapabilityCopies((current) =>
+      current.map((copy) =>
+        (copy.targetId ?? copy.capabilityId) !== copyKey
+          ? copy
+          : {
+              ...copy,
+              googleExtensions: (copy.googleExtensions ?? []).map((extension, index) =>
+                index === extensionIndex ? { ...extension, text } : extension,
+              ),
+            },
+      ),
+    );
+  };
+
   const saveCapabilityCopyToAssets = async (copy: GeneratedCapabilityCopy) => {
     const copyKey = copy.targetId ?? copy.capabilityId;
     if (assetSaveLockRef.current || savedCapabilityCopyIds.includes(copyKey)) return;
@@ -1236,6 +1387,11 @@ function Page() {
     const capability = creativeCapabilityRegistry?.capabilities.find(
       (item) => item.id === copy.capabilityId,
     );
+    const validationErrors = getCapabilityCopyValidationErrors(copy, capability);
+    if (validationErrors.length > 0) {
+      setAssetSaveMessage(`Please fix the registered copy limits before saving: ${validationErrors.join(" ")}`);
+      return;
+    }
     const fieldLabels = new Map(
       (capability?.textFields ?? []).map((field) => [field.id.toUpperCase(), field.label]),
     );
@@ -1389,6 +1545,19 @@ function Page() {
               typeof item === "string" && item.trim().length > 0,
             ).map((item) => item.trim()).slice(0, 20)
           : undefined;
+      const capability = creativeCapabilityRegistry?.capabilities.find(
+        (item) => item.id === asset.capabilityId,
+      );
+      const assetPlatform: ProviderName | undefined =
+        capability?.provider ??
+        (asset.capabilityId.startsWith("google-")
+          ? "googleAds"
+          : asset.capabilityId.startsWith("meta-")
+            ? "metaAds"
+            : undefined);
+      if (!assetPlatform) {
+        throw new Error("The owning platform for this generated asset could not be verified. Refresh the capability list and try again.");
+      }
       const referenceImageUrls = (readContextList(brandContext.referenceImageUrls) ?? [])
         .filter((url) => {
           try {
@@ -1406,18 +1575,19 @@ function Page() {
         targetId: asset.targetId,
         role: asset.role,
         assetIndex: asset.assetIndex,
-        campaignType: selectedPlatforms.includes("googleAds")
-          ? readContextText(generationRequest.campaignType)
-          : undefined,
-        adFormat: selectedPlatforms.includes("metaAds")
-          ? metaCreativeFormat
-          : selectedPlatforms.includes("googleAds") && generationRequest.campaignType === "DEMAND_GEN"
-            ? readContextText(generationRequest.demandGenFormat)
-            : undefined,
+        campaignType: capability?.campaignType ??
+          (assetPlatform === "googleAds" ? readContextText(generationRequest.campaignType) : undefined),
+        adFormat: capability?.adFormat ??
+          (assetPlatform === "metaAds"
+            ? metaCreativeFormat
+            : assetPlatform === "googleAds" && generationRequest.campaignType === "DEMAND_GEN"
+              ? readContextText(generationRequest.demandGenFormat)
+              : undefined),
         campaignObjective: readContextText(generationRequest.campaignObjective),
-        demandGenFormat: selectedPlatforms.includes("googleAds") && generationRequest.campaignType === "DEMAND_GEN"
-          ? readContextText(generationRequest.demandGenFormat)
-          : undefined,
+        demandGenFormat: assetPlatform === "googleAds" &&
+          (capability?.campaignType ?? generationRequest.campaignType) === "DEMAND_GEN"
+            ? capability?.adFormat ?? readContextText(generationRequest.demandGenFormat)
+            : undefined,
         creativeKind: asset.mediaType ?? asset.media.type,
         aspectRatio: asset.media.aspectRatio,
         mediaProvider: asset.media.provider,
@@ -1450,7 +1620,7 @@ function Page() {
         file,
         origin: "AI_STUDIO",
         prompt: asset.prompt,
-        platformTargets: selectedPlatforms,
+        platformTargets: [assetPlatform],
         creativeProvenance,
         durationSeconds: asset.mediaType === "VIDEO" && "durationSeconds" in asset.media &&
           typeof asset.media.durationSeconds === "number"
@@ -2556,6 +2726,68 @@ function Page() {
       setRenderingMotionIds((current) => current.filter((id) => id !== variation.id));
     }
   };
+  const updateSelectedVariation = (updates: Partial<CreativeVariation>) => {
+    if (!selectedCreativeId) return;
+    setCreativeVariations((current) =>
+      current.map((variation) =>
+        variation.id === selectedCreativeId
+          ? { ...variation, ...updates }
+          : variation,
+      ),
+    );
+  };
+
+  const updateSelectedGooglePack = (updates: Partial<GoogleCreativePack>) => {
+    if (!selectedVariation?.googlePack) return;
+    updateSelectedVariation({
+      googlePack: { ...selectedVariation.googlePack, ...updates },
+    });
+  };
+
+  const updateSelectedGooglePackText = (
+    field: "headlines" | "longHeadlines" | "descriptions",
+    index: number,
+    value: string,
+  ) => {
+    const pack = selectedVariation?.googlePack;
+    if (!pack) return;
+    const next = [...pack[field]];
+    next[index] = value;
+    updateSelectedGooglePack({ [field]: next });
+  };
+
+  const updateSelectedMetaPack = (updates: Partial<MetaCreativePack>) => {
+    if (!selectedVariation?.metaPack) return;
+    updateSelectedVariation({
+      metaPack: { ...selectedVariation.metaPack, ...updates },
+    });
+  };
+
+  const updateSelectedMetaPackText = (
+    field: "primaryTexts" | "headlines" | "descriptions",
+    index: number,
+    value: string,
+  ) => {
+    const pack = selectedVariation?.metaPack;
+    if (!pack) return;
+    const next = [...pack[field]];
+    next[index] = value;
+    updateSelectedMetaPack({ [field]: next });
+  };
+
+  const updateSelectedGoogleCallout = (index: number, text: string) => {
+    const extensions = selectedVariation?.googleExtensions ?? [];
+    updateSelectedVariation({
+      googleExtensions: extensions.map((extension, extensionIndex) =>
+        extensionIndex === index ? { ...extension, text } : extension,
+      ),
+    });
+  };
+
+  const selectedVariationCopyErrors = selectedVariation
+    ? getCreativeVariationCopyValidationErrors(selectedVariation)
+    : [];
+
   /* ------------------------------------------------------------------------ */
   /* UI                                                                       */
   /* ------------------------------------------------------------------------ */
@@ -3776,6 +4008,12 @@ function Page() {
                   .filter((field) => typeof field.maxCharacters === "number")
                   .map((field) => [field.id.toUpperCase(), field.maxCharacters!]),
               );
+              const maxCountByField = new Map(
+                (capability?.textFields ?? [])
+                  .filter((field) => typeof field.maxCount === "number")
+                  .map((field) => [field.id.toUpperCase(), field.maxCount!]),
+              );
+              const copyValidationErrors = getCapabilityCopyValidationErrors(copy, capability);
               const copySaved = savedCapabilityCopyIds.includes(copyKey);
               return (
               <div key={copyKey} className="rounded-xl border border-slate-200 p-4">
@@ -3787,7 +4025,7 @@ function Page() {
                   <button
                     type="button"
                     onClick={() => void saveCapabilityCopyToAssets(copy)}
-                    disabled={savingAsset || copySaved || copy.texts.length === 0}
+                    disabled={savingAsset || copySaved || copy.texts.length === 0 || copyValidationErrors.length > 0}
                     className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {copySaved ? "Copy saved to Assets" : savingAsset ? "Saving..." : "Approve & save copy"}
@@ -3796,27 +4034,51 @@ function Page() {
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   {copy.texts.map((item) => {
                     const maxChars = maxCharsByField.get(item.field.toUpperCase());
+                    const maxCount = maxCountByField.get(item.field.toUpperCase());
                     return (
-                    <div key={`${item.requirementId}-${item.textIndex}`} className="rounded-lg bg-slate-50 p-3">
-                      <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{item.field.replaceAll("_", " ")} · {item.textIndex}</p>
-                      <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{item.text}</p>
-                      <p className="mt-1 text-[10px] text-slate-400">
+                    <label key={`${item.requirementId}-${item.field}-${item.textIndex}`} className="block rounded-lg bg-slate-50 p-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        {item.field.replaceAll("_", " ")} · {item.textIndex}
+                        {maxCount ? ` · up to ${maxCount} values` : ""}
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={item.text}
+                        maxLength={maxChars}
+                        onChange={(event) => updateCapabilityCopyText(copyKey, item, event.target.value)}
+                        disabled={savingAsset || copySaved}
+                        className="mt-2 w-full resize-y rounded-md border border-slate-200 bg-white p-2 text-xs leading-5 text-slate-800 outline-none focus:border-violet-400 disabled:bg-slate-100"
+                      />
+                      <span className="mt-1 block text-[10px] text-slate-400">
                         {item.text.length}{maxChars ? `/${maxChars}` : ""} characters · {item.requirementId}
-                      </p>
-                    </div>
+                      </span>
+                    </label>
                     );
                   })}
                 </div>
+                {copyValidationErrors.length > 0 && (
+                  <ul className="mt-2 list-disc pl-4 text-[10px] text-amber-800" role="alert">
+                    {copyValidationErrors.map((message) => <li key={message}>{message}</li>)}
+                  </ul>
+                )}
                 {!!copy.googleExtensions?.length && (
                   <div className="mt-4 rounded-lg border border-blue-100 bg-blue-50/50 p-3">
                     <p className="text-xs font-bold text-slate-800">
                       Google Callout extensions ({copy.googleExtensions.length})
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {copy.googleExtensions.map((extension) => (
-                        <span key={extension.id} className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs text-slate-800">
-                          {extension.text} · {extension.text.length}/25
-                        </span>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {copy.googleExtensions.map((extension, index) => (
+                        <label key={extension.id} className="text-[10px] font-semibold text-slate-600">
+                          Callout {index + 1} · {extension.text.length}/25
+                          <input
+                            type="text"
+                            maxLength={25}
+                            value={extension.text}
+                            onChange={(event) => updateCapabilityCopyExtension(copyKey, index, event.target.value)}
+                            disabled={savingAsset || savedCapabilityExtensionIds.includes(extension.id)}
+                            className="mt-1 w-full rounded-md border border-blue-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                          />
+                        </label>
                       ))}
                     </div>
                     <button
@@ -3824,7 +4086,8 @@ function Page() {
                       onClick={() => void saveCapabilityExtensionsToAssets(copy)}
                       disabled={
                         savingAsset ||
-                        copy.googleExtensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id))
+                        copy.googleExtensions.every((extension) => savedCapabilityExtensionIds.includes(extension.id)) ||
+                        copy.googleExtensions.some((extension) => extension.text.length > 25)
                       }
                       className="mt-3 rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
@@ -3878,7 +4141,8 @@ function Page() {
                   onClick={() => void saveSelectedVariationToAssets()}
                   disabled={
                     savingAsset ||
-                    savedVariationIds.includes(selectedVariation.id)
+                    savedVariationIds.includes(selectedVariation.id) ||
+                    selectedVariationCopyErrors.length > 0
                   }
                   className="rounded-lg bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -3960,20 +4224,40 @@ function Page() {
 
               {!selectedVariation.mediaOnly && (
               <div className="space-y-4">
-                <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Main headline</p>
-                  <p className="mt-2 text-lg font-bold text-slate-900">{selectedVariation.headline}</p>
-                  <p className="mt-1 text-[10px] text-slate-500">{selectedVariation.headline.length} characters</p>
-                </div>
-                <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Primary text</p>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{selectedVariation.primaryText}</p>
-                </div>
+                <label className="block rounded-xl bg-slate-50 p-4">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Main headline · {selectedVariation.headline.length}/40</span>
+                  <textarea
+                    rows={2}
+                    maxLength={40}
+                    value={selectedVariation.headline}
+                    onChange={(event) => updateSelectedVariation({ headline: event.target.value })}
+                    disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                    className="mt-2 w-full resize-y rounded-lg border border-slate-200 bg-white p-3 text-sm font-semibold text-slate-900 outline-none focus:border-violet-400 disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="block rounded-xl bg-slate-50 p-4">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Primary text · {selectedVariation.primaryText.length}/500</span>
+                  <textarea
+                    rows={4}
+                    maxLength={500}
+                    value={selectedVariation.primaryText}
+                    onChange={(event) => updateSelectedVariation({ primaryText: event.target.value })}
+                    disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                    className="mt-2 w-full resize-y rounded-lg border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700 outline-none focus:border-violet-400 disabled:bg-slate-100"
+                  />
+                </label>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-slate-50 p-3">
-                    <p className="text-[10px] font-bold uppercase text-slate-500">Call to action</p>
-                    <p className="mt-1 text-sm font-semibold text-slate-800">{formatCta(selectedVariation.callToAction)}</p>
-                  </div>
+                  <label className="block rounded-xl bg-slate-50 p-3">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Call to action · {selectedVariation.callToAction.length}/25</span>
+                    <input
+                      type="text"
+                      maxLength={25}
+                      value={selectedVariation.callToAction}
+                      onChange={(event) => updateSelectedVariation({ callToAction: event.target.value })}
+                      disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                      className="mt-2 w-full rounded-lg border border-slate-200 bg-white p-2 text-sm font-semibold text-slate-800 outline-none focus:border-violet-400 disabled:bg-slate-100"
+                    />
+                  </label>
                   <div className="rounded-xl bg-slate-50 p-3">
                     <p className="text-[10px] font-bold uppercase text-slate-500">Aspect ratio</p>
                     <p className="mt-1 text-sm font-semibold text-slate-800">{selectedVariation.aspectRatio}</p>
@@ -3983,6 +4267,14 @@ function Page() {
               )}
             </div>
 
+            {selectedVariationCopyErrors.length > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3" role="alert">
+                <p className="text-xs font-semibold text-amber-900">Copy needs changes before saving</p>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-[10px] text-amber-800">
+                  {selectedVariationCopyErrors.map((message) => <li key={message}>{message}</li>)}
+                </ul>
+              </div>
+            )}
             {assetSaveMessage && (
               <p className="rounded-lg bg-violet-50 p-3 text-xs text-violet-800">
                 {assetSaveMessage}
@@ -4002,23 +4294,53 @@ function Page() {
                   <div>
                     <p className="text-xs font-bold text-slate-800">Headlines ({selectedVariation.googlePack.headlines.length})</p>
                     <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                      {selectedVariation.googlePack.headlines.map((headline, index) => (
-                        <div key={`${index}-${headline}`} className="rounded-lg bg-blue-50 p-3">
-                          <p className="text-[10px] text-blue-700">
-                            Headline {index + 1} · {headline.length}/{selectedVariation.googlePack?.campaignType === "DEMAND_GEN" ? 40 : 30}
-                          </p>
-                          <p className="mt-1 text-xs font-medium text-slate-800">{headline}</p>
-                        </div>
-                      ))}
+                      {selectedVariation.googlePack.headlines.map((headline, index) => {
+                        const maxLength = selectedVariation.googlePack?.campaignType === "DEMAND_GEN" ? 40 : 30;
+                        return (
+                          <label key={`${index}-${index}`} className="rounded-lg bg-blue-50 p-3">
+                            <span className="text-[10px] text-blue-700">Headline {index + 1} · {headline.length}/{maxLength}</span>
+                            <textarea
+                              rows={2}
+                              maxLength={maxLength}
+                              value={headline}
+                              onChange={(event) => updateSelectedGooglePackText("headlines", index, event.target.value)}
+                              disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                              className="mt-1 w-full resize-y rounded-md border border-blue-100 bg-white p-2 text-xs font-medium text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                            />
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
-                {(selectedVariation.googlePack.displayPath1 || selectedVariation.googlePack.displayPath2) && (
-                  <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
-                    <strong>Display path:</strong> /{selectedVariation.googlePack.displayPath1}
-                    {selectedVariation.googlePack.displayPath2 ? `/${selectedVariation.googlePack.displayPath2}` : ""}
-                  </p>
+                {(selectedVariation.googlePack.campaignType === "SEARCH" ||
+                  selectedVariation.googlePack.displayPath1 ||
+                  selectedVariation.googlePack.displayPath2) && (
+                  <div className="grid gap-2 rounded-lg bg-slate-50 p-3 sm:grid-cols-2">
+                    <label className="text-[10px] font-semibold text-slate-600">
+                      Display path 1 · {(selectedVariation.googlePack.displayPath1 ?? "").length}/15
+                      <input
+                        type="text"
+                        maxLength={15}
+                        value={selectedVariation.googlePack.displayPath1 ?? ""}
+                        onChange={(event) => updateSelectedGooglePack({ displayPath1: event.target.value })}
+                        disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                        className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                      />
+                    </label>
+                    <label className="text-[10px] font-semibold text-slate-600">
+                      Display path 2 · {(selectedVariation.googlePack.displayPath2 ?? "").length}/15
+                      <input
+                        type="text"
+                        maxLength={15}
+                        value={selectedVariation.googlePack.displayPath2 ?? ""}
+                        onChange={(event) => updateSelectedGooglePack({ displayPath2: event.target.value })}
+                        disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                        className="mt-1 w-full rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                      />
+                    </label>
+                  </div>
                 )}
 
                 {selectedVariation.googlePack.longHeadlines.length > 0 && (
@@ -4026,10 +4348,17 @@ function Page() {
                     <p className="text-xs font-bold text-slate-800">Long headlines</p>
                     <div className="mt-2 space-y-2">
                       {selectedVariation.googlePack.longHeadlines.map((headline, index) => (
-                        <div key={`${index}-${headline}`} className="rounded-lg bg-slate-50 p-3">
-                          <p className="text-xs text-slate-800">{headline}</p>
-                          <p className="mt-1 text-[10px] text-slate-500">{headline.length}/90 characters</p>
-                        </div>
+                        <label key={`${index}-${index}`} className="block rounded-lg bg-slate-50 p-3">
+                          <span className="text-[10px] text-slate-500">Long headline {index + 1} · {headline.length}/90 characters</span>
+                          <textarea
+                            rows={2}
+                            maxLength={90}
+                            value={headline}
+                            onChange={(event) => updateSelectedGooglePackText("longHeadlines", index, event.target.value)}
+                            disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                            className="mt-1 w-full resize-y rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                          />
+                        </label>
                       ))}
                     </div>
                   </div>
@@ -4040,10 +4369,17 @@ function Page() {
                     <p className="text-xs font-bold text-slate-800">Descriptions ({selectedVariation.googlePack.descriptions.length})</p>
                     <div className="mt-2 space-y-2">
                       {selectedVariation.googlePack.descriptions.map((description, index) => (
-                        <div key={`${index}-${description}`} className="rounded-lg bg-slate-50 p-3">
-                          <p className="text-xs text-slate-800">{description}</p>
-                          <p className="mt-1 text-[10px] text-slate-500">{description.length}/90 characters</p>
-                        </div>
+                        <label key={`${index}-${index}`} className="block rounded-lg bg-slate-50 p-3">
+                          <span className="text-[10px] text-slate-500">Description {index + 1} · {description.length}/90 characters</span>
+                          <textarea
+                            rows={2}
+                            maxLength={90}
+                            value={description}
+                            onChange={(event) => updateSelectedGooglePackText("descriptions", index, event.target.value)}
+                            disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                            className="mt-1 w-full resize-y rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                          />
+                        </label>
                       ))}
                     </div>
                   </div>
@@ -4057,11 +4393,19 @@ function Page() {
                     <p className="mt-1 text-[10px] leading-4 text-slate-500">
                       These are separate Asset Library extension records. They are included when you use the Approve & save to Assets action above.
                     </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {selectedVariation.googleExtensions.map((extension) => (
-                        <span key={extension.id} className="rounded-full border border-blue-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800">
-                          {extension.text} · {extension.text.length}/25
-                        </span>
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {selectedVariation.googleExtensions.map((extension, index) => (
+                        <label key={extension.id} className="text-[10px] font-semibold text-slate-600">
+                          Callout {index + 1} · {extension.text.length}/25
+                          <input
+                            type="text"
+                            maxLength={25}
+                            value={extension.text}
+                            onChange={(event) => updateSelectedGoogleCallout(index, event.target.value)}
+                            disabled={savingAsset || savedVariationIds.includes(selectedVariation.id) || savedVariationExtensionIds.includes(selectedVariation.id)}
+                            className="mt-1 w-full rounded-md border border-blue-200 bg-white p-2 text-xs font-medium text-slate-800 outline-none focus:border-blue-400 disabled:bg-slate-100"
+                          />
+                        </label>
                       ))}
                     </div>
                   </div>
@@ -4133,9 +4477,24 @@ function Page() {
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-fuchsia-700">Meta Ads creative pack</p>
                   <h3 className="mt-1 font-bold text-slate-900">{selectedVariation.metaPack.format.replaceAll("_", " ")}</h3>
-                  <p className="mt-1 text-xs text-slate-500">CTA: {formatCta(selectedVariation.metaPack.callToAction)}</p>
+                  <label className="mt-2 block text-[10px] font-semibold text-slate-600">
+                    Meta call to action
+                    <input
+                      type="text"
+                      maxLength={25}
+                      value={selectedVariation.metaPack.callToAction}
+                      onChange={(event) => updateSelectedMetaPack({ callToAction: event.target.value })}
+                      disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                      className="mt-1 w-full max-w-sm rounded-md border border-fuchsia-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-fuchsia-400 disabled:bg-slate-100"
+                    />
+                  </label>
                   {selectedVariation.metaPack.destinationUrl && (
-                    <p className="mt-1 break-all text-xs text-slate-500">Destination: {selectedVariation.metaPack.destinationUrl}</p>
+                    <p className="mt-1 break-all text-xs text-slate-500">Advertiser-supplied destination: {selectedVariation.metaPack.destinationUrl}</p>
+                  )}
+                  {selectedVariation.metaPack.format === "CAROUSEL" && (
+                    <p className="mt-2 rounded-lg bg-amber-50 p-3 text-[10px] leading-4 text-amber-800">
+                      Carousel card destination URLs are not generated by AI Studio. Supply and verify a destination URL for every card during campaign setup.
+                    </p>
                   )}
                 </div>
 
@@ -4143,10 +4502,17 @@ function Page() {
                   <p className="text-xs font-bold text-slate-800">Primary text variations</p>
                   <div className="mt-2 space-y-2">
                     {selectedVariation.metaPack.primaryTexts.map((text, index) => (
-                      <div key={`${index}-${text}`} className="rounded-lg bg-fuchsia-50 p-3">
-                        <p className="text-[10px] text-fuchsia-700">Option {index + 1} · {text.length}/500</p>
-                        <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-800">{text}</p>
-                      </div>
+                      <label key={`${index}-${index}`} className="block rounded-lg bg-fuchsia-50 p-3">
+                        <span className="text-[10px] text-fuchsia-700">Primary text {index + 1} · {text.length}/500</span>
+                        <textarea
+                          rows={3}
+                          maxLength={500}
+                          value={text}
+                          onChange={(event) => updateSelectedMetaPackText("primaryTexts", index, event.target.value)}
+                          disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                          className="mt-1 w-full resize-y rounded-md border border-fuchsia-100 bg-white p-2 text-xs leading-5 text-slate-800 outline-none focus:border-fuchsia-400 disabled:bg-slate-100"
+                        />
+                      </label>
                     ))}
                   </div>
                 </div>
@@ -4155,17 +4521,33 @@ function Page() {
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-[10px] font-bold uppercase text-slate-500">Headlines</p>
                     {selectedVariation.metaPack.headlines.map((headline, index) => (
-                      <p key={`${index}-${headline}`} className="mt-1 text-xs text-slate-800">
-                        {headline} <span className="text-[10px] text-slate-400">({headline.length}/40)</span>
-                      </p>
+                      <label key={`${index}-${index}`} className="mt-2 block text-[10px] text-slate-500">
+                        Headline {index + 1} · {headline.length}/40
+                        <textarea
+                          rows={2}
+                          maxLength={40}
+                          value={headline}
+                          onChange={(event) => updateSelectedMetaPackText("headlines", index, event.target.value)}
+                          disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                          className="mt-1 w-full resize-y rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-fuchsia-400 disabled:bg-slate-100"
+                        />
+                      </label>
                     ))}
                   </div>
                   <div className="rounded-lg bg-slate-50 p-3">
                     <p className="text-[10px] font-bold uppercase text-slate-500">Descriptions</p>
                     {selectedVariation.metaPack.descriptions.map((description, index) => (
-                      <p key={`${index}-${description}`} className="mt-1 text-xs text-slate-800">
-                        {description} <span className="text-[10px] text-slate-400">({description.length}/30)</span>
-                      </p>
+                      <label key={`${index}-${index}`} className="mt-2 block text-[10px] text-slate-500">
+                        Description {index + 1} · {description.length}/30
+                        <textarea
+                          rows={2}
+                          maxLength={30}
+                          value={description}
+                          onChange={(event) => updateSelectedMetaPackText("descriptions", index, event.target.value)}
+                          disabled={savingAsset || savedVariationIds.includes(selectedVariation.id)}
+                          className="mt-1 w-full resize-y rounded-md border border-slate-200 bg-white p-2 text-xs text-slate-800 outline-none focus:border-fuchsia-400 disabled:bg-slate-100"
+                        />
+                      </label>
                     ))}
                   </div>
                 </div>

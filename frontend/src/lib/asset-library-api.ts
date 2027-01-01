@@ -20,6 +20,7 @@ import axios, {
   type AxiosError,
   type AxiosInstance,
 } from "axios";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 
 /* -------------------------------------------------------------------------- */
 /* Asset types                                                                */
@@ -352,10 +353,7 @@ interface ApiErrorPayload {
 /* Axios instance                                                             */
 /* -------------------------------------------------------------------------- */
 
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  "http://localhost:5000"
-).replace(/\/+$/, "");
+const API_BASE_URL = getClientApiBaseUrl();
 
 /**
  * Create a per-request axios instance bound to a Clerk bearer token.
@@ -875,6 +873,28 @@ export async function deleteAsset(
       `/api/assets/${encodeURIComponent(assetId)}`,
     );
 
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Review AI-generated logo                                                    */
+/* -------------------------------------------------------------------------- */
+
+export async function reviewAsset(
+  token: string,
+  assetId: string,
+  status: Exclude<AssetReviewStatus, "DRAFT">,
+): Promise<AssetMutationResponse> {
+  const client = createClient(token);
+
+  try {
+    const { data } = await client.post<AssetMutationResponse>(
+      `/api/assets/${encodeURIComponent(assetId)}/review`,
+      { status },
+    );
     return data;
   } catch (error) {
     throw toApiError(error);

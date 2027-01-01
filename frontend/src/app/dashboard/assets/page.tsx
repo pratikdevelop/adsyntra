@@ -20,6 +20,7 @@ import {
   fetchMetaAdsAssets,
   getAssetStats,
   listAssets,
+  reviewAsset,
   updateAsset,
   uploadAsset,
   type AssetKind,
@@ -1069,6 +1070,7 @@ export default function AssetLibraryPage() {
   const [isReplacingFile, setIsReplacingFile] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LibraryAsset | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isReviewingAsset, setIsReviewingAsset] = useState(false);
 
   const [editingName, setEditingName] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
@@ -1592,6 +1594,43 @@ export default function AssetLibraryPage() {
 
   function handleDelete(asset: LibraryAsset) {
     setDeleteTarget(asset);
+  }
+
+  async function reviewSelectedAsset(status: "APPROVED" | "REJECTED") {
+    if (
+      !selectedAsset ||
+      selectedAsset.origin !== "AI_STUDIO" ||
+      selectedAsset.kind !== "LOGO" ||
+      selectedAsset.reviewStatus !== "DRAFT" ||
+      isReviewingAsset
+    ) {
+      return;
+    }
+
+    const assetId = selectedAsset.id;
+    setIsReviewingAsset(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const token = await getAccessToken();
+      const result = await reviewAsset(token, assetId, status);
+      setAssets((current) =>
+        current.map((asset) => asset.id === assetId ? result.asset : asset),
+      );
+      setSelectedAsset(result.asset);
+      setNotice(result.message || (status === "APPROVED"
+        ? "AI-generated logo approved."
+        : "AI-generated logo rejected."));
+    } catch (reviewError) {
+      setError(
+        reviewError instanceof Error
+          ? reviewError.message
+          : "Unable to update this logo review.",
+      );
+    } finally {
+      setIsReviewingAsset(false);
+    }
   }
 
   async function confirmDelete() {
@@ -2149,6 +2188,9 @@ export default function AssetLibraryPage() {
                             {asset.origin === "AI_STUDIO" && asset.reviewStatus === "APPROVED" && (
                               <Chip size="small" label="Approved" color="success" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
                             )}
+                            {asset.origin === "AI_STUDIO" && asset.reviewStatus === "REJECTED" && (
+                              <Chip size="small" label="Rejected" color="error" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
+                            )}
                           </Stack>
                         </div>
 
@@ -2544,6 +2586,41 @@ export default function AssetLibraryPage() {
                 </div>
 
                 <div className="min-w-0 space-y-5">
+                  {selectedAsset.origin === "AI_STUDIO" &&
+                    selectedAsset.kind === "LOGO" &&
+                    selectedAsset.reviewStatus === "DRAFT" && (
+                    <Paper variant="outlined" sx={{ p: 2, borderColor: "#f3d28b", borderRadius: 2, bgcolor: "#fffaf0" }}>
+                      <Typography variant="subtitle2" sx={{ color: "#202124", fontWeight: 700 }}>
+                        Review AI-generated logo
+                      </Typography>
+                      <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "#5f6368" }}>
+                        Check that this concept is suitable for your brand. Approval records your review in AdSyntra; it does not publish or send the logo to an ad platform.
+                      </Typography>
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 1.5 }}>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="success"
+                          disabled={isReviewingAsset}
+                          onClick={() => void reviewSelectedAsset("APPROVED")}
+                          startIcon={isReviewingAsset ? <CircularProgress size={14} color="inherit" /> : undefined}
+                          sx={{ textTransform: "none", boxShadow: "none" }}
+                        >
+                          Approve logo
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          disabled={isReviewingAsset}
+                          onClick={() => void reviewSelectedAsset("REJECTED")}
+                          sx={{ textTransform: "none" }}
+                        >
+                          Reject logo
+                        </Button>
+                      </Stack>
+                    </Paper>
+                  )}
                   {selectedAsset.creativeProvenance && (
                     <ContentSection title="Creative generation provenance">
                       <Paper variant="outlined" sx={{ p: 2, bgcolor: "#fafbfc", borderColor: "#e8eaed", borderRadius: 2 }}>

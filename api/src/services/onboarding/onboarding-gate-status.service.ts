@@ -45,7 +45,9 @@ const UNRESUMABLE_STATUSES: ReadonlySet<OnboardingRunStatus> = new Set(["failed"
 
 export function onboardingResumePath(run: OnboardingGateRunSummary): string {
   const query = `onboardingRunId=${encodeURIComponent(run.id)}`;
-  if (run.mode === "existing_accounts") return `/onboarding/assets?${query}`;
+  if (run.status === "awaiting_business_profile" || run.currentStep === "business_profile") {
+    return `/onboarding/beginner?${query}`;
+  }
   switch (run.currentStep) {
     case "ai_campaign_draft":
     case "workspace":
@@ -54,9 +56,10 @@ export function onboardingResumePath(run: OnboardingGateRunSummary): string {
     case "asset_discovery":
     case "asset_review":
       return `/onboarding/assets?${query}`;
-    case "business_profile":
     default:
-      return `/onboarding/beginner?${query}`;
+      return run.mode === "existing_accounts"
+        ? `/onboarding/assets?${query}`
+        : `/onboarding/beginner?${query}`;
   }
 }
 

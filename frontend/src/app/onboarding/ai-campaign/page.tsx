@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listAssets, type LibraryAsset } from "@/lib/asset-library-api";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 import AiCreativeStudio from "./ai-creative-studio";
 import type {
   AiCampaignCreativeDraft,
   AiCampaignCreativeGeneration,
 } from "./ai-creative-studio.types";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:5000";
+const API_BASE_URL = getClientApiBaseUrl();
 
 interface BusinessProfile {
   businessName: string;
@@ -183,6 +184,7 @@ interface OnboardingRunResponse {
   success?: boolean;
   run?: {
     mode?: string;
+    status?: string;
     primaryGoal?: string;
     selectedProviders?: string[];
     aiCampaignDraft?: DraftEnvelope | null;
@@ -408,6 +410,7 @@ export default function OnboardingAiCampaignPage() {
   const [draft, setDraft] = useState<DraftEnvelope | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [runCompleted, setRunCompleted] = useState(false);
   const [retryingSuggestions, setRetryingSuggestions] = useState(false);
   const [suggestionRetryUsed, setSuggestionRetryUsed] = useState(false);
   const [suggestionRetryRequestId, setSuggestionRetryRequestId] = useState<string | null>(null);
@@ -472,32 +475,132 @@ export default function OnboardingAiCampaignPage() {
     return () => { cancelled = true; };
   }, [getToken, isLoaded, isSignedIn]);
 
+  const fetchAndResolveDraft = useCallback(async (
+    headers: Record<string, string>,
+    business: BusinessProfile,
+    skipResolveForRetry: boolean,
+  ): Promise<DraftEnvelope> => {
+    // Always ask the server for the canonical saved draft. The API reuses
+    // existing generations and deterministically backfills providerDrafts
+    // for older onboarding runs without another AI generation.
+    const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+      cache: "no-store",
+    });
+    const payload = await response.json().catch(() => ({})) as DraftResponse;
+    if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
+    let activeDraft = payload.draft;
+
+    const profileHasLocationPreferences = Boolean(
+      business.targetLocations?.length ||
+      (["SERVICE_AREA", "HYBRID"].includes(business.businessModel ?? "") && business.serviceAreas?.length),
+    );
+    const blueprintHasLocationSuggestions = Boolean(activeDraft.blueprint?.targeting?.includedLocations?.length);
+    const hasLanguageHints = Boolean(
+      business.preferredLanguages?.length || activeDraft.blueprint?.targeting?.languageCodes?.length,
+    );
+    const hasBoundAccountNeedsRefresh = Object.values(activeDraft.providerDrafts?.providers ?? {}).some((providerDraft) => {
+      const hasSelectedAccount = providerDraft.fields.some((field) =>
+        field.path === "campaign.providerAccountId" && Boolean(field.value),
+      );
+      const budgetModeField = providerDraft.fields.find((field) => field.path === "campaign.budgetMode");
+      const budgetMode = typeof budgetModeField?.value === "string" ? budgetModeField.value : null;
+      const dailyBudgetPath = providerDraft.provider === "googleAds"
+        ? "budget.amount"
+        : budgetMode === "AD_SET_DAILY"
+          ? "adSets[0].dailyBudgetAmount"
+          : budgetMode === "CAMPAIGN_DAILY"
+            ? "campaign.dailyBudgetAmount"
+            : null;
+      const hasMissingBudgetMode = Boolean(
+        budgetModeField?.required &&
+        (budgetModeField.value === null || budgetModeField.state === "MISSING"),
+      );
+      const dailyBudgetField = dailyBudgetPath
+        ? providerDraft.fields.find((field) => field.path === dailyBudgetPath)
+        : undefined;
+      const hasMissingBudgetAmount = Boolean(
+        dailyBudgetField?.required &&
+        (dailyBudgetField.value === null || dailyBudgetField.state === "MISSING"),
+      );
+      const hasLocationSuggestions = profileHasLocationPreferences || blueprintHasLocationSuggestions;
+      const locationPath = providerDraft.provider === "googleAds"
+        ? "campaign.targeting.locations"
+        : "adSets[0].targeting.includedGeoLocations";
+      const locationField = providerDraft.fields.find((field) => field.path === locationPath);
+      const geoResourcePath = providerDraft.provider === "googleAds"
+        ? "locations.includedGeoTargetConstants"
+        : "adSets[0].targeting.includedGeoResourceIds";
+      const geoResourceField = providerDraft.fields.find((field) => field.path === geoResourcePath);
+      const hasMissingProfileLocations = Boolean(
+        hasLocationSuggestions &&
+        (
+          (locationField && (!Array.isArray(locationField.value) || locationField.value.length === 0)) ||
+          (geoResourceField && (!geoResourceField.options || geoResourceField.options.length === 0))
+        ),
+      );
+      const languagePath = providerDraft.provider === "googleAds"
+        ? "languages"
+        : "adSets[0].targeting.locales";
+      const languageField = providerDraft.fields.find((field) => field.path === languagePath);
+      const hasMissingPreferredLanguages = Boolean(
+        hasLanguageHints &&
+        languageField &&
+        (!languageField.options || languageField.options.length === 0),
+      );
+      const hasResolvedCurrency = providerDraft.fields.some((field) =>
+        ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&
+        field.state === "RESOLVED" &&
+        typeof field.value === "string",
+      );
+      return hasSelectedAccount &&
+        (hasMissingBudgetMode || hasMissingBudgetAmount || hasMissingProfileLocations || hasMissingPreferredLanguages) &&
+        hasResolvedCurrency;
+    });
+
+    if ((afterConnections || hasBoundAccountNeedsRefresh) && !skipResolveForRetry) {
+      setResolvingAccounts(true);
+      try {
+        const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+          cache: "no-store",
+        });
+        const resolvePayload = await resolveResponse.json().catch(() => ({})) as DraftResponse;
+        if (!resolveResponse.ok || !resolvePayload.draft) {
+          throw new Error(resolvePayload.message || "Selected advertising accounts could not be attached to the campaign draft.");
+        }
+        activeDraft = resolvePayload.draft;
+      } catch (resolveError) {
+        setAccountResolutionError(resolveError instanceof Error ? resolveError.message : "Unable to resolve selected advertising accounts.");
+      } finally {
+        setResolvingAccounts(false);
+      }
+    }
+
+    return activeDraft;
+  }, [afterConnections, runId]);
+
   const requestDraft = useCallback(async () => {
-    if (!runId) return;
+    if (!runId || !profile) return;
     try {
       setGenerating(true);
       setDraftError("");
+      setAccountResolutionError("");
       const token = await getToken();
       if (!token) throw new Error("Please sign in to generate your campaign draft.");
-      const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({}),
-        cache: "no-store",
-      });
-      const payload = await response.json().catch(() => ({})) as DraftResponse;
-      if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
-      setDraft(payload.draft);
+      const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+      const activeDraft = await fetchAndResolveDraft(headers, profile, false);
+      setDraft(activeDraft);
     } catch (error) {
       setDraftError(error instanceof Error ? error.message : "AI campaign generation is temporarily unavailable.");
     } finally {
       setGenerating(false);
     }
-  }, [getToken, runId]);
+  }, [fetchAndResolveDraft, getToken, profile, runId]);
 
   useEffect(() => {
     if (!isLoaded || !runId || mounted.current) return;
@@ -521,7 +624,15 @@ export default function OnboardingAiCampaignPage() {
           profileResponse.json().catch(() => ({})) as Promise<BusinessProfileResponse>,
         ]);
         if (!runResponse.ok || !runPayload.run) throw new Error(runPayload.message || "Unable to load your onboarding session.");
-        if (runPayload.run.mode !== "beginner") throw new Error("This AI draft step is available only in beginner onboarding.");
+        if (runPayload.run.mode !== "beginner" && runPayload.run.mode !== "existing_accounts") {
+          throw new Error("Invalid onboarding session mode.");
+        }
+        if (runPayload.run.status === "completed") {
+          setRunCompleted(true);
+          setProfile(profilePayload.profile ?? null);
+          setPageError("This onboarding session has already been handed off. Continue from Campaign Builder or start a new campaign from your workspace.");
+          return;
+        }
         if (!profileResponse.ok || !profilePayload.profile) throw new Error(profilePayload.message || "Save your Business Profile before generating a campaign draft.");
         const retryState = runPayload.run.aiCampaignDraftRetry;
         setSuggestionRetryUsed(retryState?.status === "SUCCEEDED");
@@ -532,107 +643,7 @@ export default function OnboardingAiCampaignPage() {
         const business = profilePayload.profile;
         setProfile(business);
 
-        // Always ask the server for the canonical saved draft. The API reuses
-        // existing generations and deterministically backfills providerDrafts
-        // for older onboarding runs without another AI generation.
-        const response = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/ai-campaign-draft`, {
-          method: "POST",
-          headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({}),
-          cache: "no-store",
-        });
-        const payload = await response.json().catch(() => ({})) as DraftResponse;
-        if (!response.ok || !payload.draft) throw new Error(payload.message || `AI campaign generation failed (HTTP ${response.status}).`);
-        let activeDraft = payload.draft;
-
-        const profileHasLocationPreferences = Boolean(
-          business.targetLocations?.length ||
-          (["SERVICE_AREA", "HYBRID"].includes(business.businessModel ?? "") && business.serviceAreas?.length),
-        );
-        const blueprintHasLocationSuggestions = Boolean(activeDraft.blueprint?.targeting?.includedLocations?.length);
-        const hasLanguageHints = Boolean(
-          business.preferredLanguages?.length || activeDraft.blueprint?.targeting?.languageCodes?.length,
-        );
-        const hasBoundAccountNeedsRefresh = Object.values(activeDraft.providerDrafts?.providers ?? {}).some((providerDraft) => {
-          const hasSelectedAccount = providerDraft.fields.some((field) =>
-            field.path === "campaign.providerAccountId" && Boolean(field.value),
-          );
-          const budgetModeField = providerDraft.fields.find((field) => field.path === "campaign.budgetMode");
-          const budgetMode = typeof budgetModeField?.value === "string" ? budgetModeField.value : null;
-          const dailyBudgetPath = providerDraft.provider === "googleAds"
-            ? "budget.amount"
-            : budgetMode === "AD_SET_DAILY"
-              ? "adSets[0].dailyBudgetAmount"
-              : budgetMode === "CAMPAIGN_DAILY"
-                ? "campaign.dailyBudgetAmount"
-                : null;
-          const hasMissingBudgetMode = Boolean(
-            budgetModeField?.required &&
-            (budgetModeField.value === null || budgetModeField.state === "MISSING"),
-          );
-          const dailyBudgetField = dailyBudgetPath
-            ? providerDraft.fields.find((field) => field.path === dailyBudgetPath)
-            : undefined;
-          const hasMissingBudgetAmount = Boolean(
-            dailyBudgetField?.required &&
-            (dailyBudgetField.value === null || dailyBudgetField.state === "MISSING"),
-          );
-          const hasLocationSuggestions = profileHasLocationPreferences || blueprintHasLocationSuggestions;
-          const locationPath = providerDraft.provider === "googleAds"
-            ? "campaign.targeting.locations"
-            : "adSets[0].targeting.includedGeoLocations";
-          const locationField = providerDraft.fields.find((field) => field.path === locationPath);
-          const geoResourcePath = providerDraft.provider === "googleAds"
-            ? "locations.includedGeoTargetConstants"
-            : "adSets[0].targeting.includedGeoResourceIds";
-          const geoResourceField = providerDraft.fields.find((field) => field.path === geoResourcePath);
-          const hasMissingProfileLocations = Boolean(
-            hasLocationSuggestions &&
-            (
-              (locationField && (!Array.isArray(locationField.value) || locationField.value.length === 0)) ||
-              (geoResourceField && (!geoResourceField.options || geoResourceField.options.length === 0))
-            ),
-          );
-          const languagePath = providerDraft.provider === "googleAds"
-            ? "languages"
-            : "adSets[0].targeting.locales";
-          const languageField = providerDraft.fields.find((field) => field.path === languagePath);
-          const hasMissingPreferredLanguages = Boolean(
-            hasLanguageHints &&
-            languageField &&
-            (!languageField.options || languageField.options.length === 0),
-          );
-          const hasResolvedCurrency = providerDraft.fields.some((field) =>
-            ["budget.currencyCode", "adSets[0].budget.currencyCode"].includes(field.path) &&
-            field.state === "RESOLVED" &&
-            typeof field.value === "string",
-          );
-          return hasSelectedAccount &&
-            (hasMissingBudgetMode || hasMissingBudgetAmount || hasMissingProfileLocations || hasMissingPreferredLanguages) &&
-            hasResolvedCurrency;
-        });
-
-        if ((afterConnections || hasBoundAccountNeedsRefresh) && retryState?.status !== "GENERATING") {
-          setResolvingAccounts(true);
-          try {
-            const resolveResponse = await fetch(`${API_BASE_URL}/api/onboarding/runs/${encodeURIComponent(runId)}/provider-draft/resolve-selected-accounts`, {
-              method: "POST",
-              headers: { ...headers, "Content-Type": "application/json" },
-              body: JSON.stringify({}),
-              cache: "no-store",
-            });
-            const resolvePayload = await resolveResponse.json().catch(() => ({})) as DraftResponse;
-            if (!resolveResponse.ok || !resolvePayload.draft) {
-              throw new Error(resolvePayload.message || "Selected advertising accounts could not be attached to the campaign draft.");
-            }
-            activeDraft = resolvePayload.draft;
-          } catch (resolveError) {
-            setAccountResolutionError(resolveError instanceof Error ? resolveError.message : "Unable to resolve selected advertising accounts.");
-          } finally {
-            setResolvingAccounts(false);
-          }
-        }
-
+        const activeDraft = await fetchAndResolveDraft(headers, business, retryState?.status === "GENERATING");
         setDraft(activeDraft);
       } catch (error) {
         setDraftError(error instanceof Error ? error.message : "Unable to prepare your AI campaign draft.");
@@ -759,7 +770,7 @@ export default function OnboardingAiCampaignPage() {
     return () => { cancelled = true; };
   }, [getToken, isLoaded, isSignedIn, retryingSuggestions, runId, suggestionRetryRequestId]);
 
-  const finishOnboarding = async (openDraftInBuilder = false) => {
+  const finishOnboarding = async (destination: "builder" | "start" | "dashboard" = "start") => {
     try {
       setContinuing(true);
       setPageError("");
@@ -773,9 +784,11 @@ export default function OnboardingAiCampaignPage() {
       const payload = await response.json().catch(() => ({})) as { message?: string };
       if (!response.ok) throw new Error(payload.message || "Unable to finish onboarding.");
       router.push(
-        openDraftInBuilder
+        destination === "builder"
           ? `/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(runId)}`
-          : "/dashboard/campaigns/start",
+          : destination === "dashboard"
+            ? "/dashboard"
+            : "/dashboard/campaigns/start",
       );
     } catch (error) {
       setPageError(error instanceof Error ? error.message : "Unable to finish onboarding.");
@@ -857,6 +870,9 @@ export default function OnboardingAiCampaignPage() {
   };
 
   const blueprint = draft?.blueprint;
+  const hasResolvedAccountForPreflight = Object.values(draft?.providerDrafts?.providers ?? {}).some((providerDraft) =>
+    providerDraft.fields.some((field) => field.path === "campaign.providerAccountId" && field.state === "RESOLVED" && Boolean(field.value)),
+  );
   const goal = blueprint?.strategy.primaryGoal === "UNKNOWN" ? "Choose during review" : statusLabel(blueprint?.strategy.primaryGoal);
 
   if (!isLoaded || loading) {
@@ -876,12 +892,12 @@ export default function OnboardingAiCampaignPage() {
       <div className="mx-auto max-w-6xl">
         <div className="mb-7 flex flex-wrap items-center justify-between gap-3">
           <Link
-            href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
+            href={!runId ? "/onboarding" : `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`}
             className="text-sm font-medium text-slate-500 hover:text-slate-900"
           >
-            {afterConnections ? "← Back to Connectivity" : "← Back to Business Details"}
+            {!runId ? "← Back to onboarding" : "← Back to Connectivity"}
           </Link>
-          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">{afterConnections ? "Step 3 of 3 · Campaign preview" : "Campaign preview"}</span>
+          <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">Step 3 of 3 · AI campaign review</span>
         </div>
 
         <header className="mb-8">
@@ -921,9 +937,19 @@ export default function OnboardingAiCampaignPage() {
           )}
           {draftError && !generating && (
             <div role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-              {draftError}
+              <p>{draftError}</p>
               <p className="mt-2 text-xs">Your business details and connected accounts remain saved. The onboarding flow does not restart or replace an AI generation.</p>
               {draft && <p className="mt-2 text-xs text-amber-900">Your previously saved campaign draft is preserved and will remain unchanged.</p>}
+              {!draft && !runCompleted && profile && (
+                <button
+                  type="button"
+                  onClick={() => void requestDraft()}
+                  disabled={generating}
+                  className="mt-3 rounded-lg bg-amber-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-950 disabled:opacity-50"
+                >
+                  Retry draft generation
+                </button>
+              )}
             </div>
           )}
 
@@ -1141,12 +1167,16 @@ export default function OnboardingAiCampaignPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h4 className="text-xs font-bold text-slate-900">Read-only provider preflight</h4>
-                        <p className="mt-1 text-[11px] leading-5 text-slate-600">Checks the saved provider configuration and account prerequisites. This does not create or modify campaigns.</p>
+                        <p className="mt-1 text-[11px] leading-5 text-slate-600">
+                          {hasResolvedAccountForPreflight
+                            ? "Checks the saved provider configuration and account prerequisites. This does not create or modify campaigns."
+                            : "Connect and select an advertising account first to run provider preflight checks."}
+                        </p>
                       </div>
                       <button
                         type="button"
                         onClick={() => void runProviderPreflight()}
-                        disabled={providerPreflightLoading || resolvingAccounts}
+                        disabled={providerPreflightLoading || resolvingAccounts || !hasResolvedAccountForPreflight}
                         className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {providerPreflightLoading ? "Checking providers…" : "Run provider preflight"}
@@ -1388,31 +1418,43 @@ export default function OnboardingAiCampaignPage() {
           </section>
         )}
 
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Link
-            href={afterConnections ? `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}` : `/onboarding/beginner?onboardingRunId=${encodeURIComponent(runId)}`}
+            href={!runId ? "/onboarding" : `/onboarding/assets?onboardingRunId=${encodeURIComponent(runId)}`}
             className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
-            {afterConnections ? "Back to Connectivity" : "Back to Business Details"}
+            {!runId ? "Back to onboarding" : "Back to Connectivity"}
           </Link>
-          <button type="button" onClick={() => void finishOnboarding(true)} disabled={!draft || continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
-            {continuing ? "Opening Campaign Builder…" : "Continue with AI draft in Campaign Builder"}
-          </button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            {runId && !runCompleted && !afterConnections && (
+              <button type="button" onClick={() => void continueToConnections()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+                {continuing ? "Opening account setup…" : "Connect ad accounts first"}
+              </button>
+            )}
+            {runId && !runCompleted && (
+              <button type="button" onClick={() => void finishOnboarding("dashboard")} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+                {continuing ? "Finishing onboarding…" : "Finish onboarding · Go to Dashboard"}
+              </button>
+            )}
+            {runCompleted ? (
+              <>
+                <Link href="/dashboard" className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  Go to Dashboard
+                </Link>
+                <Link href="/dashboard/campaigns/new" className="rounded-xl bg-blue-600 px-6 py-3 text-center text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
+                  Open Campaign Builder
+                </Link>
+              </>
+            ) : (
+              <button type="button" onClick={() => void finishOnboarding("builder")} disabled={!draft || continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
+                {continuing ? "Opening Campaign Builder…" : "Continue with AI draft in Campaign Builder"}
+              </button>
+            )}
+          </div>
         </div>
-        {!afterConnections ? (
-          <div className="mt-3 flex justify-end">
-            <button type="button" onClick={() => void continueToConnections()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
-              {continuing ? "Opening account setup…" : "Connect ad accounts first"}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-3 flex justify-end">
-            <button type="button" onClick={() => void finishOnboarding()} disabled={continuing || resolvingAccounts || generating || retryingSuggestions} className="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
-              {continuing ? "Opening Campaign Creation…" : "Finish onboarding · Go to Campaign Creation"}
-            </button>
-          </div>
+        {draft && !runCompleted && (
+          <p className="mt-4 text-center text-xs leading-5 text-slate-500">Your AI draft is saved on this onboarding run. Continue to Campaign Builder to review and edit it. No campaign is created or published in this preview.</p>
         )}
-        <p className="mt-4 text-center text-xs leading-5 text-slate-500">Your AI draft is saved on this onboarding run. Continue to Campaign Builder to review and edit it, or connect advertising accounts first. No campaign is created or published in this preview.</p>
       </div>
     </main>
   );

@@ -277,7 +277,7 @@ router.get("/", async (req: Request, res: Response) => {
         const range = requestedRange as OverviewRange;
         const dates = getDateRange(range);
         const [connection, googleAccountDoc, metaAccountDoc] = await Promise.all([
-            getUserConnection(userId),
+            getUserConnection(userId, { includeTokens: false }),
             AdAccountModel.findOne({
                 userId,
                 provider: "googleAds",

@@ -906,7 +906,7 @@ export default function ConversionsPage() {
             <TextField label="Conversion action name" value={googleName} onChange={(event) => setGoogleName(event.target.value)} required fullWidth />
             <TextField select label="Category" value={googleCategory} onChange={(event) => setGoogleCategory(event.target.value)} fullWidth>{GOOGLE_CATEGORIES.map((item) => <MenuItem key={item} value={item}>{item.replace(/_/g, " ")}</MenuItem>)}</TextField>
             <TextField select label="Counting method" value={googleCountingType} onChange={(event) => setGoogleCountingType(event.target.value)} fullWidth><MenuItem value="MANY_PER_CLICK">Every conversion</MenuItem><MenuItem value="ONE_PER_CLICK">One conversion</MenuItem></TextField>
-            <TextField label="Default conversion value" type="number" value={googleDefaultValue} onChange={(event) => setGoogleDefaultValue(event.target.value)} inputProps={{ min: 0, step: "0.01" }} InputProps={{ startAdornment: googleCurrency ? <InputAdornment position="start">{googleCurrency}</InputAdornment> : undefined }} fullWidth />
+            <TextField label="Default conversion value" type="number" value={googleDefaultValue} onChange={(event) => setGoogleDefaultValue(event.target.value)} slotProps={{ input: { startAdornment: googleCurrency ? <InputAdornment position="start">{googleCurrency}</InputAdornment> : undefined }, htmlInput: { min: 0, step: "0.01" } }} fullWidth />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}><Button onClick={() => setGoogleDialogOpen(false)} disabled={creatingGoogle}>Cancel</Button><Button onClick={() => void createGoogleAction()} disabled={creatingGoogle || !googleName.trim()} variant="contained" disableElevation>{creatingGoogle ? <CircularProgress size={18} color="inherit" /> : "Create action"}</Button></DialogActions>
@@ -927,7 +927,7 @@ export default function ConversionsPage() {
             <TextField select label="Pixel / Dataset" value={metaPixelId} onChange={(event) => setMetaPixelId(event.target.value)} fullWidth>{pixels.map((pixel) => <MenuItem key={pixel.id} value={pixel.id}>{pixel.name ?? pixel.id} · {pixel.id}</MenuItem>)}</TextField>
             <TextField select label="Event category" value={metaEventType} onChange={(event) => setMetaEventType(event.target.value)} fullWidth>{META_EVENT_TYPES.map((item) => <MenuItem key={item} value={item}>{item.replace(/_/g, " ")}</MenuItem>)}</TextField>
             <TextField label="Description (optional)" value={metaDescription} onChange={(event) => setMetaDescription(event.target.value)} fullWidth multiline minRows={2} />
-            <TextField label="Rule JSON" value={metaRule} onChange={(event) => setMetaRule(event.target.value)} fullWidth multiline minRows={5} helperText={'Example: {"and":[{"event":{"eq":"Purchase"}}]}'} InputProps={{ sx: { fontFamily: "monospace", fontSize: 13 } }} />
+            <TextField label="Rule JSON" value={metaRule} onChange={(event) => setMetaRule(event.target.value)} fullWidth multiline minRows={5} helperText={'Example: {"and":[{"event":{"eq":"Purchase"}}]}'} slotProps={{ input: { sx: { fontFamily: "monospace", fontSize: 13 } } }} />
             <TextField label="Default conversion value" type="number" value={metaDefaultValue} onChange={(event) => setMetaDefaultValue(event.target.value)} inputProps={{ min: 0, step: "0.01" }} fullWidth />
           </Stack>
         </DialogContent>

@@ -13,6 +13,7 @@ export type MotionVideoResult = {
   isPlaceholder: false;
 };
 
+
 type MotionVideoOptions = {
   imageUrl: string;
   /** Ordered storyboard frames; imageUrl remains the backward-compatible fallback. */
@@ -21,9 +22,7 @@ type MotionVideoOptions = {
   headline: string;
   callToAction: string;
   durationSeconds?: 10 | 15 | 20;
-  includeBackgroundMusic?: boolean;
   showTextOverlay?: boolean;
-  audioContext?: AudioContext;
 };
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -69,120 +68,29 @@ function wrapText(
   return lines;
 }
 
-function chooseMimeType(includeAudio: boolean): string | undefined {
-  // Prefer WebM/Opus when sound is requested; it is a well-supported A/V profile in Chrome.
-  const candidates = includeAudio
-    ? [
-        "video/webm;codecs=vp9,opus",
-        "video/webm;codecs=vp8,opus",
-        "video/webm",
-        "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-        "video/mp4",
-      ]
-    : [
-        "video/mp4;codecs=avc1.42E01E",
-        "video/mp4",
-        "video/webm;codecs=vp9",
-        "video/webm;codecs=vp8",
-        "video/webm",
-      ];
+export const MOTION_VIDEO_DIMENSIONS: Record<MotionVideoAspectRatio, { width: number; height: number }> = {
+  "16:9": { width: 1280, height: 720 },
+  "9:16": { width: 720, height: 1280 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+};
+
+export function chooseMotionVideoMimeType(): string | undefined {
+  // First-release motion renders are video-only and contain no audio track.
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return undefined;
+  }
+  const candidates = [
+    "video/mp4;codecs=avc1.42E01E",
+    "video/mp4",
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm",
+  ];
   return candidates.find((candidate) => MediaRecorder.isTypeSupported(candidate));
 }
 
-/**
- * Build a clearly audible, original ambient advertising bed. All audio is
- * synthesised locally and routed into the same MediaStream as the canvas.
- */
-function scheduleAmbientSoundtrack(
-  audioContext: AudioContext,
-  destination: MediaStreamAudioDestinationNode,
-  durationSeconds: number,
-): void {
-  const startAt = audioContext.currentTime + 0.12;
-  const endAt = startAt + durationSeconds;
-  const compressor = audioContext.createDynamicsCompressor();
-  compressor.threshold.setValueAtTime(-18, startAt);
-  compressor.knee.setValueAtTime(14, startAt);
-  compressor.ratio.setValueAtTime(3.5, startAt);
-  compressor.attack.setValueAtTime(0.006, startAt);
-  compressor.release.setValueAtTime(0.18, startAt);
-  compressor.connect(destination);
-  const master = audioContext.createGain();
-  master.connect(compressor);
-  const padFilter = audioContext.createBiquadFilter();
-  padFilter.type = "lowpass";
-  padFilter.frequency.setValueAtTime(1_800, startAt);
-  padFilter.connect(master);
-  const chords = [
-    [130.81, 164.81, 196.00],
-    [110.00, 130.81, 164.81],
-    [87.31, 110.00, 130.81],
-    [98.00, 123.47, 146.83],
-  ];
-  const padLevels = [0.17, 0.14, 0.11];
-  for (let voiceIndex = 0; voiceIndex < 3; voiceIndex += 1) {
-    const voice = audioContext.createOscillator();
-    const voiceGain = audioContext.createGain();
-    voice.type = voiceIndex === 0 ? "triangle" : "sine";
-    voice.frequency.setValueAtTime(chords[0][voiceIndex], startAt);
-    for (let chordIndex = 1; chordIndex < chords.length; chordIndex += 1) {
-      const chordAt = startAt + (durationSeconds / chords.length) * chordIndex;
-      voice.frequency.setTargetAtTime(chords[chordIndex][voiceIndex], chordAt, 0.28);
-    }
-    voiceGain.gain.setValueAtTime(padLevels[voiceIndex], startAt);
-    voice.connect(voiceGain);
-    voiceGain.connect(padFilter);
-    voice.start(startAt);
-    voice.stop(endAt + 0.08);
-  }
-  const bassRoots = [65.41, 55.00, 43.65, 49.00];
-  for (let beatIndex = 0; ; beatIndex += 1) {
-    const beatAt = startAt + beatIndex * (durationSeconds / 4);
-    if (beatAt + 0.48 >= endAt) break;
-    const bass = audioContext.createOscillator();
-    const envelope = audioContext.createGain();
-    bass.type = "sine";
-    bass.frequency.setValueAtTime(bassRoots[beatIndex % bassRoots.length], beatAt);
-    envelope.gain.setValueAtTime(0.0001, beatAt);
-    envelope.gain.linearRampToValueAtTime(0.28, beatAt + 0.035);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, beatAt + 0.46);
-    bass.connect(envelope);
-    envelope.connect(master);
-    bass.start(beatAt);
-    bass.stop(beatAt + 0.48);
-  }
-  const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46, 523.25, 659.25, 783.99, 987.77];
-  const beatSeconds = 0.38;
-  for (let noteIndex = 0; ; noteIndex += 1) {
-    const noteAt = startAt + noteIndex * beatSeconds;
-    if (noteAt + 0.30 >= endAt) break;
-    const fundamental = audioContext.createOscillator();
-    const harmonic = audioContext.createOscillator();
-    const envelope = audioContext.createGain();
-    const tone = audioContext.createGain();
-    fundamental.type = "sine";
-    harmonic.type = "triangle";
-    const frequency = melody[noteIndex % melody.length];
-    fundamental.frequency.setValueAtTime(frequency, noteAt);
-    harmonic.frequency.setValueAtTime(frequency * 2, noteAt);
-    tone.gain.setValueAtTime(0.7, noteAt);
-    envelope.gain.setValueAtTime(0.0001, noteAt);
-    envelope.gain.linearRampToValueAtTime(0.34, noteAt + 0.018);
-    envelope.gain.exponentialRampToValueAtTime(0.0001, noteAt + 0.29);
-    fundamental.connect(tone);
-    harmonic.connect(tone);
-    tone.connect(envelope);
-    envelope.connect(master);
-    fundamental.start(noteAt);
-    harmonic.start(noteAt);
-    fundamental.stop(noteAt + 0.31);
-    harmonic.stop(noteAt + 0.31);
-  }
-  master.gain.setValueAtTime(0.0001, startAt);
-  master.gain.linearRampToValueAtTime(0.72, startAt + 0.45);
-  master.gain.setValueAtTime(0.72, Math.max(startAt + 0.6, endAt - 0.65));
-  master.gain.linearRampToValueAtTime(0.0001, endAt);
-}
+
 function drawMotionFrame(
   context: CanvasRenderingContext2D,
   images: HTMLImageElement[],
@@ -197,7 +105,6 @@ function drawMotionFrame(
   const timeline = Math.min(sceneCount - 0.000001, progress * sceneCount);
   const sceneIndex = Math.max(0, Math.floor(timeline));
   const sceneProgress = timeline - sceneIndex;
-  const eased = sceneProgress * sceneProgress * (3 - 2 * sceneProgress);
   const shots = [
     { from: 1.08, to: 1.28, xFrom: -0.045, xTo: 0.025, yFrom: 0.015, yTo: -0.020 },
     { from: 1.12, to: 1.32, xFrom: 0.035, xTo: -0.030, yFrom: -0.015, yTo: 0.020 },
@@ -327,13 +234,7 @@ function drawMotionFrame(
 export async function renderMotionVideo(options: MotionVideoOptions): Promise<MotionVideoResult> {
   if (typeof window === "undefined" || typeof MediaRecorder === "undefined") throw new Error("This browser does not support in-browser video rendering. Try the latest Chrome, Edge, or Safari.");
   const canvas = document.createElement("canvas");
-  const dimensions: Record<MotionVideoAspectRatio, { width: number; height: number }> = {
-    "16:9": { width: 1280, height: 720 },
-    "9:16": { width: 720, height: 1280 },
-    "1:1": { width: 1080, height: 1080 },
-    "4:5": { width: 1080, height: 1350 },
-  };
-  const { width, height } = dimensions[options.aspectRatio];
+  const { width, height } = MOTION_VIDEO_DIMENSIONS[options.aspectRatio];
   canvas.width = width;
   canvas.height = height;
   if (typeof canvas.captureStream !== "function") throw new Error("This browser cannot record canvas video. Try the latest Chrome, Edge, or Safari.");
@@ -345,46 +246,43 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
   if (requestedImageUrls.length === 0) throw new Error("At least one storyboard image is required to render the video.");
   const images = await Promise.all(requestedImageUrls.map(loadImage));
   const durationSeconds = options.durationSeconds ?? 10;
-  const canvasStream = canvas.captureStream(30);
-  const includeAudio = options.includeBackgroundMusic !== false;
-  let audioContext: AudioContext | null = null;
-  let ownsAudioContext = false;
-  let audioDestination: MediaStreamAudioDestinationNode | null = null;
-  let recordingStream: MediaStream | null = null;
+  const recordingStream = canvas.captureStream(30);
+  if (recordingStream.getVideoTracks().length === 0) {
+    recordingStream.getTracks().forEach((track) => track.stop());
+    throw new Error("The browser could not create a video track for motion rendering.");
+  }
+  // Ensure first-release motion renders remain strictly video-only and silent.
+  recordingStream.getAudioTracks().forEach((track) => {
+    track.stop();
+    recordingStream.removeTrack(track);
+  });
   let recorder: MediaRecorder | null = null;
   try {
-    if (includeAudio) {
-      if (typeof AudioContext === "undefined") throw new Error("This browser does not support the Web Audio API required for video background audio.");
-      audioContext = options.audioContext ?? new AudioContext();
-      ownsAudioContext = !options.audioContext;
-      await audioContext.resume();
-      if (audioContext.state !== "running") throw new Error("The browser did not allow the soundtrack to start. Retry the video render or choose No audio.");
-      audioDestination = audioContext.createMediaStreamDestination();
-      scheduleAmbientSoundtrack(audioContext, audioDestination, durationSeconds);
-      const audioTrack = audioDestination.stream.getAudioTracks()[0];
-      if (!audioTrack) throw new Error("The browser could not create an audio track for this video.");
-      audioTrack.enabled = true;
-    }
-    recordingStream = new MediaStream([
-      ...canvasStream.getVideoTracks(),
-      ...(audioDestination?.stream.getAudioTracks() ?? []),
-    ]);
-    if (includeAudio && recordingStream.getAudioTracks().length === 0) {
-      throw new Error("The video recorder did not receive the soundtrack track. Please retry or choose No audio.");
-    }
-    const mimeType = chooseMimeType(includeAudio);
+    const mimeType = chooseMotionVideoMimeType();
     const recorderOptions: MediaRecorderOptions = {
       videoBitsPerSecond: options.aspectRatio === "9:16" ? 3_500_000 : 4_500_000,
-      ...(includeAudio ? { audioBitsPerSecond: 192_000 } : {}),
       ...(mimeType ? { mimeType } : {}),
     };
     recorder = new MediaRecorder(recordingStream, recorderOptions);
     const chunks: BlobPart[] = [];
+
+    let observedChunkMimeType = "";
     const stopped = new Promise<Blob>((resolve, reject) => {
-      recorder?.addEventListener("dataavailable", (event) => { if (event.data.size > 0) chunks.push(event.data); });
+      recorder?.addEventListener("dataavailable", (event) => {
+        if (event.data.size > 0) {
+          chunks.push(event.data);
+          if (!observedChunkMimeType && event.data.type) observedChunkMimeType = event.data.type;
+        }
+      });
       recorder?.addEventListener("error", () => reject(new Error("The browser stopped recording the motion video unexpectedly.")), { once: true });
       recorder?.addEventListener("stop", () => {
-        const blob = new Blob(chunks, { type: recorder?.mimeType || mimeType || "video/webm" });
+        const actualMimeType = recorder?.mimeType || observedChunkMimeType;
+        const normalizedMimeType = actualMimeType.split(";")[0]?.trim().toLowerCase();
+        if (!normalizedMimeType || !["video/mp4", "video/webm"].includes(normalizedMimeType)) {
+          reject(new Error("The browser did not report a supported MP4 or WebM recording format. No video was saved."));
+          return;
+        }
+        const blob = new Blob(chunks, { type: normalizedMimeType });
         if (blob.size < 8_000) reject(new Error("The browser produced an empty motion video. Please retry."));
         else resolve(blob);
       }, { once: true });
@@ -410,7 +308,10 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
       requestAnimationFrame(draw);
     });
     const blob = await stopped;
-    const resolvedMimeType = blob.type.split(";")[0] || "video/webm";
+    const resolvedMimeType = blob.type.split(";")[0]?.trim().toLowerCase();
+    if (!resolvedMimeType || !["video/mp4", "video/webm"].includes(resolvedMimeType)) {
+      throw new Error("The rendered video has an unsupported or unknown MIME type.");
+    }
     return {
       type: "VIDEO",
       url: URL.createObjectURL(blob),
@@ -427,9 +328,6 @@ export async function renderMotionVideo(options: MotionVideoOptions): Promise<Mo
     if (recorder && recorder.state !== "inactive") recorder.stop();
     throw error instanceof Error ? error : new Error("Motion-video rendering failed.");
   } finally {
-    recordingStream?.getTracks().forEach((track) => track.stop());
-    canvasStream.getTracks().forEach((track) => track.stop());
-    audioDestination?.stream.getTracks().forEach((track) => track.stop());
-    if (ownsAudioContext && audioContext && audioContext.state !== "closed") await audioContext.close().catch(() => undefined);
+    recordingStream.getTracks().forEach((track) => track.stop());
   }
 }

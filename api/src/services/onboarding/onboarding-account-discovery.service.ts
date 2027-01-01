@@ -97,7 +97,7 @@ export async function computeExistingConnectionsProgress(
   selectedProviders: OnboardingProvider[],
   previouslyDiscovered: OnboardingProvider[] = [],
 ): Promise<ExistingConnectionsProgressResult> {
-  const connection = await getUserConnection(clerkUserId);
+  const connection = await getUserConnection(clerkUserId, { includeTokens: false });
   const google = getProviderSnapshot(connection, "google");
   const meta = getProviderSnapshot(connection, "meta");
   const snapshots: Record<OnboardingProvider, OnboardingProviderSnapshot> = {
@@ -238,7 +238,7 @@ export async function markOnboardingProviderDiscovered(
     throw new Error("This provider is not selected for the current onboarding run.");
   }
 
-  const connection = await getUserConnection(clerkUserId);
+  const connection = await getUserConnection(clerkUserId, { includeTokens: false });
   const snapshot = getProviderSnapshot(connection, provider);
   if (!snapshot.connected) {
     throw new Error("Connect this provider before marking account discovery complete.");

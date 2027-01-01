@@ -13,16 +13,18 @@ import {
   aiTaskUsageLedger,
   purgeAiGatewayDataForUser,
   checkAiTaskQuota,
+  executeExternalAiTask,
   clearAiGatewayStateForTests,
   estimateAiTaskCostUsd,
   executeAiTask,
 } from "./ai-gateway.js";
-import { InMemoryAiUsageStore } from "../utils/ai-usage-limits.js";
+import { checkDailyAiQuota, InMemoryAiUsageStore, type AiUsageStore } from "../utils/ai-usage-limits.js";
 import { getAiTaskDefinition } from "./ai-task-registry.js";
 
 const originalGlobalLimit = process.env.AI_GLOBAL_DAILY_LIMIT;
 const originalRankingLimit = process.env.AI_TEMPLATE_RANKING_DAILY_LIMIT;
 const originalCreativeLimit = process.env.AI_CREATIVE_COPY_DAILY_LIMIT;
+const originalImageLimit = process.env.AI_CREATIVE_IMAGE_DAILY_LIMIT;
 const originalInputRate = process.env.AI_INPUT_COST_PER_MILLION_TOKENS_USD;
 const originalOutputRate = process.env.AI_OUTPUT_COST_PER_MILLION_TOKENS_USD;
 
@@ -31,6 +33,7 @@ afterEach(() => {
   restoreEnv("AI_GLOBAL_DAILY_LIMIT", originalGlobalLimit);
   restoreEnv("AI_TEMPLATE_RANKING_DAILY_LIMIT", originalRankingLimit);
   restoreEnv("AI_CREATIVE_COPY_DAILY_LIMIT", originalCreativeLimit);
+  restoreEnv("AI_CREATIVE_IMAGE_DAILY_LIMIT", originalImageLimit);
   restoreEnv("AI_INPUT_COST_PER_MILLION_TOKENS_USD", originalInputRate);
   restoreEnv("AI_OUTPUT_COST_PER_MILLION_TOKENS_USD", originalOutputRate);
 });
@@ -65,6 +68,74 @@ function rankingRequest(userId: string, requestId = "gateway-test") {
     },
   };
 }
+
+test("AI gateway fails closed and returns 503 when quota storage is unavailable", async () => {
+  let providerCalls = 0;
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(
+      executeAiTask({
+        ...rankingRequest("quota-store-unavailable-user", "quota-store-unavailable"),
+        usageStore: {
+          get: async () => { throw new Error("quota store unavailable"); },
+          increment: async () => { throw new Error("quota store unavailable"); },
+        },
+        transport: async () => {
+          providerCalls += 1;
+          return completion(JSON.stringify({ ranked: [] }));
+        },
+      }),
+      (error: unknown) =>
+        error instanceof AiModelError &&
+        error.code === "PROVIDER_ERROR" &&
+        error.statusCode === 503,
+    );
+  } finally {
+    console.error = original;
+  }
+
+  assert.equal(providerCalls, 0, "the AI provider must not be called when quota enforcement is unavailable");
+});
+
+test("AI cache hits preserve previously recorded estimated provider cost", () => {
+  const ledger = new InMemoryAiTaskUsageLedger();
+  const base = {
+    taskId: "campaign-template.ranking" as const,
+    userIdHash: createHash("sha256").update("cache-cost-user").digest("hex"),
+    date: "2027-01-01",
+    requestCount: 1,
+    successfulRequests: 1,
+    failedRequests: 0,
+    retries: 0,
+    cacheHits: 0,
+    promptTokens: 100,
+    completionTokens: 50,
+    totalTokens: 150,
+    estimatedCostUsd: 0.025,
+    latencyMs: 120,
+    lastOutcome: "success",
+  };
+
+  ledger.record(base);
+  ledger.record({
+    ...base,
+    requestCount: 1,
+    cacheHits: 1,
+    promptTokens: 0,
+    completionTokens: 0,
+    totalTokens: 0,
+    estimatedCostUsd: null,
+    latencyMs: 3,
+    lastOutcome: "success",
+  });
+
+  const snapshot = ledger.snapshot("cache-cost-user", "campaign-template.ranking");
+  assert.equal(snapshot.length, 1);
+  assert.equal(snapshot[0].estimatedCostUsd, 0.025);
+  assert.equal(snapshot[0].cacheHits, 1);
+  assert.equal(snapshot[0].requestCount, 2);
+});
 
 test("AI Creative task registers the optional Google Callouts field and strict GPT-OSS schema", () => {
   const definition = getAiTaskDefinition("ai-creative.copy");
@@ -525,4 +596,109 @@ test("gateway telemetry does not log prompt or customer input content", async ()
   assert.equal(joined.includes("CUSTOMER_SECRET_SYSTEM_PROMPT"), false);
   assert.equal(joined.includes("CUSTOMER_PRIVATE_CAMPAIGN_FACT"), false);
   assert.match(joined, /userIdHash/);
+});
+
+test("external image generation enforces owner quotas and records metadata only", async () => {
+  process.env.AI_GLOBAL_DAILY_LIMIT = "5";
+  process.env.AI_CREATIVE_IMAGE_DAILY_LIMIT = "1";
+  const usageStore = new InMemoryAiUsageStore();
+  const logs: string[] = [];
+  const originalInfo = console.info;
+  console.info = (...args: unknown[]) => logs.push(args.map(String).join(" "));
+  let providerCalls = 0;
+  const run = (requestId: string) => executeExternalAiTask({
+    taskId: "ai-creative.image",
+    userId: "external-image-owner",
+    requestId,
+    model: "pollinations-test-model",
+    input: {
+      prompt: "PRIVATE_IMAGE_PROMPT_DO_NOT_LOG",
+      model: "pollinations-test-model",
+      aspectRatio: "1:1",
+      width: 1024,
+      height: 1024,
+    },
+    metadata: { aspectRatio: "1:1", width: 1024, height: 1024, referenceImageCount: 0 },
+    usageStore,
+    run: async () => {
+      providerCalls += 1;
+      return { generated: true };
+    },
+  });
+
+  try {
+    assert.deepEqual(await run("image-one"), { generated: true });
+    await assert.rejects(
+      run("image-two"),
+      (error: unknown) => error instanceof AiModelError && error.statusCode === 429,
+    );
+  } finally {
+    console.info = originalInfo;
+  }
+
+  assert.equal(providerCalls, 1);
+  assert.equal(logs.join(" ").includes("PRIVATE_IMAGE_PROMPT_DO_NOT_LOG"), false);
+  const taskQuota = await checkDailyAiQuota("external-image-owner", {
+    scope: "ai-task:ai-creative.image",
+    envVar: "AI_CREATIVE_IMAGE_DAILY_LIMIT",
+    defaultLimit: 100,
+    store: usageStore,
+  });
+  assert.equal(taskQuota.used, 1);
+  const record = aiTaskUsageLedger.snapshot("external-image-owner", "ai-creative.image")[0];
+  assert.equal(record?.requestCount, 1);
+  assert.equal(record?.successfulRequests, 1);
+  assert.equal(record?.failedRequests, 0);
+  assert.equal(record?.lastOutcome, "daily_quota_limited");
+});
+
+test("external image policy blocks credentials before provider calls or quota use", async () => {
+  const usageStore = new InMemoryAiUsageStore();
+  let providerCalls = 0;
+  await assert.rejects(
+    executeExternalAiTask({
+      taskId: "ai-creative.image",
+      userId: "external-policy-owner",
+      model: "pollinations-test-model",
+      input: { prompt: "A safe creative brief.", apiKey: "not-a-real-key" },
+      usageStore,
+      run: async () => {
+        providerCalls += 1;
+        return true;
+      },
+    }),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 400,
+  );
+  assert.equal(providerCalls, 0);
+  const globalQuota = await checkDailyAiQuota("external-policy-owner", {
+    scope: "ai-global", envVar: "AI_GLOBAL_DAILY_LIMIT", defaultLimit: 100, store: usageStore,
+  });
+  const taskQuota = await checkDailyAiQuota("external-policy-owner", {
+    scope: "ai-task:ai-creative.image", envVar: "AI_CREATIVE_IMAGE_DAILY_LIMIT", defaultLimit: 100, store: usageStore,
+  });
+  assert.equal(globalQuota.used, 0);
+  assert.equal(taskQuota.used, 0);
+});
+
+test("external image tasks fail closed when quota storage is unavailable", async () => {
+  const unavailableStore: AiUsageStore = {
+    get: async () => { throw new Error("database details must not be logged"); },
+    increment: async () => { throw new Error("database details must not be logged"); },
+  };
+  let providerCalls = 0;
+  await assert.rejects(
+    executeExternalAiTask({
+      taskId: "ai-creative.image",
+      userId: "external-store-owner",
+      model: "pollinations-test-model",
+      input: { prompt: "A safe creative brief." },
+      usageStore: unavailableStore,
+      run: async () => {
+        providerCalls += 1;
+        return true;
+      },
+    }),
+    (error: unknown) => error instanceof AiModelError && error.statusCode === 503,
+  );
+  assert.equal(providerCalls, 0);
 });

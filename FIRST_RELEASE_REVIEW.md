@@ -1,6 +1,6 @@
 # AdSyntra First Production Release Audit (`FIRST_RELEASE_REVIEW.md`)
 
-**Date:** 2026-12-30  
+**Date:** 2027-01-01  
 **Scope:** End-to-end production readiness review across `frontend/`, `api/`, capability specs (`docs/ai-campaign-setup/provider-api-contract-audit-2026-12-18.md`, `docs/ai-data-governance.md`), configuration, and git hygiene.  
 **Execution note:** TypeScript/ESLint/Next build/test commands could not run inside this snap-confined Linux shell (`node`/`npm` unavailable); all findings below were verified directly from source and git metadata.
 
@@ -43,10 +43,17 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 - **Fix Plan:** Move Clerk auth middleware/check *before* `uploadSingleFile` in `asset.routes.ts` and enforce `auth.isAuthenticated && auth.userId`; move auth middleware *before* `campaignAutoFix` in `campaign.routes.ts`, and guard `checkUrl` in `campaign-autofix.ts` so non-website destinations (`INSTANT_FORM`, `MESSAGING`, `APP`, `existingPostId`) are not overwritten/rejected.
 
 ### P0-4. Provider OAuth Account-Linking CSRF & Cross-Identity Refresh Token Mixing
+**Status (1 Jan 2027): SOURCE-LEVEL MITIGATION COMMITTED; browser/runtime verification pending.**
+
+- Added short-lived, state-specific HttpOnly browser-binding cookies for Google Ads, Meta Ads and the separate Google MCC OAuth flow. Callbacks validate and clear the cookie before consuming the one-time database-backed OAuth state.
+- Production cookies use `SameSite=None; Secure`; the API allows credentialed CORS only for configured frontend origins, and the provider/onboarding OAuth-start requests opt into credentials.
+- Google reauthorization now validates the returned Google Ads scope, stores the actual granted scopes, and requires a newly issued refresh token. It no longer falls back to a refresh token belonging to a previous Google identity. When Google omits a refresh token, the callback leaves the existing connection untouched and returns reauthorization guidance.
+- **Not yet verified:** Browser callback behavior across the configured frontend/API domains and browsers, including browsers that block third-party cookies. No OAuth tests, typecheck or CI workflows were run in this pass per user instruction.
+
 - **Locations:**
   - `api/src/routes/provider-auth.routes.ts:575-714, 1092-1215` — `/google/callback` and `/meta/callback` rely purely on DB state without binding the initiating browser session (`HttpOnly; SameSite=Lax` OAuth binding cookie), enabling attacker-initiated `authUrl` account-linking CSRF.
   - `api/src/routes/provider-auth.routes.ts:657-685` — Falls back to `existingConnection?.providers.googleAds.tokens?.refreshToken` if Google omits `refresh_token` even when `prompt=select_account` switched to a different Google identity, and calls `saveProviderTokens` without saving/checking granted Google Ads scopes.
-- **Fix Plan:** Add a short-lived `HttpOnly`, `SameSite=Lax` (`secure` in prod) state-binding cookie on `/google` and `/meta` initiation and verify it in `/callback` (failing safely if mismatched); validate/store Google granted scopes (`tokeninfo` or returned `scope`), require explicit reconnect/refresh token when identity/scopes change cleanly. (Same browser-cookie CSRF hardening applies to `google-ads-platform-oauth.routes.ts:93-165`.)
+- **Implementation:** See the source-level mitigation above. Keep the remaining browser/runtime verification open; do not treat the OAuth item as production-verified until the cookie round-trip has been checked in the deployed browser topology.
 
 ### P0-5. Broken Google Ads App / Demand Gen `biddingOptions`, Double-Escaped Regexes & Unnormalized Rename IDs
 - **Locations:**
@@ -60,10 +67,10 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
   1. **Unreachable Google App Gate (`api/src/campaign-capabilities/campaign-capability.enforcement.ts:223-249, 253-305` vs `campaign-capability.data.ts:279,283`):** `googleAds.app` has `create.status: "PARTIAL"` and `providerCampaignType: "MULTI_CHANNEL"`, while `GOOGLE_APP_LIVE_CREATION_ENABLED` is nested inside `createStatus === "IMPLEMENTED_IN_SOURCE"` and checks `=== "APP"`. Live App creation is always blocked and `validateOnly` prints a Meta Video/Carousel warning.
   2. **Meta Matrix & `CATALOG_TEMPLATE` Bypass (`campaign-capability.enforcement.ts:270-280`, `meta-campaign-capability-matrix.ts:28-41, 70-78`, `campaign.routes.ts:5275-5311` vs Audit Doc `70,74-78`):** Audit doc specifies strict `Auction + Single Image` and 5 allowlisted combos; code adds opt-in flags for `CATALOG_TEMPLATE`, `SINGLE_VIDEO`, `CAROUSEL`, and `evaluateCampaignCreateGate` returns `allowed: true` for `CATALOG_TEMPLATE` when `META_CATALOG_LIVE_CREATION_ENABLED === "true"` without checking buyingType/objective/pageId/catalog. Also `campaign-capability.data.ts:396-399` lacks `LINK_CLICKS` under `OUTCOME_SALES`, causing `campaign-preflight.service.ts:102-107` to conflict with `campaign.routes.ts:5560`.
   3. **Meta `INSTANT_FORM` case bug (`campaign-capability.enforcement.ts:180`):** Checks `destinationType === "INSTANT_FORM"` without `.toUpperCase()`.
-  4. **AI Image Generation Bypasses AI Gateway (`api/src/services/ai-creative.service.ts:1959-2121`, `api/src/ai/ai-task-registry.ts:1-8,25-55`):** `"ai-creative.image"` calls Pollinations directly (`axios.get`), bypassing `executeAiTask`, global/task daily quotas, burst limiter, circuit breaker, usage ledger, and governance outcome logs; raw `prompt` strings are returned (`1208, 2463`) and saved to DB (`onboarding-ai-creative.routes.ts:135, 234`).
+  4. **RESOLVED (2027-01-01) — AI Image Task Gateway Enforcement:** Pollinations image generation now runs through `executeExternalAiTask` in `api/src/services/ai-creative.service.ts`, with registered task quotas, burst limits, a provider circuit breaker, fail-closed quota-store checks, and metadata-only usage telemetry. Authenticated user IDs are passed from Studio and onboarding routes. Timeout recovery uses one identical-request replay and stops later storyboard frame requests after a persistent provider timeout. See commits `3ca4784`, `4b066244`, `83d1ee2` and `2e74e26`.
   5. **Google Status Drift (`campaign-capability.data.ts:204,237,283-286` vs Audit Doc `41-44`):** `demandGen` is `IMPLEMENTED_IN_SOURCE` (doc: Partial), `shopping` is `BLOCKED_EXTERNAL` (doc: Partial), `app` is `PARTIAL` (doc: Not implemented).
   6. **Onboarding Handoff Mapper Drift (`provider-draft.builder.ts:515,795,813,1208` & `provider-draft.handoff.ts:122,209-219,244-245,349-356` vs Audit Doc `122` & `campaign.routes.ts:3670,3971,4053,4158`):** Audit doc claims no mapper exists, while `handoff.ts` implements one with schema drift (`budget`/`assetGroups` vs `campaignBudget`/`assetGroup`; `profile_feed`/`profile_reels` placements rejected by `meta-campaign-prerequisites.service.ts:448-458`; `campaign-creation.ts:642-699` still lists `threads`, `whatsapp`, IG `explore`).
-- **Fix Plan:** Fix `INSTANT_FORM` case normalization, remove Meta Video/Carousel misleading warning from non-Meta `PARTIAL` branches, fix `GOOGLE_APP_LIVE_CREATION_ENABLED` reachability (`APP` / `MULTI_CHANNEL`), enforce prerequisite checks even when `META_CATALOG_LIVE_CREATION_ENABLED=true`, and route Google create through `configurationValue` + `discoverGoogleAdsAccessReadiness` / `AdAccountModel` check. Document remaining architectural drifts (Pollinations gateway migration, placement catalog consolidation, Audit Doc reconciliation) clearly.
+- **Fix Plan:** Fix `INSTANT_FORM` case normalization, remove Meta Video/Carousel misleading warning from non-Meta `PARTIAL` branches, fix `GOOGLE_APP_LIVE_CREATION_ENABLED` reachability (`APP` / `MULTI_CHANNEL`), enforce prerequisite checks even when `META_CATALOG_LIVE_CREATION_ENABLED=true`, and route Google create through `configurationValue` + `discoverGoogleAdsAccessReadiness` / `AdAccountModel` check. Document remaining architectural drifts (placement catalog consolidation and Audit Doc reconciliation) clearly.
 
 ### P0-7. Repo Hygiene & Production Route Exposure Blockers
 - **Tracked Runtime/Scratch Files in Git:**
@@ -79,14 +86,20 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 ## P1 — High-Priority Security, State, Proxy & Reliability Issues
 
 ### P1-1. Campaign Create & Retry Idempotency / Double-Submit / State Lock Bugs
-- **Backend (`api/src/routes/campaign.routes.ts`):**
-  - `3126-3189, 3214-3228`: `validateOnly: true` persists `idempotencyKey`, poisoning a subsequent live submit with the same key; all-provider `502` failure also retains `idempotencyKey`, replaying `200 reused: true` on retry; concurrent same-key requests throw unhandled `E11000` (`500`). Also `3332-3336` skips `AdAccountModel` active-account verification for Google (unlike Meta `5314-5326`), and `10057, 10300, 10515, 2874, 8907, 10708` omit `status: "active"` when looking up selected accounts.
-  - `10078-10134, 10320-10405, 10535-10604`: Meta `POST /rename`, `POST /status`, `DELETE /delete/:provider/:campaignId` do not verify local campaign/account ownership *before* calling Meta API, allowing mutations of external campaigns accessible to the OAuth token.
-  - `10420-10428, 10620-10631`: `POST /status` and `DELETE` fail to update `providerData.deliveryStatus` / `providerData.providerStatus`, leaving stale status in `POST /edit-configuration` (`9839`).
-  - `6954-6996` (`/meta/ad-set/retry`), `8263-8275` (`/meta/ad/reconcile`), `8520-8595` (`/meta/ad/retry`), `8840-8847` (`/meta/ad/retry`): Missing lease-cleanup / stale-lease reclaim / validation error mapping (`502` instead of `400`).
-- **Frontend:**
-  - `frontend/src/app/dashboard/campaigns/new/page.tsx:11742-11810`: `submitCampaignRequest` lacks a synchronous `useRef` in-flight guard and persists a new `requestId` carelessly without locking rapid double-clicks.
-  - `frontend/src/components/campaign-insights/CampaignInsightsPanel.tsx:961, 1080, 1101, 1164, 1178, 1263, 1275, 1322, 1338`: State-only submit guards (double-click race), fresh random `Idempotency-Key` on every click (defeating retries), `onCampaignUpdated`/`requestReport` inside `try` after completion banner (`1116, 1193-1194, 1301-1302`), missing `range` dep (`891`), missing `isLoaded`/`isSignedIn` guard on `loadAiDecisionEvents` (`899`), and unvalidated `<a href={item.sourceUrl}>` (`2032`).
+
+**Current branch source recheck — 1 Jan 2027: PARTIALLY MITIGATED; focused idempotency review remains open. Do not use the historical line references below as current findings without rechecking the source.**
+
+**Already present in current source:**
+- Validate-only campaign requests no longer persist the idempotency key on the Campaign document.
+- The campaign create path catches duplicate-key (E11000) races and returns a conflict rather than an unhandled 500.
+- Google campaign creation verifies the requested Google account is active and owner-scoped; selected account lookups in the reviewed routes now include `status: "active"`.
+- Campaign status and delete flows update both local provider status fields after provider success.
+- Campaign Builder submission uses a synchronous shared `campaignSubmittingRef` guard, set before the first awaited token request; Campaign Insights mutation flows use dedicated in-flight refs and retain idempotency keys across retries.
+- Meta Ad Set, Creative and Ad retries have conditional state claims, two-minute stale-lease recovery, existing-resource checks and terminal-state persistence. The read-only Ad reconciliation route releases its claim on no-match and on caught errors.
+
+**Fixed in this pass:** Meta campaign rename, status, delete and paused-campaign configuration edits now fetch the provider campaign's `account_id` and compare it to the active AdSyntra account before any mutation. Missing ownership proof or a mismatch blocks the change with HTTP 409. This protects against a connected Meta token mutating a campaign from a different ad account. Commits: [2dd3443](https://github.com/pratikdevelop/adsyntra/commit/2dd34431223e547887d1225c182dc90ef9ef091c), [ab6f9aa](https://github.com/pratikdevelop/adsyntra/commit/ab6f9aa6de9105b71b8494dbd61bc345233edec8). Meta's official Campaign object reference identifies `account_id` as the ad account that owns the campaign. https://developers.facebook.com/docs/marketing-api/reference/adcampaigngroup/
+
+**Still open for focused review:** confirm the intended retry/replay semantics after an ambiguous all-provider create outcome, and whether all create/recovery routes return the most specific validation error status. No test execution or runtime verification was performed in this pass per user instruction.
 
 ### P1-2. Leaked Debug UI, Internal IDs & Raw Backend Errors
 - **Frontend UI & Proxy Routes:**
@@ -102,25 +115,57 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
   - `api/src/routes/campaign.routes.ts` (`2989, 7139, 8160, 8369, 8985, 9254, 10195, 10454, 10656, 10757`) & `api/src/routes/onboarding.routes.ts:2765` — Return raw `error.message` on `500`.
 
 ### P1-3. Next.js Error Boundaries, Route Protection & Broken Dashboard Landing Redirect
-- **Locations:**
-  - Zero `error.tsx`, `global-error.tsx`, or `not-found.tsx` files exist in `frontend/src/app`.
-  - `frontend/src/proxy.ts:1-3` — Bare `clerkMiddleware()` leaves `/onboarding/*` (which lacks `onboarding/layout.tsx`) unprotected at middleware level.
-  - `frontend/src/app/dashboard/dashboard-shell.tsx:636-637, 705-708, 722-734` — `defaultLandingPage` redirect uses a non-reactive `useRef` (`landingPreferenceRef`), missing initial redirects to `/dashboard/campaigns` after `/api/user-settings` resolves and wrongly redirecting subsequent visits to `/dashboard` during the session. Also `GlobalSearch` (`290`) navigates to non-existent `/dashboard/search`.
+
+**Current branch source recheck — 1 Jan 2027: HISTORICAL FINDINGS MOSTLY RESOLVED; global search fixed in this pass.**
+
+**Already present in current source:**
+- `frontend/src/app/dashboard/error.tsx`, `frontend/src/app/global-error.tsx` and `frontend/src/app/not-found.tsx` exist and provide retry/recovery UI without showing raw error messages to users.
+- `frontend/src/app/dashboard/layout.tsx` and `frontend/src/app/onboarding/layout.tsx` both call `auth.protect()`. The dashboard server layout also gates on completed onboarding state.
+- Dashboard landing preference uses reactive state and waits for `/api/user-settings` before handling the initial `/dashboard` route; the old non-reactive-ref issue is no longer present.
+
+**Fixed in this pass:** Global search no longer navigates to the missing `/dashboard/search` route. It now routes into the existing campaign list with a bounded `search` query; the campaign list reads that query on entry and listens for searches submitted while already mounted. The placeholder and accessible label now accurately say campaign search (audiences are not claimed as searchable). Commits: [f0212df](https://github.com/pratikdevelop/adsyntra/commit/f0212df81c2972718bb40baf8252ff925c3915ba), [3d0b72d](https://github.com/pratikdevelop/adsyntra/commit/3d0b72de2131b027fbef3f7c917f9101c520b119).
+
+**Remaining:** Browser navigation/search behavior has not been runtime-verified. This section should remain pending until the campaign search interaction is exercised in the browser.
 
 ### P1-4. Onboarding State Transitions & AI Quota/Governance Bugs
-- **Locations:**
-  - `api/src/routes/onboarding.routes.ts:98-107` (`providerDraftAssetUploadLimiter` uses IP-based `rateLimit` instead of per-user limiter), `2847-2965` (`advance-to-connections` & `complete` do not guard against `completed`/`failed`/`blocked` runs; `2857, 2886` use `Object.keys(req.body)` allowing arrays/primitives; `2941-2956` leaves `aiCampaignDraftRetry` at `"GENERATING"`), `1376-1447` (omits `aiCampaignDraftGeneration.status === "GENERATING"` check), `2234-2771` (provider draft endpoints don't block mutations after completion or during active AI generation/consumption).
-  - `api/src/ai/ai-gateway.ts:483-537, 280-282, 610-614` & `api/src/utils/ai-usage-limits.ts:144-147, 185-188` — `enforceTaskQuotas` deducts `"ai-global"` quota before checking `"ai-task:<id>"`; `consumeDailyAiQuota`/`checkDailyAiQuota` fail open on store errors; cache hits wipe `estimatedCostUsd` in ledger; `AiInputPolicyViolation` is converted to `PROVIDER_ERROR` and swallowed by callers (`campaign-insights.ai.ts:1461-1464`, `campaign-template-recommendation.service.ts:257-259`).
-  - `api/src/ai/ai-data-retention.ts:23-39` — `purgeTemporaryAiDataForUser` has no HTTP deletion/purge route.
-  - `api/src/server.ts:105-109, 204-205` — `TRUST_PROXY` defaults to `0` (dangerous behind reverse proxy without explicit config), and `/api/onboarding` lacks AI limiter coverage on `onboardingAiCreativeRouter`.
 
----
+**Current branch source recheck — 1 Jan 2027: SOURCE-LEVEL MITIGATION COMMITTED; operational verification deferred.** The historical line-level findings in this section were stale and have been replaced by current behavior.
+
+**Resolved in current source / this pass:**
+- Provider-draft asset uploads use the per-user AI limiter (`createPerUserAiLimiter`, 8/minute), not one shared office IP bucket. The onboarding AI creative router is mounted and has its own per-user `aiCreativeLimiter`.
+- Onboarding transition and completion routes reject malformed/non-object bodies, terminal run transitions are guarded, and both the default generation and one-time retry leases are checked. Completion CAS excludes both fresh leases; exact expired generation/retry claims are marked failed after completion.
+- Provider draft account resolution, edits, asset uploads and validation preflight now reject terminal/actively generating/consumed provider states. Partially consumed drafts can still resolve/preflight the remaining provider; consumed providers stay locked. Provider uploads re-read run state and selected account after the external upload before attaching the resource.
+- AI text-task quota reads and increments now fail closed with a safe 503 if storage is unavailable. Onboarding draft generation/refinement quota helpers also fail closed. Global and per-task limits are checked before a provider call; quota-store exceptions do not reach the model provider.
+- AI cache hits no longer erase previously accumulated estimated cost. AI gateway usage ledger owner keys and daily quota/rate-limit store owner keys now use keyed HMAC pseudonyms instead of unsalted SHA-256 hashes.
+- AI creative generation from onboarding is rejected after handoff or provider provisioning/partial completion.
+
+**Key source commits:**
+- Onboarding provider locks and completion/lease guards: [`b19b2d8`](https://github.com/pratikdevelop/adsyntra/commit/b19b2d8de6b3dc1fef960df61bdb74ca02fc5c66), [`2b90a2f`](https://github.com/pratikdevelop/adsyntra/commit/2b90a2fd72468c038d593a77b3e52222bc7cc771), [`c687fef`](https://github.com/pratikdevelop/adsyntra/commit/c687fef495c887067dc1c74602746f7e5359d9a4), [`abeb7ea`](https://github.com/pratikdevelop/adsyntra/commit/abeb7ea5041f3fd8e77e96fbe307dc57b8fb7656), [`c404bd6`](https://github.com/pratikdevelop/adsyntra/commit/c404bd6145c627180d756f518d95861926f2670c).
+- AI quota fail-closed, regression source tests, cost ledger and HMAC pseudonyms: [`b1f897a`](https://github.com/pratikdevelop/adsyntra/commit/b1f897ab7db0b0e6e2951c577de0ecf93c3c7a0c), [`0ab6086`](https://github.com/pratikdevelop/adsyntra/commit/0ab6086b68e08dfabd4925a5bb12ca5b7a60130b), [`fdf03bd`](https://github.com/pratikdevelop/adsyntra/commit/fdf03bd72833ca83d3ffe5153077187635f1f50a), [`deea5b3`](https://github.com/pratikdevelop/adsyntra/commit/deea5b3942d3f48d6d1438cd1acc0848f8894245), [`08d4529`](https://github.com/pratikdevelop/adsyntra/commit/08d4529cf81324a218d2b7da5e53557204785be9), [`e5c7214`](https://github.com/pratikdevelop/adsyntra/commit/e5c7214f12d68190ac4842124654b7b7ed9e465a), [`bbd1a6e`](https://github.com/pratikdevelop/adsyntra/commit/bbd1a6effd230ede8de374d8532e73762059041b), [`8356d53`](https://github.com/pratikdevelop/adsyntra/commit/8356d53b773cd008fe50d25d984b6653df90a22b).
+
+**Residual items:**
+- Quota checks plus global/task counters are separate operations rather than one atomic multi-counter reservation. Under concurrent requests the same available allowance can be observed by more than one request; a successful global increment may also remain charged if the task counter fails. A shared atomic reservation store is still required for strict multi-instance enforcement.
+- The default quota store, AI task cache, burst limiter and usage ledger remain process-local in-memory stores. They are not shared across multiple API replicas and will reset on process restart. A production multi-instance deployment needs a shared Redis/Mongo-backed implementation and stable `AI_USAGE_HASH_SECRET` (or shared `CLERK_SECRET_KEY`) across instances.
+- `purgeTemporaryAiDataForUser()` remains a deletion primitive for a future account-deletion workflow, not a self-service deletion endpoint. It must be called only after persistent account-owned records and assets are separately deleted/reconciled.
+- `TRUST_PROXY=0` remains the safe default. Production must set the exact trusted proxy hop count for its hosting topology; changing this in source without verified infrastructure would be unsafe.
+- Prose-level input-policy behavior and all downstream error surfaces still need a focused caller-level review; this pass did not claim that every AI caller presents policy-block errors identically.
+
+**Verification state:** Source changes and regression test source were reviewed remotely. No tests, typecheck, ESLint, browser workflow, CI, deployment or release checks were run in this pass per user instruction. P1-4 is not marked runtime-verified.
 
 ## P2 — Medium Priority Consistency, Hardening & Code Cleanliness
 
-1. **`api/src/campaign-capabilities/campaign-capability.registry.ts:16-19`:** `resolveMetaApiVersion` reads `META_GRAPH_API_VERSION` without `META_ADS_API_VERSION` fallback (`api/src/config/meta.ts:58-61`).
-2. **`api/src/utils/connection-storage.utils.ts:262, 366-374, 577-603`:** `getUserConnection` decrypts secrets unconditionally for metadata-only callers; `saveProviderTokens` can retain a prior connection's expired `expiresAt` when a new exchange omits `expiryDate`; `selectProviderAccount` non-atomic two-step update can race with unique partial index `one_selected_account_per_provider_per_user`.
-3. **`api/src/routes/asset.routes.ts:434-475`:** `googlePack.finalUrl` does not validate `https?://` or field bounds.
-4. **`frontend/src/validator/campaign-creative-validator.ts` & `frontend/src/constants/campaign-creation.constant.ts`:** Duplicate `assetId` not rejected across Carousel/PMax/Display slots; dead empty `if` block (`708-715`); missing `SQUARE_LOGO`/`LANDSCAPE_LOGO` in `CreativeAssetRole`; frontend Google performance/App goal constants drift from backend registry.
-5. **`frontend/src/app/onboarding/layout.tsx` & `/dashboard/search`:** Missing `/onboarding` server auth layout / search destination page (or removal/disable of broken search navigation).
-6. **AI Governance Hardening (`api/src/ai/ai-data-governance.ts`, `ai-model.adapter.ts`):** Process-local in-memory rate/ledger/cache stores, unsalted SHA-256 user hashing, prose secret/PII bypasses, DI `generateJson` test seams bypassing `executeAiTask`, and workspace isolation (`docs/ai-data-governance.md:65-87`).
+**Current branch source recheck — 1 Jan 2027: HISTORICAL FINDINGS RECONCILED; several source fixes committed; residual concurrency/privacy work remains.**
+
+1. **Meta API-version consistency — RESOLVED IN SOURCE.** `campaign-capability.registry.ts` reads `META_GRAPH_API_VERSION` and falls back to `META_ADS_API_VERSION`, matching `api/src/config/meta.ts`. Keep both consumers on the shared resolver contract.
+
+2. **Provider connection secret handling — PARTIALLY MITIGATED.** `getUserConnection(userId, { includeTokens: false })` now avoids selecting/decrypting provider credentials for metadata-only routes (connections, billing, overview, onboarding discovery/completion, eligibility and provisioning snapshots). Token-refresh callers retain the default credential-enabled behavior. `saveProviderTokens` intentionally preserves expiry when omitted; the Google refresh caller supplies provider expiry or a short-lived fallback, so the historical stale-expiry claim is not a current confirmed defect. `selectProviderAccount` still uses two separate updates; the unique partial index preserves the one-selected-account invariant, but concurrent account switches can produce a duplicate-key failure/failed selection request. A transaction or robust retry/recovery path remains a P2 item.
+
+3. **Google creative-pack URL validation — FIXED IN SOURCE.** `parseGooglePack` now parses `finalUrl` and optional `imageUrl` with `URL`, allows only HTTP(S), requires a hostname, rejects embedded username/password, rejects surrounding whitespace and preserves the 2,048-character bound. Invalid `http://`-prefixed strings can no longer pass by regex alone. Commit: [`75b9ae1`](https://github.com/pratikdevelop/adsyntra/commit/75b9ae10490be2d6c77a2a7d1350432f282818df).
+
+4. **Creative capability and enum consistency — PARTIALLY MITIGATED.** Google App campaign frontend goal values now match the exact backend subtype allowlists: unsupported `WITHOUT_TARGET_CPA`, `TARGET_CONVERSION_COST` and `TOTAL_VALUE_WITHOUT_TARGET_ROAS` variants were removed/normalized; the engagement subtype now exposes only backend-supported goals. Search `IMPRESSION_SHARE` was added to the backend capability registry because the existing Search workflow supports `TARGET_IMPRESSION_SHARE`. Commits: [`ad428df`](https://github.com/pratikdevelop/adsyntra/commit/ad428df2044b121e50dc2cd9ddf99a48645d77d8), [`d8a6fd1`](https://github.com/pratikdevelop/adsyntra/commit/d8a6fd16742802603483c650b1e62bbb4d2dd0af), [`f57b6f4`](https://github.com/pratikdevelop/adsyntra/commit/f57b6f415c4694f14430eab0c35e833a942ae2be). Cross-requirement reuse of the same media asset is not globally blocked: the validator does reject duplicates inside ordered groups, but cross-slot reuse must only be prohibited where a provider-specific format contract says it is invalid. The old dead-code line references were not present in the reviewed validator block. Logo-specific roles remain separate in AI Creative Studio contracts; no active Campaign Builder capability requirement was confirmed to need them.
+
+5. **Onboarding route protection and global search — RESOLVED IN SOURCE.** `frontend/src/app/onboarding/layout.tsx` and dashboard layouts call `auth.protect()`. Global search no longer links to the missing `/dashboard/search`; it routes into the existing searchable Campaigns list. See P1-3.
+
+6. **AI governance and data lifecycle — PARTIALLY MITIGATED.** AI gateway usage-ledger keys and daily quota/rate-limit store keys now use keyed HMAC pseudonyms rather than unsalted SHA-256. The local AI cache, usage ledger, burst limiter and default quota store remain process-local; production multi-replica enforcement requires a shared store and consistent HMAC secret across instances. `purgeTemporaryAiDataForUser()` remains a building block for a future account-deletion lifecycle, not an exposed deletion endpoint. Prose-level secret/PII policy behavior and all downstream policy-block error surfaces still need a dedicated review; no claim of complete governance coverage is made.
+
+**Verification state:** The above is based on remote source review and commits only. Tests, TypeScript, ESLint, browser workflows, CI, deployment and release were not run per user instruction.

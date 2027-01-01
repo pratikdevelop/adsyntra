@@ -38,6 +38,13 @@ export interface ExternalAiTaskDataContract {
   inputRetention: "provider_terms";
   outputRetention: "caller_managed";
   applicationPromptLogging: "metadata_only";
+  promptId: string;
+  promptVersion: string;
+  inputSchemaId: string;
+  dailyLimitEnvVar: string;
+  dailyLimit: number;
+  burstLimit: number;
+  burstWindowMs: number;
 }
 
 export const EXTERNAL_AI_TASK_DATA_CONTRACTS = {
@@ -49,11 +56,19 @@ export const EXTERNAL_AI_TASK_DATA_CONTRACTS = {
       "Advertiser-supplied product or service description and selected creative style",
       "Selected campaign target, ad format, aspect ratio and approved creative instructions",
       "Public destination URL only when supplied as creative context",
+      "Advertiser-selected public or temporary reference image URLs submitted for this generation",
     ],
     excludedInputData: EXCLUDED_AI_INPUT_DATA,
     inputRetention: "provider_terms",
     outputRetention: "caller_managed",
     applicationPromptLogging: "metadata_only",
+    promptId: "ai-creative.image-generation",
+    promptVersion: "v1",
+    inputSchemaId: "ai-creative-image-request.v1",
+    dailyLimitEnvVar: "AI_CREATIVE_IMAGE_DAILY_LIMIT",
+    dailyLimit: 30,
+    burstLimit: 10,
+    burstWindowMs: 60_000,
   },
   "ai-creative.video": {
     modality: "video",
@@ -68,8 +83,22 @@ export const EXTERNAL_AI_TASK_DATA_CONTRACTS = {
     inputRetention: "provider_terms",
     outputRetention: "caller_managed",
     applicationPromptLogging: "metadata_only",
+    promptId: "ai-creative.video-generation",
+    promptVersion: "v1",
+    inputSchemaId: "ai-creative-video-request.v1",
+    dailyLimitEnvVar: "AI_CREATIVE_VIDEO_DAILY_LIMIT",
+    dailyLimit: 20,
+    burstLimit: 10,
+    burstWindowMs: 60_000,
   },
 } as const satisfies Record<string, ExternalAiTaskDataContract>;
+
+export type ExternalAiTaskId = keyof typeof EXTERNAL_AI_TASK_DATA_CONTRACTS;
+export type AiGatewayTaskId = AiTaskId | ExternalAiTaskId;
+
+export function getExternalAiTaskDefinition(taskId: ExternalAiTaskId): ExternalAiTaskDataContract {
+  return EXTERNAL_AI_TASK_DATA_CONTRACTS[taskId];
+}
 
 function taskDataContract(allowedInputData: readonly string[]): AiTaskDataContract {
   return {
@@ -200,7 +229,8 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
     allowedOutputFields: [
       "headline", "primaryText", "longHeadline", "headlines",
       "longHeadlines", "descriptions", "primaryTexts", "callToAction",
-      "googleCallouts",
+      "googleCallouts", "displayPath1", "displayPath2",
+      "cardHeadlines", "cardDescriptions", "cardCallToActions",
     ],
     strictResponseModels: ["openai/gpt-oss-120b"],
     strictResponseFormat: {
@@ -219,6 +249,17 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
             longHeadlines: { type: "array", items: { type: "string" } },
             descriptions: { type: "array", items: { type: "string" } },
             primaryTexts: { type: "array", items: { type: "string" } },
+            displayPath1: { type: "string" },
+            displayPath2: { type: "string" },
+            cardHeadlines: { type: "array", items: { type: "string" } },
+            cardDescriptions: { type: "array", items: { type: "string" } },
+            cardCallToActions: {
+              type: "array",
+              items: {
+                type: "string",
+                enum: ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"],
+              },
+            },
             callToAction: {
               type: "string",
               enum: ["SHOP_NOW", "LEARN_MORE", "SIGN_UP", "CONTACT_US", "DOWNLOAD"],
@@ -233,6 +274,11 @@ const TASKS: Record<AiTaskId, AiTaskDefinition> = {
             "longHeadlines",
             "descriptions",
             "primaryTexts",
+            "displayPath1",
+            "displayPath2",
+            "cardHeadlines",
+            "cardDescriptions",
+            "cardCallToActions",
             "callToAction",
           ],
           additionalProperties: false,

@@ -136,6 +136,7 @@ app.use(
       callback(null, false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    credentials: true,
     maxAge: 600,
   }),
 );

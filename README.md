@@ -318,7 +318,7 @@ The platform refresh token is stored AES-256-GCM encrypted in MongoDB. **Never p
 |---|---|
 | `GROQ_API_KEY`, `GROQ_TEXT_MODEL`, `GROQ_BASE_URL`, `AI_TEXT_MODEL` | Text model provider, default model and optional model override used by the shared AI Gateway. |
 | `GEMINI_API_KEY` | Gemini, used by AI video creation. |
-| `IMAGE_PROVIDER`, `POLLINATIONS_BASE_URL`, `POLLINATIONS_MODEL`, `POLLINATIONS_API_KEY`, `POLLINATIONS_NOLOGO` | Image generation provider settings. |
+| `IMAGE_PROVIDER`, `POLLINATIONS_BASE_URL`, `POLLINATIONS_MODEL`, `POLLINATIONS_REFERENCE_IMAGE_MODEL`, `POLLINATIONS_API_KEY` | Image generation provider settings. Reference-image requests use an image-input model; text-only requests keep the configured base model. |
 
 **Shared text-AI task quotas** (UTC day; defaults are enforced in the task registry):
 
@@ -364,7 +364,7 @@ AI calls have bounded timeouts and deterministic/manual fallbacks. A failed or t
 
 ## API overview
 
-All routes below require a valid Clerk session, with two exceptions: the unauthenticated liveness routes, and the provider **OAuth callbacks** (`/api/auth/google/callback`, `/api/auth/meta/callback`, `/api/auth/google/platform/callback`). Callbacks are reached through a provider redirect without an application session, so they authenticate with a single-use, HMAC-signed `state` value that restores the identity of the user who started the flow. Error responses are JSON (`{ "message": ... }`).
+All routes below require a valid Clerk session, with two exceptions: the unauthenticated liveness routes, and the provider **OAuth callbacks** (`/api/auth/google/callback`, `/api/auth/meta/callback`, `/api/auth/google/platform/callback`). Callbacks are reached through a provider redirect without an application session. They require both a single-use, HMAC-signed `state` value and a matching short-lived, HttpOnly browser-binding cookie created by the authenticated OAuth-start request. OAuth-start requests use credentialed CORS from configured frontend origins so the callback can verify the initiating browser. Google Ads reconnects also require a newly issued refresh token and a returned Google Ads scope; an older refresh token is never paired with a new access token from an unverified identity. Error responses are JSON (`{ "message": ... }`).
 
 | Prefix | Purpose |
 |---|---|

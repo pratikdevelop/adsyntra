@@ -13,6 +13,7 @@ export const ASSET_REVIEW_STATUSES = ["DRAFT", "APPROVED", "REJECTED"] as const;
 export const ASSET_KINDS = [
     "IMAGE",
     "VIDEO",
+    "AUDIO",
     "LOGO",
     "TEXT",
     "CTA",
@@ -47,6 +48,37 @@ export const ASSET_PROVIDERS = [
 ] as const;
 
 export type AssetProvider = (typeof ASSET_PROVIDERS)[number];
+
+/** Structured source and campaign context retained for AI-generated media. */
+export interface AssetCreativeProvenance {
+    generationId?: string | null;
+    capabilityId?: string | null;
+    requirementId?: string | null;
+    targetId?: string | null;
+    role?: string | null;
+    assetIndex?: number | null;
+    campaignType?: string | null;
+    adFormat?: string | null;
+    campaignObjective?: string | null;
+    demandGenFormat?: string | null;
+    creativeKind?: "IMAGE" | "VIDEO" | null;
+    aspectRatio?: string | null;
+    mediaProvider?: string | null;
+    businessName?: string | null;
+    productHint?: string | null;
+    websiteUrl?: string | null;
+    industry?: string | null;
+    businessModel?: string | null;
+    targetAudience?: string | null;
+    differentiator?: string | null;
+    workflow?: string | null;
+    offer?: string | null;
+    keyMessage?: string | null;
+    serviceAreas?: string[];
+    referenceImageUrls?: string[];
+    /** Original private Asset Library IDs used as visual references. */
+    referenceAssetIds?: string[];
+}
 
 export const ASSET_STORAGE_PROVIDERS = [
     "LOCAL",
@@ -319,6 +351,12 @@ export interface Asset {
     originalFileName: string | null;
     mimeType: string | null;
     sizeBytes: number | null;
+    durationSeconds?: number | null;
+
+    /** Groups immutable binary revisions of one uploaded Asset Library item. */
+    versionGroupId?: string | null;
+    versionNumber?: number;
+    replacesAssetId?: string | null;
 
     width: number | null;
     height: number | null;
@@ -343,6 +381,9 @@ export interface Asset {
 
 
     prompt: string | null;
+
+    /** Optional structured creative provenance for AI Studio media. */
+    creativeProvenance?: AssetCreativeProvenance | null;
 
     platformTargets: AssetProvider[];
 
@@ -946,6 +987,33 @@ const assetSchema = new Schema<Asset>(
             min: 0,
         },
 
+        durationSeconds: {
+            type: Number,
+            default: null,
+            min: 0,
+            max: 3600,
+        },
+
+        versionGroupId: {
+            type: String,
+            default: null,
+            trim: true,
+            maxlength: 64,
+        },
+
+        versionNumber: {
+            type: Number,
+            default: 1,
+            min: 1,
+        },
+
+        replacesAssetId: {
+            type: String,
+            default: null,
+            trim: true,
+            maxlength: 64,
+        },
+
         width: {
             type: Number,
             default: null,
@@ -1004,6 +1072,11 @@ const assetSchema = new Schema<Asset>(
             maxlength: MAX_ASSET_PROMPT_LENGTH,
         },
 
+        creativeProvenance: {
+            type: Schema.Types.Mixed,
+            default: null,
+        },
+
         platformTargets: {
             type: [
                 {
@@ -1060,6 +1133,23 @@ assetSchema.index(
             idempotencyKey: {
                 $type: "string",
             },
+        },
+    },
+);
+
+// A version group cannot have duplicate version numbers for one owner.
+assetSchema.index(
+    {
+        ownerUserId: 1,
+        versionGroupId: 1,
+        versionNumber: 1,
+    },
+    {
+        unique: true,
+        name: "assets_owner_version_unique",
+        partialFilterExpression: {
+            versionGroupId: { $type: "string" },
+            versionNumber: { $type: "number" },
         },
     },
 );

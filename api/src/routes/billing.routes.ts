@@ -170,7 +170,7 @@ router.get("/", async (req: Request, res: Response) => {
 
   try {
     const [connection, googleAccountsRaw, metaAccountsRaw] = await Promise.all([
-      getUserConnection(userId),
+      getUserConnection(userId, { includeTokens: false }),
       AdAccountModel.find({ userId, provider: "googleAds" })
         .select("externalAccountId name currency timezone status isSelected")
         .sort({ isSelected: -1, name: 1 })
@@ -347,7 +347,7 @@ router.get("/meta/activities", async (req: Request, res: Response) => {
 
   try {
     const [connection, allAccounts] = await Promise.all([
-      getUserConnection(userId),
+      getUserConnection(userId, { includeTokens: false }),
       AdAccountModel.find({ userId, provider: "metaAds" })
         .select("externalAccountId name currency timezone status isSelected")
         .sort({ isSelected: -1, name: 1 })

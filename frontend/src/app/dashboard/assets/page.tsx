@@ -15,10 +15,12 @@ import {
   createAssetObjectUrl,
   createTextAsset,
   deleteAsset,
+  getAssetVersions,
   fetchGoogleAdsAssets,
   fetchMetaAdsAssets,
   getAssetStats,
   listAssets,
+  reviewAsset,
   updateAsset,
   uploadAsset,
   type AssetKind,
@@ -82,7 +84,7 @@ import VideoLibraryOutlined from "@mui/icons-material/VideoLibraryOutlined";
 const PAGE_SIZE = 24;
 const FETCH_PAGE_SIZE = 100;
 
-type UploadAssetKind = "IMAGE" | "VIDEO" | "LOGO" | "TEXT";
+type UploadAssetKind = "IMAGE" | "VIDEO" | "AUDIO" | "LOGO" | "TEXT";
 
 type SourceFilter = "ALL" | "ADSyntra" | "AI_STUDIO" | AssetProvider;
 
@@ -93,6 +95,7 @@ const KIND_FILTERS: Array<{
   { label: "All assets", value: "ALL" },
   { label: "Images", value: "IMAGE" },
   { label: "Videos", value: "VIDEO" },
+  { label: "Audio", value: "AUDIO" },
   { label: "Logos", value: "LOGO" },
   { label: "Text & copy", value: "TEXT" },
   { label: "CTAs", value: "CTA" },
@@ -163,6 +166,7 @@ function getKindLabel(kind: AssetKind): string {
   const labels: Record<AssetKind, string> = {
     IMAGE: "Image",
     VIDEO: "Video",
+    AUDIO: "Audio",
     LOGO: "Logo",
     TEXT: "Text",
     CTA: "Call to action",
@@ -171,6 +175,41 @@ function getKindLabel(kind: AssetKind): string {
   };
 
   return labels[kind];
+}
+
+async function measureUploadedMediaDuration(file: File): Promise<number | undefined> {
+  if (!file.type.startsWith("audio/") && !file.type.startsWith("video/")) {
+    return undefined;
+  }
+
+  const mediaUrl = URL.createObjectURL(file);
+  const media = document.createElement(file.type.startsWith("audio/") ? "audio" : "video");
+  media.preload = "metadata";
+
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = (duration?: number) => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timeoutId);
+      media.onloadedmetadata = null;
+      media.onerror = null;
+      media.removeAttribute("src");
+      media.load();
+      URL.revokeObjectURL(mediaUrl);
+      resolve(duration);
+    };
+    const timeoutId = window.setTimeout(() => finish(), 10_000);
+
+    media.onloadedmetadata = () => {
+      const duration = Number.isFinite(media.duration) && media.duration > 0
+        ? Math.round(media.duration * 10) / 10
+        : undefined;
+      finish(duration);
+    };
+    media.onerror = () => finish();
+    media.src = mediaUrl;
+  });
 }
 
 function getCreativeSummary(
@@ -373,7 +412,7 @@ function AssetMedia({
     if (
       isProviderAsset ||
       !asset.contentUrl ||
-      !["IMAGE", "LOGO", "VIDEO"].includes(asset.kind)
+      !["IMAGE", "LOGO", "VIDEO", "AUDIO"].includes(asset.kind)
     ) {
       return;
     }
@@ -516,6 +555,21 @@ function AssetMedia({
         preload="metadata"
         className="h-full w-full bg-black object-contain"
       />
+    );
+  }
+
+  /* ----------------------------- Local audio ------------------------------ */
+
+  if (
+    !isProviderAsset &&
+    asset.kind === "AUDIO" &&
+    previewUrl &&
+    !previewError
+  ) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-slate-50 p-3">
+        <audio src={previewUrl} controls preload="metadata" className="w-full" />
+      </div>
     );
   }
 
@@ -965,6 +1019,18 @@ export default function AssetLibraryPage() {
   const [kindFilter, setKindFilter] = useState<AssetKind | "ALL">("ALL");
 
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("ALL");
+  const [provenanceFilters, setProvenanceFilters] = useState({
+    campaignType: "",
+    adFormat: "",
+    capabilityId: "",
+    role: "",
+  });
+  const [provenanceFilterDraft, setProvenanceFilterDraft] = useState({
+    campaignType: "",
+    adFormat: "",
+    capabilityId: "",
+    role: "",
+  });
 
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -998,13 +1064,19 @@ export default function AssetLibraryPage() {
   const [editingAsset, setEditingAsset] = useState<LibraryAsset | null>(null);
 
   const [selectedAsset, setSelectedAsset] = useState<LibraryAsset | null>(null);
+  const [assetVersions, setAssetVersions] = useState<LibraryAsset[]>([]);
+  const [isLoadingVersions, setIsLoadingVersions] = useState(false);
+  const [replacementFile, setReplacementFile] = useState<File | null>(null);
+  const [isReplacingFile, setIsReplacingFile] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LibraryAsset | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isReviewingAsset, setIsReviewingAsset] = useState(false);
 
   const [editingName, setEditingName] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const replacementFileInputRef = useRef<HTMLInputElement>(null);
 
   // Prevent an older request from overwriting newer filter results.
   const loadSequenceRef = useRef(0);
@@ -1019,6 +1091,54 @@ export default function AssetLibraryPage() {
     return token;
   }, [getToken]);
 
+  useEffect(() => {
+    if (!selectedAsset) {
+      setAssetVersions([]);
+      setReplacementFile(null);
+      setIsLoadingVersions(false);
+      return;
+    }
+
+    const assetForVersions = selectedAsset;
+    setReplacementFile(null);
+    setError(null);
+    if (!assetForVersions.versionGroupId) {
+      setAssetVersions([assetForVersions]);
+      setIsLoadingVersions(false);
+      return;
+    }
+
+    let cancelled = false;
+    setAssetVersions([]);
+
+    const loadVersions = async () => {
+      setIsLoadingVersions(true);
+      try {
+        const token = await getAccessToken();
+        const response = await getAssetVersions(token, assetForVersions.id);
+        if (!cancelled) {
+          setAssetVersions(response.versions);
+        }
+      } catch (versionError) {
+        if (!cancelled) {
+          setAssetVersions([assetForVersions]);
+          setError(
+            versionError instanceof Error
+              ? versionError.message
+              : "Unable to load asset version history.",
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoadingVersions(false);
+      }
+    };
+
+    void loadVersions();
+    return () => {
+      cancelled = true;
+    };
+  }, [getAccessToken, selectedAsset]);
+
   /* ------------------------------------------------------------------------ */
   /* Load every matching page for client-side category filtering             */
   /* ------------------------------------------------------------------------ */
@@ -1029,6 +1149,12 @@ export default function AssetLibraryPage() {
       provider: AssetProvider | undefined,
       query: string,
       origin?: "AI_STUDIO",
+      metadataFilters: {
+        campaignType?: string;
+        adFormat?: string;
+        capabilityId?: string;
+        role?: string;
+      } = {},
     ): Promise<LibraryAsset[]> => {
       const firstResult = await listAssets(token, {
         page: 1,
@@ -1036,6 +1162,7 @@ export default function AssetLibraryPage() {
         search: query,
         provider,
         origin,
+        ...metadataFilters,
       });
 
       const combinedAssets = [...firstResult.assets];
@@ -1056,6 +1183,7 @@ export default function AssetLibraryPage() {
               search: query,
               provider,
               origin,
+              ...metadataFilters,
             }),
         ),
       );
@@ -1090,6 +1218,7 @@ export default function AssetLibraryPage() {
       const targetKind = overrides?.kind ?? kindFilter;
       const targetQuery = overrides?.query ?? searchQuery;
       const targetSource = overrides?.source ?? sourceFilter;
+      const targetMetadataFilters = provenanceFilters;
 
       setIsLoading(true);
       setError(null);
@@ -1125,6 +1254,7 @@ export default function AssetLibraryPage() {
             provider,
             targetQuery,
             targetSource === "AI_STUDIO" ? "AI_STUDIO" : undefined,
+            targetMetadataFilters,
           );
 
           let filteredAssets = allAssets;
@@ -1157,6 +1287,7 @@ export default function AssetLibraryPage() {
             search: targetQuery,
             provider,
             origin: targetSource === "AI_STUDIO" ? "AI_STUDIO" : undefined,
+            ...targetMetadataFilters,
           });
 
           visibleAssets = listResult.assets;
@@ -1200,6 +1331,7 @@ export default function AssetLibraryPage() {
       kindFilter,
       searchQuery,
       sourceFilter,
+      provenanceFilters,
     ],
   );
 
@@ -1227,6 +1359,10 @@ export default function AssetLibraryPage() {
   const allowedFileTypes = useMemo(() => {
     if (assetKind === "VIDEO") {
       return "video/mp4,video/quicktime,video/webm";
+    }
+
+    if (assetKind === "AUDIO") {
+      return "audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav";
     }
 
     if (assetKind === "IMAGE" || assetKind === "LOGO") {
@@ -1386,11 +1522,115 @@ export default function AssetLibraryPage() {
   }
 
   /* ------------------------------------------------------------------------ */
+  /* Non-destructive binary replacement                                        */
+  /* ------------------------------------------------------------------------ */
+
+  async function handleReplaceSelectedAsset() {
+    if (!selectedAsset || !replacementFile || isReplacingFile) return;
+
+    const asset = selectedAsset;
+    if (!asset.contentUrl || !["IMAGE", "LOGO", "VIDEO", "AUDIO"].includes(asset.kind)) {
+      setError("Only private image, logo, video and audio files can be replaced.");
+      return;
+    }
+
+    const latestVersion = assetVersions.length
+      ? assetVersions[assetVersions.length - 1]
+      : asset;
+    if (asset.versionGroupId && latestVersion.id !== asset.id) {
+      setError("Open the latest asset version before uploading a replacement.");
+      return;
+    }
+
+    setIsReplacingFile(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const token = await getAccessToken();
+      const durationSeconds = await measureUploadedMediaDuration(replacementFile);
+      const result = await uploadAsset(token, {
+        name: asset.name,
+        kind: asset.kind as "IMAGE" | "VIDEO" | "LOGO" | "AUDIO",
+        file: replacementFile,
+        ...(durationSeconds ? { durationSeconds } : {}),
+        replacesAssetId: asset.id,
+        origin: asset.origin,
+        prompt: asset.prompt ?? undefined,
+        platformTargets: asset.platformTargets,
+        creativeProvenance: asset.creativeProvenance ?? undefined,
+      });
+
+      setSelectedAsset(result.asset);
+      setReplacementFile(null);
+      setNotice(
+        `A new version of "${asset.name}" was uploaded. Version ${result.asset.versionNumber} is now the latest; the previous file remains unchanged.`,
+      );
+
+      if (replacementFileInputRef.current) {
+        replacementFileInputRef.current.value = "";
+      }
+
+      await loadData({
+        page,
+        kind: kindFilter,
+        query: searchQuery,
+        source: sourceFilter,
+      });
+    } catch (replaceError) {
+      setError(
+        replaceError instanceof Error
+          ? replaceError.message
+          : "Unable to upload the replacement file.",
+      );
+    } finally {
+      setIsReplacingFile(false);
+    }
+  }
+
+  /* ------------------------------------------------------------------------ */
   /* Delete                                                                    */
   /* ------------------------------------------------------------------------ */
 
   function handleDelete(asset: LibraryAsset) {
     setDeleteTarget(asset);
+  }
+
+  async function reviewSelectedAsset(status: "APPROVED" | "REJECTED") {
+    if (
+      !selectedAsset ||
+      selectedAsset.origin !== "AI_STUDIO" ||
+      selectedAsset.kind !== "LOGO" ||
+      selectedAsset.reviewStatus !== "DRAFT" ||
+      isReviewingAsset
+    ) {
+      return;
+    }
+
+    const assetId = selectedAsset.id;
+    setIsReviewingAsset(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const token = await getAccessToken();
+      const result = await reviewAsset(token, assetId, status);
+      setAssets((current) =>
+        current.map((asset) => asset.id === assetId ? result.asset : asset),
+      );
+      setSelectedAsset(result.asset);
+      setNotice(result.message || (status === "APPROVED"
+        ? "AI-generated logo approved."
+        : "AI-generated logo rejected."));
+    } catch (reviewError) {
+      setError(
+        reviewError instanceof Error
+          ? reviewError.message
+          : "Unable to update this logo review.",
+      );
+    } finally {
+      setIsReviewingAsset(false);
+    }
   }
 
   async function confirmDelete() {
@@ -1568,6 +1808,24 @@ export default function AssetLibraryPage() {
     setError(null);
   };
 
+  const selectedAssetCanReplace = Boolean(
+    selectedAsset?.contentUrl &&
+    ["IMAGE", "LOGO", "VIDEO", "AUDIO"].includes(selectedAsset.kind),
+  );
+  const selectedAssetIsLatestVersion = selectedAsset
+    ? !selectedAsset.versionGroupId ||
+      (
+        !isLoadingVersions &&
+        assetVersions.length > 0 &&
+        assetVersions[assetVersions.length - 1].id === selectedAsset.id
+      )
+    : false;
+  const replacementAccept = selectedAsset?.kind === "VIDEO"
+    ? "video/mp4,video/quicktime,video/webm"
+    : selectedAsset?.kind === "AUDIO"
+      ? "audio/webm,audio/ogg,audio/mp4,audio/mpeg,audio/wav"
+      : "image/jpeg,image/png,image/webp,image/gif";
+
   return (
     <Box className="mx-auto w-full max-w-[1600px] space-y-6 p-4 md:p-6">
       {/* Page heading */}
@@ -1715,15 +1973,100 @@ export default function AssetLibraryPage() {
               placeholder="Search assets, headlines or copy"
               aria-label="Search assets"
               sx={{ width: { xs: "40%", xl: 100 }, "& .MuiOutlinedInput-root": { borderRadius: 2, bgcolor: "#fff" } }}
-              InputProps={{
-                startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#80868b" }} /></InputAdornment>,
-                endAdornment: searchInput ? (
-                  <InputAdornment position="end">
-                    <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput("")}><CloseRounded fontSize="small" /></IconButton>
-                  </InputAdornment>
-                ) : undefined,
+              slotProps={{
+                input: {
+                  startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#80868b" }} /></InputAdornment>,
+                  endAdornment: searchInput ? (
+                    <InputAdornment position="end">
+                      <IconButton size="small" aria-label="Clear search" onClick={() => setSearchInput("")}><CloseRounded fontSize="small" /></IconButton>
+                    </InputAdornment>
+                  ) : undefined,
+                },
               }}
             />
+          </div>
+
+          {/* Saved creative provenance filters */}
+          <div className="mt-3 grid grid-cols-1 gap-2 rounded-xl border border-[#e8eaed] bg-[#fafbfc] p-3 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto_auto]">
+            <TextField
+              size="small"
+              label="Campaign type"
+              value={provenanceFilterDraft.campaignType}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                campaignType: event.target.value,
+              }))}
+              placeholder="e.g. SEARCH or SALES"
+              inputProps={{ maxLength: 100 }}
+            />
+            <TextField
+              size="small"
+              label="Ad format"
+              value={provenanceFilterDraft.adFormat}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                adFormat: event.target.value,
+              }))}
+              placeholder="e.g. CAROUSEL or VIDEO"
+              inputProps={{ maxLength: 120 }}
+            />
+            <TextField
+              size="small"
+              label="Capability ID"
+              value={provenanceFilterDraft.capabilityId}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                capabilityId: event.target.value,
+              }))}
+              placeholder="Filter by capability"
+              inputProps={{ maxLength: 160 }}
+            />
+            <TextField
+              size="small"
+              label="Asset role"
+              value={provenanceFilterDraft.role}
+              onChange={(event) => setProvenanceFilterDraft((current) => ({
+                ...current,
+                role: event.target.value,
+              }))}
+              placeholder="e.g. CAROUSEL_CARD"
+              inputProps={{ maxLength: 80 }}
+            />
+            <Button
+              size="small"
+              variant="contained"
+              onClick={() => {
+                setPage(1);
+                setProvenanceFilters({
+                  campaignType: provenanceFilterDraft.campaignType.trim(),
+                  adFormat: provenanceFilterDraft.adFormat.trim(),
+                  capabilityId: provenanceFilterDraft.capabilityId.trim(),
+                  role: provenanceFilterDraft.role.trim(),
+                });
+              }}
+              sx={{ minHeight: 40, textTransform: "none", bgcolor: "#1a73e8", boxShadow: "none" }}
+            >
+              Apply metadata filters
+            </Button>
+            <Button
+              size="small"
+              variant="text"
+              onClick={() => {
+                const cleared = { campaignType: "", adFormat: "", capabilityId: "", role: "" };
+                setPage(1);
+                setProvenanceFilterDraft(cleared);
+                setProvenanceFilters(cleared);
+              }}
+              disabled={!Object.values(provenanceFilterDraft).some(Boolean) && !Object.values(provenanceFilters).some(Boolean)}
+              sx={{ minHeight: 40, textTransform: "none", color: "#5f6368" }}
+            >
+              Clear
+            </Button>
+            {Object.values(provenanceFilters).some(Boolean) && (
+              <Typography variant="caption" sx={{ gridColumn: "1 / -1", color: "#5f6368" }}>
+                Filters match saved AI creative metadata exactly (case-insensitive). Legacy assets without provenance remain available when filters are cleared.
+              </Typography>
+            )}
           </div>
 
           {/* Category filters */}
@@ -1839,6 +2182,15 @@ export default function AssetLibraryPage() {
                             {asset.origin === "AI_STUDIO" && (
                               <Chip size="small" icon={<AutoAwesomeOutlined sx={{ "&.MuiChip-icon": { fontSize: 13 } }} />} label="AI" sx={{ height: 22, bgcolor: "#f3e8fd", color: "#7627bb", fontSize: 10, fontWeight: 700 }} />
                             )}
+                            {asset.origin === "AI_STUDIO" && asset.reviewStatus === "DRAFT" && (
+                              <Chip size="small" label="Needs review" color="warning" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
+                            )}
+                            {asset.origin === "AI_STUDIO" && asset.reviewStatus === "APPROVED" && (
+                              <Chip size="small" label="Approved" color="success" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
+                            )}
+                            {asset.origin === "AI_STUDIO" && asset.reviewStatus === "REJECTED" && (
+                              <Chip size="small" label="Rejected" color="error" sx={{ height: 22, fontSize: 10, fontWeight: 700 }} />
+                            )}
                           </Stack>
                         </div>
 
@@ -1846,6 +2198,7 @@ export default function AssetLibraryPage() {
                           {dimensions && <Typography variant="caption" sx={{ color: "#5f6368" }}>{dimensions}px</Typography>}
                           {asset.aspectRatio && <Typography variant="caption" sx={{ color: "#5f6368" }}>· {asset.aspectRatio}</Typography>}
                           {asset.sizeBytes ? <Typography variant="caption" sx={{ color: "#5f6368" }}>· {formatBytes(asset.sizeBytes)}</Typography> : null}
+                          {asset.durationSeconds ? <Typography variant="caption" sx={{ color: "#5f6368" }}>· {asset.durationSeconds}s</Typography> : null}
                         </Stack>
 
                         {creativeSummary && (
@@ -1957,6 +2310,7 @@ export default function AssetLibraryPage() {
                 >
                   <MenuItem value="IMAGE">Image</MenuItem>
                   <MenuItem value="VIDEO">Video</MenuItem>
+                  <MenuItem value="AUDIO">Audio</MenuItem>
                   <MenuItem value="LOGO">Logo</MenuItem>
                   <MenuItem value="TEXT">Text and copy</MenuItem>
                 </Select>
@@ -2002,7 +2356,13 @@ export default function AssetLibraryPage() {
                         {selectedFile ? selectedFile.name : "Choose a file from your device"}
                       </Typography>
                       <Typography variant="caption" sx={{ color: "#5f6368", textAlign: "center" }}>
-                        {selectedFile ? formatBytes(selectedFile.size) : assetKind === "VIDEO" ? "MP4, MOV or WebM · up to 100 MB" : "JPG, PNG, WebP or GIF · up to 20 MB"}
+                        {selectedFile
+                          ? formatBytes(selectedFile.size)
+                          : assetKind === "VIDEO"
+                            ? "MP4, MOV or WebM · up to 100 MB"
+                            : assetKind === "AUDIO"
+                              ? "WebM, OGG, M4A, MP3 or WAV · up to 20 MB"
+                              : "JPG, PNG, WebP or GIF · up to 20 MB"}
                       </Typography>
                       <Button type="button" component="label" variant="outlined" size="small" startIcon={<CloudUploadOutlined />} sx={{ mt: 0.5, borderColor: "#dadce0", color: "#1967d2", textTransform: "none", fontWeight: 700 }}>
                         {selectedFile ? "Choose another file" : "Browse files"}
@@ -2051,7 +2411,11 @@ export default function AssetLibraryPage() {
       {/* Asset details dialog */}
       <Dialog
         open={Boolean(selectedAsset)}
-        onClose={() => setSelectedAsset(null)}
+        onClose={() => {
+          if (isReplacingFile) return;
+          setSelectedAsset(null);
+          setReplacementFile(null);
+        }}
         fullWidth
         maxWidth="lg"
         scroll="paper"
@@ -2066,6 +2430,20 @@ export default function AssetLibraryPage() {
                   <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
                     <Chip size="small" label={getKindLabel(selectedAsset.kind)} />
                     <Chip size="small" label={getSourceLabel(selectedAsset)} color="primary" variant="outlined" />
+                    {selectedAsset.origin === "AI_STUDIO" && (
+                      <Chip
+                        size="small"
+                        label={selectedAsset.reviewStatus === "DRAFT" ? "Needs review" : selectedAsset.reviewStatus === "REJECTED" ? "Rejected" : "Approved"}
+                        color={selectedAsset.reviewStatus === "DRAFT" ? "warning" : selectedAsset.reviewStatus === "REJECTED" ? "error" : "success"}
+                      />
+                    )}
+                    {selectedAsset.versionGroupId && (
+                      <Chip
+                        size="small"
+                        variant="outlined"
+                        label={`Version ${selectedAsset.versionNumber}`}
+                      />
+                    )}
                   </Stack>
                 </div>
                 <IconButton onClick={() => setSelectedAsset(null)} aria-label="Close asset details"><CloseRounded /></IconButton>
@@ -2089,6 +2467,8 @@ export default function AssetLibraryPage() {
                         { label: "File name", value: selectedAsset.originalFileName },
                         { label: "Format", value: selectedAsset.mimeType },
                         { label: "File size", value: formatBytes(selectedAsset.sizeBytes) },
+                        { label: "Version", value: selectedAsset.versionGroupId ? selectedAsset.versionNumber : null },
+                        { label: "Duration", value: selectedAsset.durationSeconds ? `${selectedAsset.durationSeconds}s` : null },
                         { label: "Dimensions", value: selectedAsset.width && selectedAsset.height ? `${selectedAsset.width} × ${selectedAsset.height}px` : null },
                         { label: "Aspect ratio", value: selectedAsset.aspectRatio },
                         { label: "Added", value: formatDate(selectedAsset.createdAt) },
@@ -2100,9 +2480,221 @@ export default function AssetLibraryPage() {
                       ))}
                     </Stack>
                   </Paper>
+
+                  {selectedAsset.versionGroupId && (
+                    <Paper variant="outlined" sx={{ borderColor: "#e8eaed", borderRadius: 2.5, p: 2 }}>
+                      <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
+                        <Typography variant="subtitle2" sx={{ color: "#202124", fontWeight: 700 }}>
+                          Version history
+                        </Typography>
+                        {isLoadingVersions && <CircularProgress size={16} />}
+                      </Stack>
+                      <Typography variant="caption" sx={{ display: "block", mt: 0.5, mb: 1.25, color: "#5f6368" }}>
+                        Each version keeps its own file. Choosing an older version does not roll back or delete newer files.
+                      </Typography>
+                      <Stack spacing={0.75}>
+                        {assetVersions.map((version) => (
+                          <Button
+                            key={version.id}
+                            size="small"
+                            variant={version.id === selectedAsset.id ? "contained" : "outlined"}
+                            onClick={() => {
+                              setReplacementFile(null);
+                              setSelectedAsset(version);
+                            }}
+                            sx={{
+                              justifyContent: "space-between",
+                              textTransform: "none",
+                              boxShadow: "none",
+                              borderColor: "#dadce0",
+                              bgcolor: version.id === selectedAsset.id ? "#1a73e8" : "transparent",
+                            }}
+                          >
+                            <span>Version {version.versionNumber ?? 1}</span>
+                            <span>{formatDate(version.createdAt)}</span>
+                          </Button>
+                        ))}
+                      </Stack>
+                    </Paper>
+                  )}
+
+                  {selectedAssetCanReplace && (
+                    <Paper variant="outlined" sx={{ borderColor: "#e8eaed", borderRadius: 2.5, p: 2 }}>
+                      <Typography variant="subtitle2" sx={{ color: "#202124", fontWeight: 700 }}>
+                        Replace file
+                      </Typography>
+                      <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "#5f6368" }}>
+                        Upload a new {getKindLabel(selectedAsset.kind).toLowerCase()} file as a separate version. Existing campaign references and the previous file remain unchanged.
+                      </Typography>
+                      {!selectedAssetIsLatestVersion ? (
+                        <Alert severity="info" sx={{ mt: 1.5 }}>
+                          This is an older version. Select the latest version in the history above before replacing the file.
+                        </Alert>
+                      ) : (
+                        <>
+                          <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 1.5 }}>
+                            <Button
+                              component="label"
+                              variant="outlined"
+                              size="small"
+                              startIcon={<CloudUploadOutlined />}
+                              disabled={isReplacingFile}
+                              sx={{ textTransform: "none", borderColor: "#dadce0" }}
+                            >
+                              Choose replacement file
+                              <input
+                                ref={replacementFileInputRef}
+                                type="file"
+                                hidden
+                                accept={replacementAccept}
+                                onChange={(event) => setReplacementFile(event.target.files?.[0] ?? null)}
+                              />
+                            </Button>
+                            <Button
+                              variant="contained"
+                              size="small"
+                              disabled={!replacementFile || isReplacingFile}
+                              onClick={() => void handleReplaceSelectedAsset()}
+                              startIcon={isReplacingFile ? <CircularProgress size={14} color="inherit" /> : <CloudUploadOutlined />}
+                              sx={{ textTransform: "none", bgcolor: "#1a73e8", boxShadow: "none" }}
+                            >
+                              {isReplacingFile ? "Uploading version…" : "Upload new version"}
+                            </Button>
+                          </Stack>
+                          {replacementFile && (
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mt: 1 }}>
+                              <Typography variant="caption" sx={{ minWidth: 0, color: "#3c4043", overflowWrap: "anywhere" }}>
+                                {replacementFile.name} · {formatBytes(replacementFile.size)}
+                              </Typography>
+                              <Button
+                                size="small"
+                                onClick={() => {
+                                  setReplacementFile(null);
+                                  if (replacementFileInputRef.current) replacementFileInputRef.current.value = "";
+                                }}
+                                disabled={isReplacingFile}
+                                sx={{ flexShrink: 0, textTransform: "none" }}
+                              >
+                                Clear
+                              </Button>
+                            </Stack>
+                          )}
+                        </>
+                      )}
+                    </Paper>
+                  )}
                 </div>
 
                 <div className="min-w-0 space-y-5">
+                  {selectedAsset.origin === "AI_STUDIO" &&
+                    selectedAsset.kind === "LOGO" &&
+                    selectedAsset.reviewStatus === "DRAFT" && (
+                    <Paper variant="outlined" sx={{ p: 2, borderColor: "#f3d28b", borderRadius: 2, bgcolor: "#fffaf0" }}>
+                      <Typography variant="subtitle2" sx={{ color: "#202124", fontWeight: 700 }}>
+                        Review AI-generated logo
+                      </Typography>
+                      <Typography variant="caption" sx={{ display: "block", mt: 0.5, color: "#5f6368" }}>
+                        Check that this concept is suitable for your brand. Approval records your review in AdSyntra; it does not publish or send the logo to an ad platform.
+                      </Typography>
+                      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} sx={{ mt: 1.5 }}>
+                        <Button
+                          size="small"
+                          variant="contained"
+                          color="success"
+                          disabled={isReviewingAsset}
+                          onClick={() => void reviewSelectedAsset("APPROVED")}
+                          startIcon={isReviewingAsset ? <CircularProgress size={14} color="inherit" /> : undefined}
+                          sx={{ textTransform: "none", boxShadow: "none" }}
+                        >
+                          Approve logo
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="error"
+                          disabled={isReviewingAsset}
+                          onClick={() => void reviewSelectedAsset("REJECTED")}
+                          sx={{ textTransform: "none" }}
+                        >
+                          Reject logo
+                        </Button>
+                      </Stack>
+                    </Paper>
+                  )}
+                  {selectedAsset.creativeProvenance && (
+                    <ContentSection title="Creative generation provenance">
+                      <Paper variant="outlined" sx={{ p: 2, bgcolor: "#fafbfc", borderColor: "#e8eaed", borderRadius: 2 }}>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {[
+                            { label: "Generation ID", value: selectedAsset.creativeProvenance.generationId },
+                            { label: "Campaign type", value: selectedAsset.creativeProvenance.campaignType },
+                            { label: "Campaign objective", value: selectedAsset.creativeProvenance.campaignObjective },
+                            { label: "Ad format", value: selectedAsset.creativeProvenance.adFormat ?? selectedAsset.creativeProvenance.demandGenFormat },
+                            { label: "Demand Gen format", value: selectedAsset.creativeProvenance.demandGenFormat },
+                            { label: "Creative kind", value: selectedAsset.creativeProvenance.creativeKind },
+                            { label: "Role", value: selectedAsset.creativeProvenance.role },
+                            { label: "Capability", value: selectedAsset.creativeProvenance.capabilityId },
+                            { label: "Requirement", value: selectedAsset.creativeProvenance.requirementId },
+                            { label: "Target", value: selectedAsset.creativeProvenance.targetId },
+                            { label: "Asset slot", value: selectedAsset.creativeProvenance.assetIndex },
+                            { label: "Media provider", value: selectedAsset.creativeProvenance.mediaProvider },
+                            { label: "Business", value: selectedAsset.creativeProvenance.businessName },
+                            { label: "Product/service", value: selectedAsset.creativeProvenance.productHint },
+                            { label: "Website", value: selectedAsset.creativeProvenance.websiteUrl },
+                            { label: "Industry", value: selectedAsset.creativeProvenance.industry },
+                            { label: "Business model", value: selectedAsset.creativeProvenance.businessModel },
+                            { label: "Target audience", value: selectedAsset.creativeProvenance.targetAudience },
+                            { label: "Differentiator", value: selectedAsset.creativeProvenance.differentiator },
+                            { label: "Workflow", value: selectedAsset.creativeProvenance.workflow },
+                            { label: "Offer", value: selectedAsset.creativeProvenance.offer },
+                            { label: "Key message", value: selectedAsset.creativeProvenance.keyMessage },
+                            { label: "Service areas", value: selectedAsset.creativeProvenance.serviceAreas?.join(", ") },
+                          ].filter((item) => item.value !== null && item.value !== undefined && item.value !== "").map((item) => (
+                            <div key={item.label} className="min-w-0">
+                              <Typography variant="caption" sx={{ color: "#5f6368" }}>{item.label}</Typography>
+                              <Typography variant="body2" sx={{ color: "#202124", overflowWrap: "anywhere" }}>{item.value}</Typography>
+                            </div>
+                          ))}
+                        </div>
+                        {selectedAsset.creativeProvenance.referenceImageUrls?.length ? (
+                          <div className="mt-3 border-t border-slate-200 pt-3">
+                            <Typography variant="caption" sx={{ color: "#5f6368", fontWeight: 700 }}>
+                              Selected reference images
+                            </Typography>
+                            <Stack spacing={0.75} sx={{ mt: 1 }}>
+                              {selectedAsset.creativeProvenance.referenceImageUrls.map((url, index) => (
+                                <Typography
+                                  key={url}
+                                  variant="caption"
+                                  sx={{ color: "#1967d2", overflowWrap: "anywhere" }}
+                                >
+                                  {index + 1}. {url}
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </div>
+                        ) : null}
+                        {selectedAsset.creativeProvenance.referenceAssetIds?.length ? (
+                          <div className="mt-3 border-t border-slate-200 pt-3">
+                            <Typography variant="caption" sx={{ color: "#5f6368", fontWeight: 700 }}>
+                              Saved Asset Library references
+                            </Typography>
+                            <Stack spacing={0.75} sx={{ mt: 1 }}>
+                              {selectedAsset.creativeProvenance.referenceAssetIds.map((assetId, index) => (
+                                <Typography
+                                  key={assetId}
+                                  variant="caption"
+                                  sx={{ color: "#3c4043", overflowWrap: "anywhere" }}
+                                >
+                                  {index + 1}. Asset ID: {assetId}
+                                </Typography>
+                              ))}
+                            </Stack>
+                          </div>
+                        ) : null}
+                      </Paper>
+                    </ContentSection>
+                  )}
                   {selectedAsset.textContent && (
                     <ContentSection title="Text content">
                       <Paper variant="outlined" sx={{ p: 2, bgcolor: "#fafbfc", borderColor: "#e8eaed", borderRadius: 2 }}>
@@ -2173,7 +2765,7 @@ export default function AssetLibraryPage() {
                     </ContentSection>
                   )}
 
-                  {!selectedAsset.textContent && !selectedAsset.googlePack && !selectedAsset.providerCreative && !selectedAsset.providerExtension && !selectedAsset.providerAsset && (
+                  {!selectedAsset.textContent && !selectedAsset.googlePack && !selectedAsset.providerCreative && !selectedAsset.providerExtension && !selectedAsset.providerAsset && !selectedAsset.creativeProvenance && (
                     <Alert severity="info">No additional creative or provider metadata was returned for this asset.</Alert>
                   )}
                 </div>

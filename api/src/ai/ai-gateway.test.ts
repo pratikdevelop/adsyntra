@@ -69,6 +69,35 @@ function rankingRequest(userId: string, requestId = "gateway-test") {
   };
 }
 
+test("AI gateway fails closed and returns 503 when quota storage is unavailable", async () => {
+  let providerCalls = 0;
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(
+      executeAiTask({
+        ...rankingRequest("quota-store-unavailable-user", "quota-store-unavailable"),
+        usageStore: {
+          get: async () => { throw new Error("quota store unavailable"); },
+          increment: async () => { throw new Error("quota store unavailable"); },
+        },
+        transport: async () => {
+          providerCalls += 1;
+          return completion(JSON.stringify({ ranked: [] }));
+        },
+      }),
+      (error: unknown) =>
+        error instanceof AiModelError &&
+        error.code === "PROVIDER_ERROR" &&
+        error.statusCode === 503,
+    );
+  } finally {
+    console.error = original;
+  }
+
+  assert.equal(providerCalls, 0, "the AI provider must not be called when quota enforcement is unavailable");
+});
+
 test("AI Creative task registers the optional Google Callouts field and strict GPT-OSS schema", () => {
   const definition = getAiTaskDefinition("ai-creative.copy");
   assert.ok(definition.allowedOutputFields.includes("googleCallouts"));

@@ -156,7 +156,7 @@ Keep these workstreams distinct. Shared infrastructure can be referenced by both
 
 ### Active investigation — Campaign Builder form validation
 
-**Status:** Investigation / implementation pending verification  
+**Status:** Source-level fix committed; dashboard runtime verification pending  
 **Scope:** Dashboard **Create Campaign** form (not only the onboarding flow).
 
 **User-reported behavior:** The form blocks progression with a message similar to “Select at least one valid …” even while the user is trying to proceed to the next step.
@@ -172,6 +172,10 @@ Keep these workstreams distinct. Shared infrastructure can be referenced by both
 7. Verify the real dashboard flow after the change.
 
 **Done means:** the user can proceed when a valid selection is present; invalid values still block progression with a field-specific explanation; no unrelated campaign data or provider configuration is reset.
+
+**1 Jan 2027 source review:** The Builder already had field-level errors, refs, focus/scroll behavior and step validators. A confirmed mismatch was fixed in `frontend/src/app/dashboard/campaigns/new/page.tsx`: language-resource validation now runs only when the selected Google campaign type exposes the Display/Performance Max language control. This prevents hidden stale language values from blocking Search, Demand Gen or App progression. Location and language lookup failures now show separate actionable messages. Source was committed as [`0c949c4`](https://github.com/pratikdevelop/adsyntra/commit/0c949c4183a9f1f115dbf1f83224a72ac14b500f) and the regex correction as [`d1e3b18`](https://github.com/pratikdevelop/adsyntra/commit/d1e3b184707cacf42b07b427172d4389a41a3eca).
+
+**Verification deferred by user instruction:** No automated tests, frontend typecheck/ESLint, CI workflow, deployment, release or live dashboard verification were run. This task remains open until the real dashboard progression behavior is checked and a regression test is added/run.
 
 ### Next planned review
 
@@ -271,6 +275,8 @@ Before reporting completion:
 ---
 
 ## 9. Progress history
+
+- **1 Jan 2027:** Investigated Campaign Builder progression validation. Confirmed field-level errors and focus handling were already present; fixed a capability mismatch so hidden Google language selections cannot block unsupported campaign types, and split location/language errors. Commits: [`0c949c4`](https://github.com/pratikdevelop/adsyntra/commit/0c949c4183a9f1f115dbf1f83224a72ac14b500f), [`d1e3b18`](https://github.com/pratikdevelop/adsyntra/commit/d1e3b184707cacf42b07b427172d4389a41a3eca). Automated tests, frontend typecheck/ESLint, CI, deployment, release and runtime verification were not run per user instruction.
 
 - **30 Dec 2026:** Created this master tracker on `feature/ai-campaign-setup`. Initial baseline and GitHub Actions state were inspected. No application source files or workflow files were changed as part of tracker creation.
 - **30 Dec 2026:** Added AI Creative Studio video generation through Gemini Omni and opt-in Google Callout extension saving to the Asset Library. Video output requires `GEMINI_API_KEY`; Callouts are saved as separate, idempotent `EXTENSION` assets. Tests/builds/manual verification were not run per user instruction. Implementation commit series ends at [`d13faf5`](https://github.com/pratikdevelop/adsyntra/commit/d13faf5f598ffc66dfee521cb34064a48f4c35a5).

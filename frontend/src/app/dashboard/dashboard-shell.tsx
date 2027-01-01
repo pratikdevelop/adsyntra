@@ -285,9 +285,12 @@ function GlobalSearch() {
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
-    const query = value.trim();
+    const query = value.trim().slice(0, 200);
     if (!query) return;
-    router.push(`/dashboard/search?q=${encodeURIComponent(query)}`);
+    router.push(`/dashboard/campaigns?search=${encodeURIComponent(query)}`);
+    window.dispatchEvent(new CustomEvent("adsyntra:global-search", {
+      detail: { query },
+    }));
   };
 
   return (
@@ -300,8 +303,8 @@ function GlobalSearch() {
         ref={inputRef}
         value={value}
         onChange={(event) => setValue(event.target.value)}
-        placeholder="Search campaigns, audiences…"
-        aria-label="Search workspace"
+        placeholder="Search campaigns or IDs…"
+        aria-label="Search campaigns"
         className="h-9 w-48 rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-12 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-indigo-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 lg:w-56 xl:w-72"
       />
       <kbd className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 items-center rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-400 dark:border-slate-700 dark:bg-slate-800 lg:inline-flex">

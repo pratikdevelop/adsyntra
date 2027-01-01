@@ -3051,6 +3051,8 @@ router.post("/runs/:runId/advance-to-connections", async (req: Request, res: Res
   try {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
+    const mutationConflict = getProviderDraftMutationConflict(run);
+    if (mutationConflict) return sendError(res, 409, mutationConflict);
     if (!["beginner", "existing_accounts"].includes(run.mode)) {
       return sendError(res, 409, "Unsupported onboarding mode.");
     }
@@ -3141,19 +3143,30 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
       : null;
     const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
 
-    // The completion CAS succeeds only if there is no fresh generation lease.
-    // If another request reclaimed an expired lease after the read above, this
-    // update fails and the user can retry after that request has settled.
+    // The completion CAS succeeds only if neither the default generation nor
+    // the one-time retry holds a fresh lease. If either lease was reclaimed
+    // after the read above, this update fails and the user can retry.
     const completedRun = await OnboardingRunModel.findOneAndUpdate(
       {
         _id: req.params.runId,
         clerkUserId,
         mode: { $in: ["beginner", "existing_accounts"] },
         status: { $nin: ["failed", "blocked"] },
-        $or: [
-          { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
-          { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
-          { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+        $and: [
+          {
+            $or: [
+              { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+              { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+              { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+            ],
+          },
+          {
+            $or: [
+              { "aiCampaignDraftRetry.status": { $ne: "GENERATING" } },
+              { "aiCampaignDraftRetry.startedAt": { $lte: staleBefore } },
+              { "aiCampaignDraftRetry.startedAt": { $exists: false } },
+            ],
+          },
         ],
       },
       {
@@ -3267,9 +3280,8 @@ router.patch("/runs/:runId", async (req: Request, res: Response) => {
     const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
 
-    if (["completed", "failed", "blocked"].includes(run.status)) {
-      return sendError(res, 409, `Onboarding run cannot be updated after reaching status "${run.status}".`);
-    }
+    const mutationConflict = getProviderDraftMutationConflict(run);
+    if (mutationConflict) return sendError(res, 409, mutationConflict);
 
     const profile = await BusinessProfileModel.findOne({ clerkUserId }).select("_id").lean().exec();
     if (!profile) return sendError(res, 409, "Save your business profile before continuing.");

@@ -34,6 +34,34 @@ test("current backend creative generation allowlist is represented in the regist
   }
 });
 
+test("all first-release AI Studio targets remain review/save-only", () => {
+  const supported = [
+    "google-search-responsive-search",
+    "google-display-responsive-display",
+    "google-performance-max-asset-group",
+    "google-demand-gen-single-image",
+    "google-demand-gen-carousel",
+    "google-performance-max-video-assets",
+    "google-demand-gen-video-responsive",
+    "meta-single-image",
+    "meta-single-video",
+    "meta-carousel",
+  ];
+
+  for (const id of supported) {
+    const capability = findCreativeCapability(id);
+    assert.ok(capability, id);
+    assert.equal(capability.generationEnabled, true, id);
+    assert.equal(capability.operations.PREVIEW, true, id);
+    assert.equal(capability.operations.SAVE_TO_ASSET_LIBRARY, true, id);
+    assert.equal(capability.operations.UPLOAD_TO_PROVIDER, false, id);
+  }
+
+  assert.equal(findCreativeCapability("google-performance-max-video-assets")?.status, "PARTIAL");
+  assert.equal(findCreativeCapability("google-demand-gen-video-responsive")?.status, "PARTIAL");
+  assert.equal(findCreativeCapability("meta-single-video")?.status, "PARTIAL");
+});
+
 test("carousel and video requirements preserve their role, ratios and cardinality", () => {
   const cards = getCreativeGenerationCapability("meta-carousel")?.requirements["meta-carousel-card-images"];
   assert.equal(cards?.role, "CAROUSEL_CARD_IMAGE");

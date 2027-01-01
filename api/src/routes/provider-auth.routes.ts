@@ -42,6 +42,12 @@ import {
 
 const router = express.Router();
 
+function safeOAuthErrorMetadata(error: unknown): { errorName: string } {
+  return {
+    errorName: error instanceof Error ? error.name : typeof error,
+  };
+}
+
 const FRONTEND_URL =
   process.env.FRONTEND_URL || "http://localhost:3000";
 
@@ -266,7 +272,6 @@ async function discoverGoogleAdsAccounts(
         apiCode: error.apiCode,
         apiStatus: error.apiStatus,
         requestId: error.requestId,
-        message: error.message,
       });
       throw error;
     }
@@ -617,7 +622,7 @@ router.get("/google", async (req, res) => {
 
     return res.json({ authUrl });
   } catch (error) {
-    console.error("Google OAuth initiation error:", error);
+    console.error("Google OAuth initiation failed.", safeOAuthErrorMetadata(error));
 
     return res.status(500).json({
       message: "Unable to start Google authorization.",
@@ -708,8 +713,8 @@ router.get("/google/callback", async (req: Request, res: Response) => {
         // OAuth credentials are already stored. A progress-sync failure must
         // not turn a successful provider connection into an OAuth failure.
         console.error(
-          "Unable to update Google onboarding connection progress:",
-          progressError,
+          "Google onboarding connection progress update failed.",
+          safeOAuthErrorMetadata(progressError),
         );
       }
     }
@@ -718,7 +723,7 @@ router.get("/google/callback", async (req: Request, res: Response) => {
       getFrontendProviderUrl("google", "connected", undefined, onboardingRunId)
     );
   } catch (error) {
-    console.error("Google OAuth callback error:", error);
+    console.error("Google OAuth callback failed.", safeOAuthErrorMetadata(error));
 
     return res.redirect(
       getFrontendProviderUrl("google", "error", undefined, onboardingRunId)
@@ -850,7 +855,7 @@ router.get("/google/accounts", async (req, res) => {
       warnings: discovery.warnings,
     });
   } catch (error) {
-    console.error("Google Ads account discovery error:", error);
+    console.error("Google Ads account discovery failed.", safeOAuthErrorMetadata(error));
 
     const authenticationRejected =
       error instanceof GoogleAdsApiRequestError && error.httpStatus === 401;
@@ -917,7 +922,7 @@ router.get("/meta", async (req, res) => {
 
     return res.json({ authUrl });
   } catch (error) {
-    console.error("Meta OAuth initiation error:", error);
+    console.error("Meta OAuth initiation failed.", safeOAuthErrorMetadata(error));
 
     return res.status(500).json({
       message: "Unable to start Meta authorization.",
@@ -1147,7 +1152,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
     } catch (error) {
       console.warn(
         "Meta long-lived token exchange failed; retaining the token returned by the initial exchange.",
-        error
+        safeOAuthErrorMetadata(error),
       );
     }
 
@@ -1164,7 +1169,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
     } catch (permissionError) {
       console.warn(
         "Meta connected, but granted permissions could not be loaded.",
-        permissionError,
+        safeOAuthErrorMetadata(permissionError),
       );
     }
 
@@ -1187,8 +1192,8 @@ router.get("/meta/callback", async (req: any, res: any) => {
       } catch (progressError) {
         // Token persistence succeeded; preserve the successful OAuth result.
         console.error(
-          "Unable to update Meta onboarding connection progress:",
-          progressError,
+          "Meta onboarding connection progress update failed.",
+          safeOAuthErrorMetadata(progressError),
         );
       }
     }
@@ -1209,8 +1214,8 @@ router.get("/meta/callback", async (req: any, res: any) => {
           await markOnboardingProviderDiscovered(userId, onboardingRunId, "meta");
         } catch (progressError) {
           console.error(
-            "Meta ad accounts saved, but onboarding discovery state update failed:",
-            progressError,
+            "Meta ad accounts were saved, but onboarding discovery state update failed.",
+            safeOAuthErrorMetadata(progressError),
           );
         }
       }
@@ -1220,8 +1225,8 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
     } catch (accountError) {
       console.error(
-        "Meta connected, but ad account discovery failed:",
-        accountError
+        "Meta connected, but ad account discovery failed.",
+        safeOAuthErrorMetadata(accountError),
       );
 
       return res.redirect(
@@ -1229,7 +1234,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
     }
   } catch (error) {
-    console.error("Meta OAuth callback error:", error);
+    console.error("Meta OAuth callback failed.", safeOAuthErrorMetadata(error));
 
     return res.redirect(
       getFrontendProviderUrl("meta", "error", undefined, onboardingRunId)
@@ -1288,7 +1293,7 @@ router.get("/meta/accounts", async (req, res) => {
       accounts,
     });
   } catch (error) {
-    console.error("Meta ad account discovery error:", error);
+    console.error("Meta ad account discovery failed.", safeOAuthErrorMetadata(error));
 
     return res.status(500).json({
       message: "Meta ad account discovery failed.",

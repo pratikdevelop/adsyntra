@@ -1529,10 +1529,21 @@ router.post("/runs/:runId/ai-campaign-draft", aiCampaignDraftLimiter, async (req
         clerkUserId,
         mode: { $in: ["beginner", "existing_accounts"] },
         status: { $ne: "completed" },
-        $or: [
-          { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
-          { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
-          { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+        $and: [
+          {
+            $or: [
+              { "aiCampaignDraftGeneration.status": { $ne: "GENERATING" } },
+              { "aiCampaignDraftGeneration.startedAt": { $lte: staleBefore } },
+              { "aiCampaignDraftGeneration.startedAt": { $exists: false } },
+            ],
+          },
+          {
+            $or: [
+              { "aiCampaignDraftRetry.status": { $ne: "GENERATING" } },
+              { "aiCampaignDraftRetry.startedAt": { $lte: staleBefore } },
+              { "aiCampaignDraftRetry.startedAt": { $exists: false } },
+            ],
+          },
         ],
       },
       {
@@ -3108,11 +3119,24 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
     ) {
       return sendError(res, 409, "Your AI campaign draft is still being generated. Wait for it to finish before completing onboarding.");
     }
+    if (
+      run.aiCampaignDraftRetry?.status === "GENERATING" &&
+      !isAiCampaignDraftGenerationLeaseExpired(run.aiCampaignDraftRetry)
+    ) {
+      return sendError(res, 409, "Alternative AI suggestions are still being generated. Wait for the retry to finish before completing onboarding.");
+    }
 
     const generationToInvalidate = run.aiCampaignDraftGeneration?.status === "GENERATING"
       ? {
           requestId: run.aiCampaignDraftGeneration.requestId,
           startedAt: run.aiCampaignDraftGeneration.startedAt,
+        }
+      : null;
+    const retryToInvalidate = run.aiCampaignDraftRetry?.status === "GENERATING"
+      ? {
+          requestId: run.aiCampaignDraftRetry.requestId,
+          claimId: run.aiCampaignDraftRetry.claimId,
+          startedAt: run.aiCampaignDraftRetry.startedAt,
         }
       : null;
     const staleBefore = new Date(Date.now() - AI_CAMPAIGN_DRAFT_GENERATION_LEASE_MS);
@@ -3162,6 +3186,25 @@ router.post("/runs/:runId/complete", async (req: Request, res: Response) => {
             "aiCampaignDraftGeneration.status": "FAILED",
             "aiCampaignDraftGeneration.completedAt": new Date(),
             "aiCampaignDraftGeneration.lastError": "Generation lease expired before onboarding was completed.",
+          },
+        },
+      ).exec();
+    }
+    if (retryToInvalidate) {
+      await OnboardingRunModel.updateOne(
+        {
+          _id: req.params.runId,
+          clerkUserId,
+          status: "completed",
+          "aiCampaignDraftRetry.requestId": retryToInvalidate.requestId,
+          "aiCampaignDraftRetry.claimId": retryToInvalidate.claimId,
+          "aiCampaignDraftRetry.status": "GENERATING",
+        },
+        {
+          $set: {
+            "aiCampaignDraftRetry.status": "FAILED",
+            "aiCampaignDraftRetry.completedAt": new Date(),
+            "aiCampaignDraftRetry.lastError": "Retry lease expired before onboarding was completed.",
           },
         },
       ).exec();

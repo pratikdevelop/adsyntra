@@ -219,7 +219,8 @@ interface BuiltProviderConnection {
 async function buildProviderConnection(
     userId: string,
     provider: ProviderName,
-    providerDocument: ProviderConnectionDocument | null
+    providerDocument: ProviderConnectionDocument | null,
+    includeTokens: boolean,
 ): Promise<BuiltProviderConnection> {
     if (!providerDocument) {
         return {
@@ -259,7 +260,8 @@ async function buildProviderConnection(
     return {
         connection: {
             connected: providerDocument.status === "connected",
-            tokens: decryptProviderTokens(providerDocument),
+            // Metadata-only callers never materialize decrypted provider secrets.
+            tokens: includeTokens ? decryptProviderTokens(providerDocument) : null,
             accounts,
             selectedAccountId:
                 selectedAccount?.externalAccountId ?? null,
@@ -274,8 +276,10 @@ async function buildProviderConnection(
 }
 
 export async function getUserConnection(
-    userId: string
+    userId: string,
+    options: { includeTokens?: boolean } = {},
 ): Promise<UserConnection | null> {
+    const includeTokens = options.includeTokens ?? true;
     const user = await UserModel.findOne({
         clerkUserId: userId,
     }).exec();
@@ -286,13 +290,13 @@ export async function getUserConnection(
 
     
     const [googleDocument, metaDocument] = await Promise.all([
-        findProviderConnection(userId, "googleAds", true),
-        findProviderConnection(userId, "metaAds", true),
+        findProviderConnection(userId, "googleAds", includeTokens),
+        findProviderConnection(userId, "metaAds", includeTokens),
     ]);
 
     const [googleResult, metaResult] = await Promise.all([
-        buildProviderConnection(userId, "googleAds", googleDocument),
-        buildProviderConnection(userId, "metaAds", metaDocument),
+        buildProviderConnection(userId, "googleAds", googleDocument, includeTokens),
+        buildProviderConnection(userId, "metaAds", metaDocument, includeTokens),
     ]);
 
     const latestUpdatedAt = Math.max(

@@ -43,10 +43,17 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
 - **Fix Plan:** Move Clerk auth middleware/check *before* `uploadSingleFile` in `asset.routes.ts` and enforce `auth.isAuthenticated && auth.userId`; move auth middleware *before* `campaignAutoFix` in `campaign.routes.ts`, and guard `checkUrl` in `campaign-autofix.ts` so non-website destinations (`INSTANT_FORM`, `MESSAGING`, `APP`, `existingPostId`) are not overwritten/rejected.
 
 ### P0-4. Provider OAuth Account-Linking CSRF & Cross-Identity Refresh Token Mixing
+**Status (1 Jan 2027): SOURCE-LEVEL MITIGATION COMMITTED; browser/runtime verification pending.**
+
+- Added short-lived, state-specific HttpOnly browser-binding cookies for Google Ads, Meta Ads and the separate Google MCC OAuth flow. Callbacks validate and clear the cookie before consuming the one-time database-backed OAuth state.
+- Production cookies use `SameSite=None; Secure`; the API allows credentialed CORS only for configured frontend origins, and the provider/onboarding OAuth-start requests opt into credentials.
+- Google reauthorization now validates the returned Google Ads scope, stores the actual granted scopes, and requires a newly issued refresh token. It no longer falls back to a refresh token belonging to a previous Google identity. When Google omits a refresh token, the callback leaves the existing connection untouched and returns reauthorization guidance.
+- **Not yet verified:** Browser callback behavior across the configured frontend/API domains and browsers, including browsers that block third-party cookies. No OAuth tests, typecheck or CI workflows were run in this pass per user instruction.
+
 - **Locations:**
   - `api/src/routes/provider-auth.routes.ts:575-714, 1092-1215` — `/google/callback` and `/meta/callback` rely purely on DB state without binding the initiating browser session (`HttpOnly; SameSite=Lax` OAuth binding cookie), enabling attacker-initiated `authUrl` account-linking CSRF.
   - `api/src/routes/provider-auth.routes.ts:657-685` — Falls back to `existingConnection?.providers.googleAds.tokens?.refreshToken` if Google omits `refresh_token` even when `prompt=select_account` switched to a different Google identity, and calls `saveProviderTokens` without saving/checking granted Google Ads scopes.
-- **Fix Plan:** Add a short-lived `HttpOnly`, `SameSite=Lax` (`secure` in prod) state-binding cookie on `/google` and `/meta` initiation and verify it in `/callback` (failing safely if mismatched); validate/store Google granted scopes (`tokeninfo` or returned `scope`), require explicit reconnect/refresh token when identity/scopes change cleanly. (Same browser-cookie CSRF hardening applies to `google-ads-platform-oauth.routes.ts:93-165`.)
+- **Implementation:** See the source-level mitigation above. Keep the remaining browser/runtime verification open; do not treat the OAuth item as production-verified until the cookie round-trip has been checked in the deployed browser topology.
 
 ### P0-5. Broken Google Ads App / Demand Gen `biddingOptions`, Double-Escaped Regexes & Unnormalized Rename IDs
 - **Locations:**

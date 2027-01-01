@@ -161,7 +161,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       return res.status(409).json({ success: false, message: "Save your business profile before checking provider account eligibility." });
     }
 
-    const connection = await getUserConnection(userId);
+    const connection = await getUserConnection(userId, { includeTokens: false });
     const providers: Partial<Record<"google" | "meta", ProviderAccountCreationEligibility>> = {};
 
     if (run.selectedProviders.includes("google")) {

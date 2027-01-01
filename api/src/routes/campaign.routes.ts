@@ -249,7 +249,7 @@ function getErrorMessage(error: unknown): string {
     // resource identifiers. Preserve concise actionable messages only.
     if (
         message.length > 500 ||
-        /access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|Bearer\\s+|ya29\\.|EAA[A-Za-z0-9]|customers\\/\\d+|act_\\d+|https?:\\/\\/|resourceName|fbtrace_id/i.test(message)
+        /access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|Bearer\s+|ya29\.|EAA[A-Za-z0-9]|customers\/\d+|act_\d+|https?:\/\/|resourceName|fbtrace_id/i.test(message)
     ) {
         return "The advertising provider could not complete the request. Check the selected account and permissions, then try again.";
     }
@@ -7174,7 +7174,7 @@ router.post(
                     campaignId,
                     providerCampaignId: existingCampaignId,
                     message,
-                    providerErrorDetails,
+                    errorName: error instanceof Error ? error.name : typeof error,
                     createdAdSetId,
                 });
 
@@ -8201,7 +8201,7 @@ router.post(
                     providerCampaignId: existingCampaignId,
                     adSetId: existingAdSetId,
                     message,
-                    providerErrorDetails,
+                    errorName: error instanceof Error ? error.name : typeof error,
                     createdCreativeId,
                 });
 
@@ -8948,15 +8948,13 @@ router.post(
             console.error("[META AD RETRY FAILED]", {
                 campaignId: String(req.params.campaignId ?? ""),
                 message,
-                providerErrorDetails: error instanceof MetaAdsCampaignCreationError ? error.details ?? null : null,
+                errorName: error instanceof Error ? error.name : typeof error,
             });
             return res.status(errorStatusCode).json({
                 success: false,
                 message,
                 creationStatus: campaign?.providers?.metaAds?.creationStatus ?? null,
-                providerErrorDetails: error instanceof MetaAdsCampaignCreationError || error instanceof MetaPagePostLookupError
-                    ? error.details ?? null
-                    : null,
+                errorName: error instanceof Error ? error.name : typeof error,
             });
         }
     },
@@ -10178,10 +10176,7 @@ router.post("/rename", async (req: Request, res: Response) => {
                 );
             }
         } catch (providerError) {
-            console.error(
-                `${provider} campaign rename failed:`,
-                providerError,
-            );
+            console.error(`${provider} campaign rename failed.`, safeCampaignErrorMetadata(providerError));
 
             return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                 success: false,
@@ -10431,10 +10426,7 @@ router.post("/status", async (req: Request, res: Response) => {
                 );
             }
         } catch (providerError) {
-            console.error(
-                `${providerKey} campaign status update failed:`,
-                providerError,
-            );
+            console.error(`${providerKey} campaign status update failed.`, safeCampaignErrorMetadata(providerError));
 
             return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                 success: false,
@@ -10643,10 +10635,7 @@ router.delete(
                     );
                 }
             } catch (providerError) {
-                console.error(
-                    `${providerKey} campaign deletion failed:`,
-                    providerError,
-                );
+                console.error(`${providerKey} campaign deletion failed.`, safeCampaignErrorMetadata(providerError));
 
                 return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                     success: false,

@@ -115,10 +115,17 @@ The codebase has solid foundational patterns in several areas (AES-256-GCM crede
   - `api/src/routes/campaign.routes.ts` (`2989, 7139, 8160, 8369, 8985, 9254, 10195, 10454, 10656, 10757`) & `api/src/routes/onboarding.routes.ts:2765` — Return raw `error.message` on `500`.
 
 ### P1-3. Next.js Error Boundaries, Route Protection & Broken Dashboard Landing Redirect
-- **Locations:**
-  - Zero `error.tsx`, `global-error.tsx`, or `not-found.tsx` files exist in `frontend/src/app`.
-  - `frontend/src/proxy.ts:1-3` — Bare `clerkMiddleware()` leaves `/onboarding/*` (which lacks `onboarding/layout.tsx`) unprotected at middleware level.
-  - `frontend/src/app/dashboard/dashboard-shell.tsx:636-637, 705-708, 722-734` — `defaultLandingPage` redirect uses a non-reactive `useRef` (`landingPreferenceRef`), missing initial redirects to `/dashboard/campaigns` after `/api/user-settings` resolves and wrongly redirecting subsequent visits to `/dashboard` during the session. Also `GlobalSearch` (`290`) navigates to non-existent `/dashboard/search`.
+
+**Current branch source recheck — 1 Jan 2027: HISTORICAL FINDINGS MOSTLY RESOLVED; global search fixed in this pass.**
+
+**Already present in current source:**
+- `frontend/src/app/dashboard/error.tsx`, `frontend/src/app/global-error.tsx` and `frontend/src/app/not-found.tsx` exist and provide retry/recovery UI without showing raw error messages to users.
+- `frontend/src/app/dashboard/layout.tsx` and `frontend/src/app/onboarding/layout.tsx` both call `auth.protect()`. The dashboard server layout also gates on completed onboarding state.
+- Dashboard landing preference uses reactive state and waits for `/api/user-settings` before handling the initial `/dashboard` route; the old non-reactive-ref issue is no longer present.
+
+**Fixed in this pass:** Global search no longer navigates to the missing `/dashboard/search` route. It now routes into the existing campaign list with a bounded `search` query; the campaign list reads that query on entry and listens for searches submitted while already mounted. The placeholder and accessible label now accurately say campaign search (audiences are not claimed as searchable). Commits: [f0212df](https://github.com/pratikdevelop/adsyntra/commit/f0212df81c2972718bb40baf8252ff925c3915ba), [3d0b72d](https://github.com/pratikdevelop/adsyntra/commit/3d0b72de2131b027fbef3f7c917f9101c520b119).
+
+**Remaining:** Browser navigation/search behavior has not been runtime-verified. This section should remain pending until the campaign search interaction is exercised in the browser.
 
 ### P1-4. Onboarding State Transitions & AI Quota/Governance Bugs
 - **Locations:**

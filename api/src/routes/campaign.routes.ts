@@ -10911,10 +10911,7 @@ function sendMetaPixelLookupError(
         });
     }
 
-    console.error(
-        fallbackMessage,
-        getErrorMessage(error),
-    );
+    console.error(fallbackMessage, safeCampaignErrorMetadata(error));
 
     return res.status(502).json({
         success: false,
@@ -12037,10 +12034,7 @@ function sendMetaCommerceLookupError(
         });
     }
 
-    console.error(
-        fallbackMessage,
-        getErrorMessage(error),
-    );
+    console.error(fallbackMessage, safeCampaignErrorMetadata(error));
 
     return res.status(502).json({
         success: false,

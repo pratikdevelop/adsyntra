@@ -9792,25 +9792,42 @@ function CampaignBuilder({
       geoResources.some((v) => !/^geoTargetConstants\/\d+$/.test(v)) ||
       excludedGeoResources.some((v) => !/^geoTargetConstants\/\d+$/.test(v)) ||
       geoResources.some((resourceName) => excludedGeoResources.includes(resourceName));
+    // Search, Demand Gen and App campaigns do not expose the Display/PMax
+    // campaign-level language selector in this Builder. Ignore older saved
+    // language values while those controls are inactive; a hidden stale
+    // selection must not block progression to the next step.
     const hasInvalidGoogleLanguageTargets =
-      languageResources.some((v) => !/^languageConstants\/\d+$/.test(v)) ||
-      languageResources.length !== googleLanguageResources.length ||
-      new Set(languageResources).size !== languageResources.length ||
-      languageResources.some((resourceName) =>
-        !googleLanguageOptions.some(
-          (option) =>
-            getGoogleLookupResourceName(option, "languageConstants") === resourceName,
-        ),
+      supportsGoogleLanguageTargeting && (
+        languageResources.some((v) => !/^languageConstants\\/\\d+$/.test(v)) ||
+        languageResources.length !== googleLanguageResources.length ||
+        new Set(languageResources).size !== languageResources.length ||
+        languageResources.some((resourceName) =>
+          !googleLanguageOptions.some(
+            (option) =>
+              getGoogleLookupResourceName(option, "languageConstants") === resourceName,
+          ),
+        )
       );
 
-    if (
-      selectedPlatforms.includes("googleAds") &&
-      (hasInvalidGoogleLocationTargets || hasInvalidGoogleLanguageTargets)
-    ) {
-      return failField([
-        ...(hasInvalidGoogleLocationTargets ? ["googleLocationTargets" as const] : []),
-        ...(hasInvalidGoogleLanguageTargets ? ["googleLanguageTargets" as const] : []),
-      ], "One or more Google location or language selections are invalid or no longer belong to the selected Google Ads account. Reload the lookup results and select the resources again.");
+    if (selectedPlatforms.includes("googleAds")) {
+      if (hasInvalidGoogleLocationTargets && hasInvalidGoogleLanguageTargets) {
+        return failField(
+          ["googleLocationTargets", "googleLanguageTargets"],
+          "Google location and language selections are invalid or no longer belong to the selected Google Ads account. Reload each lookup and select the resources again.",
+        );
+      }
+      if (hasInvalidGoogleLocationTargets) {
+        return failField(
+          "googleLocationTargets",
+          "One or more Google location selections are invalid or no longer belong to the selected Google Ads account. Reload the location lookup and select the resources again.",
+        );
+      }
+      if (hasInvalidGoogleLanguageTargets) {
+        return failField(
+          "googleLanguageTargets",
+          "One or more Google language selections are invalid or no longer belong to the selected Google Ads account. Reload the language lookup and select the resources again.",
+        );
+      }
     }
     const adGroupUserLists = googleAdGroupUserLists
       .split(/[\n,]+/)

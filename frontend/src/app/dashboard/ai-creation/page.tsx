@@ -466,6 +466,7 @@ type GenerateCreativeResponse = {
     message: string;
     provider?: string;
     code?: string;
+    statusCode?: number;
   }>;
   provider: "groq" | "openai";
   model: string;
@@ -2284,11 +2285,10 @@ function Page() {
       !(
         googleCampaignType === "PERFORMANCE_MAX" ||
         (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "VIDEO_RESPONSIVE")
-      ) &&
-      !selectedPlatforms.includes("metaAds")
+      )
     ) {
       setGenerationError(
-        "Google Ads video-only generation supports Performance Max or Demand Gen (Video Responsive) only. Select one of those formats, or select Meta Ads to prepare a Meta single-video storyboard.",
+        `The selected Google Ads campaign type (${googleCampaignType}) does not support video-only generation. Choose Performance Max or Demand Gen (Video Responsive), or deselect Google Ads to generate a Meta video only.`,
       );
       return;
     }
@@ -3506,7 +3506,7 @@ function Page() {
               </div>
             </div>
 
-            {!mediaOnly && selectedPlatforms.includes("metaAds") && (
+            {(!mediaOnly || creativeKind === "VIDEO") && selectedPlatforms.includes("metaAds") && (
               <div className="mt-5 space-y-3 rounded-xl border border-fuchsia-100 bg-fuchsia-50/50 p-4">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Meta Ads creative format</h3>

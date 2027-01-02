@@ -17,15 +17,17 @@ import {
     listGoogleAdsAssetGroups,
     listGoogleAdsAssetGroupAssets,
     generateGoogleAssetGroupPreview,
+    updateGoogleAdsAdStatus,
     type ListGoogleAdsInput,
 } from "../googleadsAPI/services/ads.js";
 import {
     listMetaAccountAds,
     listMetaCampaignAdSets,
     listMetaAdSetAds,
-    getMetaAdPreview,
-    type MetaAdsServiceContext,
-    type ListMetaAdsInput,
+    getMetaAdPreviewForAccount,
+    updateMetaAdStatus,
+    getMetaAdInsightsForAccount,
+    type MetaAdInsightsDatePreset,
 } from "../metaadsAPI/services/ads.js";
 import type {
     MetaAdsServiceContext,
@@ -100,8 +102,9 @@ function sendError(res: Response, error: unknown) {
             ? candidate.statusCode
             : 500;
 
-    const message =
-        typeof candidate?.message === "string"
+    const message = statusCode >= 500
+        ? "Ads service is temporarily unavailable. Please retry."
+        : typeof candidate?.message === "string"
             ? candidate.message
             : "Unable to retrieve ads.";
 
@@ -446,6 +449,108 @@ router.get("/meta/ad-sets/:adSetId/ads", async (req: Request, res: Response) => 
     }
 });
 
+
+/* -------------------------------------------------------------------------- */
+/* Guarded ad lifecycle actions                                                */
+/* -------------------------------------------------------------------------- */
+
+router.post("/google/ads/:adId/status", async (req: Request, res: Response) => {
+    try {
+        const userId = requireAuthenticatedUser(req, res);
+        if (!userId) return;
+        const accountId = typeof req.body?.accountId === "string" ? req.body.accountId.trim() : "";
+        const requestedStatus = typeof req.body?.status === "string" ? req.body.status.trim().toUpperCase() : "";
+        if (!accountId) throw new RouteError("Google Ads accountId is required.");
+        if (requestedStatus !== "ENABLED" && requestedStatus !== "PAUSED") {
+            throw new RouteError("Google ad status must be ENABLED or PAUSED.");
+        }
+        const account = await getRequestedSelectedAccount(userId, "googleAds", accountId);
+        const adId = String(req.params.adId ?? "").trim();
+        const result = await updateGoogleAdsAdStatus(userId, account.externalAccountId, adId, requestedStatus);
+        return res.status(200).json({
+            success: true,
+            verifiedStatus: result.verifiedStatus,
+            message: `Google Ads confirmed the ad status as ${result.verifiedStatus}.`,
+        });
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
+router.post("/meta/ads/:adId/status", async (req: Request, res: Response) => {
+    try {
+        const userId = requireAuthenticatedUser(req, res);
+        if (!userId) return;
+        const accountId = typeof req.body?.accountId === "string" ? req.body.accountId.trim() : "";
+        const requestedStatus = typeof req.body?.status === "string" ? req.body.status.trim().toUpperCase() : "";
+        if (!accountId) throw new RouteError("Meta Ads accountId is required.");
+        if (requestedStatus !== "ACTIVE" && requestedStatus !== "PAUSED") {
+            throw new RouteError("Meta ad status must be ACTIVE or PAUSED.");
+        }
+        const account = await getRequestedSelectedAccount(userId, "metaAds", accountId);
+        const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
+            userId,
+            account.externalAccountId,
+        );
+        const adId = String(req.params.adId ?? "").trim();
+        const result = await updateMetaAdStatus(context, account.externalAccountId, adId, requestedStatus);
+        return res.status(200).json({
+            success: true,
+            verifiedStatus: result.verifiedStatus,
+            message: `Meta confirmed the ad status as ${result.verifiedStatus}.`,
+        });
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
+router.get("/meta/ads/:adId/insights", async (req: Request, res: Response) => {
+    try {
+        const userId = requireAuthenticatedUser(req, res);
+        if (!userId) return;
+        const requestedAccountId = queryString(req, "accountId");
+        if (!requestedAccountId) throw new RouteError("Meta Ads accountId is required.");
+        const account = await getRequestedSelectedAccount(userId, "metaAds", requestedAccountId);
+        const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
+            userId,
+            account.externalAccountId,
+        );
+        const requestedPreset = queryString(req, "datePreset") ?? "last_30d";
+        const allowedPresets: MetaAdInsightsDatePreset[] = [
+            "today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month",
+        ];
+        if (!allowedPresets.includes(requestedPreset as MetaAdInsightsDatePreset)) {
+            throw new RouteError("Unsupported Meta Insights date preset.");
+        }
+        const adId = String(req.params.adId ?? "").trim();
+        const [insights, accountDetails] = await Promise.all([
+            getMetaAdInsightsForAccount(
+                context,
+                account.externalAccountId,
+                adId,
+                requestedPreset as MetaAdInsightsDatePreset,
+            ),
+            (async () => {
+                const response = await fetch(
+                    `https://graph.facebook.com/${context.apiVersion}/${account.externalAccountId}?fields=currency,timezone`,
+                    { headers: { Authorization: `Bearer ${context.accessToken}` }, signal: AbortSignal.timeout(20_000) },
+                );
+                const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+                if (!response.ok) throw new RouteError("Unable to read Meta account reporting settings.", 502);
+                return payload;
+            })(),
+        ]);
+        return res.status(200).json({
+            success: true,
+            ...insights,
+            currency: typeof accountDetails.currency === "string" ? accountDetails.currency : null,
+            timezone: typeof accountDetails.timezone === "string" ? accountDetails.timezone : null,
+        });
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
 /* Provider-native Meta ad preview:
    GET /meta/ads/:adId/preview?adFormat=MOBILE_FEED_STANDARD
 */
@@ -459,16 +564,21 @@ router.get("/meta/ads/:adId/preview", async (req: Request, res: Response) => {
             throw new RouteError("A valid numeric Meta adId is required.");
         }
 
-        const account = await getSelectedAccount(userId, "metaAds");
+        const requestedAccountId = queryString(req, "accountId");
+        if (!requestedAccountId) {
+            throw new RouteError("Meta Ads accountId is required.");
+        }
+        const account = await getRequestedSelectedAccount(userId, "metaAds", requestedAccountId);
         const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
             userId,
             account.externalAccountId,
         );
         const adFormat = queryString(req, "adFormat");
-        const result = await getMetaAdPreview(context, {
-            adId,
-            adFormat: adFormat as Parameters<typeof getMetaAdPreview>[1]["adFormat"],
-        });
+        const result = await getMetaAdPreviewForAccount(
+            context,
+            account.externalAccountId,
+            { adId, adFormat: adFormat as MetaAdPreviewFormat | undefined },
+        );
 
         return res.status(200).json({ success: true, provider: "metaAds", ...result });
     } catch (error) {

@@ -1724,7 +1724,7 @@ export default function AdManagementPage() {
           pagination?: { hasNextPage?: boolean; nextCursor?: string | null };
         }>(`/api/campaigns/lookups/meta/pages${query ? `?${query}` : ""}`, token);
         for (const item of response.pages || []) {
-          if (item.id && item.name) options.set(item.id, item);
+          if (item.id && item.name && item.tasks?.includes("ADVERTISE")) options.set(item.id, item);
         }
         after = response.pagination?.hasNextPage ? response.pagination.nextCursor || null : null;
         page += 1;
@@ -2092,7 +2092,7 @@ export default function AdManagementPage() {
                             <option value="">{createMetaPagesLoading ? "Loading Pages…" : "Select Facebook Page"}</option>
                             {createMetaPages.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
                           </select>
-                          {!createMetaPagesLoading && createMetaPages.length === 0 && <span className="mt-1 block font-normal text-amber-700">No Facebook Pages were returned for this connected Meta identity.</span>}
+                          {!createMetaPagesLoading && createMetaPages.length === 0 && <span className="mt-1 block font-normal text-amber-700">No Facebook Pages with ad-creation access were returned for this Meta identity.</span>}
                         </label>
                       </div>
                       <label className="block text-xs font-semibold text-slate-700">Creative format

@@ -2668,39 +2668,71 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
           },
         }}
       >
-        <MenuItem
-          onClick={() => actionMenuCampaign && handleOpenDetails(actionMenuCampaign)}
-          sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
-        >
-          <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => actionMenuCampaign && handleToggleStatus(actionMenuCampaign)}
-          sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
-        >
-          {actionMenuCampaign &&
-          humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
-            "active" ? (
-            <PauseCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
-          ) : (
-            <PlayCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+        {actionMenuCampaign?.applicationCampaignId && (
+          (() => {
+            const status = String(actionMenuCampaign.providerCreationStatus ?? "").toLowerCase();
+            const needsRecovery = actionMenuCampaign.savedOnly || (status && status !== "created");
+            return needsRecovery ? (
+              <MenuItem
+                component={Link}
+                href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(actionMenuCampaign.applicationCampaignId!)}`}
+                onClick={closeActionMenu}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <WarningAmberRoundedIcon sx={{ fontSize: 16, color: "#B45309" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Review provider recovery</Typography>
+              </MenuItem>
+            ) : (
+              <MenuItem
+                onClick={() => handleOpenDetails(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
+              </MenuItem>
+            );
+          })()
+        )}
+        {(!actionMenuCampaign?.applicationCampaignId || actionMenuCampaign.providerCreationStatus === "created")
+          && !actionMenuCampaign?.savedOnly && (
+            <>
+              {!actionMenuCampaign?.applicationCampaignId && (
+                <MenuItem
+                  onClick={() => actionMenuCampaign && handleOpenDetails(actionMenuCampaign)}
+                  sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+                >
+                  <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
+                </MenuItem>
+              )}
+              <MenuItem
+                onClick={() => actionMenuCampaign && handleToggleStatus(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                {actionMenuCampaign &&
+                humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
+                  "active" ? (
+                  <PauseCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                ) : (
+                  <PlayCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                )}
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                  {actionMenuCampaign &&
+                  humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
+                    "active"
+                    ? "Pause campaign"
+                    : "Resume campaign"}
+                </Typography>
+              </MenuItem>
+              <MenuItem
+                onClick={() => actionMenuCampaign && void handleCopyId(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <ContentCopyRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Copy campaign ID</Typography>
+              </MenuItem>
+            </>
           )}
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
-            {actionMenuCampaign &&
-            humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
-              "active"
-              ? "Pause campaign"
-              : "Resume campaign"}
-          </Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => actionMenuCampaign && void handleCopyId(actionMenuCampaign)}
-          sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
-        >
-          <ContentCopyRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Copy campaign ID</Typography>
-        </MenuItem>
       </Menu>
 
       {/* Snackbar */}

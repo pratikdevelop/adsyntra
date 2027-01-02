@@ -8,8 +8,8 @@ import {
 
 const AI_KEYWORD_ASSISTANCE_TIMEOUT_MS = 18_000;
 
-function buildSystemPrompt(mode: CampaignTemplateKeywordAssistanceRequest["mode"]): string {
-  const task = mode === "REFINE_TEMPLATE_KEYWORDS"
+function buildSystemPrompt(request: CampaignTemplateKeywordAssistanceRequest): string {
+  const task = request.mode === "REFINE_TEMPLATE_KEYWORDS"
     ? [
         "Rephrase every supplied template keyword theme into one slightly clearer, more natural Google Search keyword.",
         "Return exactly one result for each source keyword. Keep the same search intent and meaning. Do not broaden a specific product into unrelated categories.",
@@ -68,7 +68,7 @@ export async function assistCampaignTemplateKeywords(
   } = {},
 ): Promise<CampaignTemplateKeywordAssistanceResponse> {
   const modelRequest: AiJsonRequest = {
-    system: buildSystemPrompt(request.mode),
+    system: buildSystemPrompt(request),
     user: buildUserPayload(request),
     temperature: 0.2,
     maxTokens: 2_600,

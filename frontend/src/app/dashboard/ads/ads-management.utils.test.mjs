@@ -69,3 +69,15 @@ test("CSV escaping handles commas, quotes, newlines and null values", () => {
     ["Spring, sale", 'Say "hello"\nnow', null],
   ]), '"Name","Copy","Spend"\r\n"Spring, sale","Say ""hello""\nnow",""');
 });
+
+
+test("hierarchy filtering distinguishes Google Ad Groups and Meta Ad Sets", () => {
+  const googleWithGroup = { ...googleAd, hierarchy: "Search - Core" };
+  const metaWithAdSet = { ...metaAd, hierarchy: "Retargeting" };
+  assert.deepEqual(filterAdRecords([googleWithGroup, metaWithAdSet], filters({
+    hierarchy: "Search - Core",
+  })), [googleWithGroup]);
+  assert.deepEqual(filterAdRecords([googleWithGroup, metaWithAdSet], filters({
+    search: "Retargeting",
+  })), [metaWithAdSet]);
+});

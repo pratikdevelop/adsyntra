@@ -478,6 +478,37 @@ export async function releaseAiCampaignDraftProviders(input: {
   ).exec();
 }
 
+export const AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS = (() => {
+  const configured = Number(
+    process.env.AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+  );
+  return Number.isFinite(configured) && configured >= 60_000
+    ? configured
+    : 15 * 60 * 1000;
+})();
+
+/**
+ * A claim is stale only after its configured lease has elapsed. Callers must
+ * still reconcile the durable campaign record before releasing/reclassifying it.
+ */
+export function isAiCampaignDraftProviderClaimStale(
+  startedAt: Date | string | null | undefined,
+  now = new Date(),
+  staleAfterMs = AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+): boolean {
+  const startedAtMs = startedAt instanceof Date
+    ? startedAt.getTime()
+    : typeof startedAt === "string"
+      ? Date.parse(startedAt)
+      : Number.NaN;
+
+  return Number.isFinite(startedAtMs) &&
+    Number.isFinite(now.getTime()) &&
+    Number.isFinite(staleAfterMs) &&
+    staleAfterMs >= 60_000 &&
+    now.getTime() - startedAtMs >= staleAfterMs;
+}
+
 const UNCERTAIN_PROVIDER_ERROR_PATTERN =
   /time.?out|timed out|socket hang up|connection reset|econnreset|etimedout|aborted|unknown outcome|network error/i;
 

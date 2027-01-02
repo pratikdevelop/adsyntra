@@ -2866,18 +2866,43 @@ function CampaignEntry({ search }: { search: string }) {
       return;
     }
     try {
-      const storageKey = builderStartKey === "manual"
-        ? `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:draft-id`
-        : `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:${builderStartKey}:draft-id`;
+      if (builderStartKey === "manual") {
+        // A fresh/manual campaign gets its own draft identity. Keep that ID in
+        // the URL so refresh reopens this draft, while entering the builder
+        // again without this parameter creates a genuinely new campaign draft.
+        const params = new URLSearchParams(window.location.search);
+        let draftToken = params.get("builderDraftId")?.trim() ?? "";
+        if (!/^[A-Za-z0-9_-]{8,100}$/.test(draftToken)) {
+          draftToken = window.crypto?.randomUUID?.() ?? (
+            Date.now().toString(36) + "-" + Math.random().toString(36).slice(2)
+          );
+          params.set("builderDraftId", draftToken);
+          const nextQuery = params.toString();
+          const nextUrl = window.location.pathname
+            + (nextQuery ? "?" + nextQuery : "")
+            + window.location.hash;
+          window.history.replaceState(window.history.state, "", nextUrl);
+        }
+        const id = `campaign-builder:manual:${draftToken}`;
+        const storageKey = `adsyntra:campaign-builder:manual:${encodeURIComponent(draftToken)}:draft-id`;
+        window.localStorage.setItem(storageKey, id);
+        window.sessionStorage.setItem(storageKey, id);
+        setDecisionDraftId(id);
+        return;
+      }
+
+      // AI drafts and template handoffs retain a stable identity tied to their
+      // onboarding run or handoff, separate from all manual campaign drafts.
+      const storageKey = `adsyntra:campaign-builder:${decisionDraftType.toLowerCase()}:${builderStartKey}:draft-id`;
       const existing = window.localStorage.getItem(storageKey) || window.sessionStorage.getItem(storageKey);
       const id = existing || `campaign-builder:${window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
       if (!existing) window.localStorage.setItem(storageKey, id);
       window.sessionStorage.setItem(storageKey, id);
       setDecisionDraftId(id);
     } catch {
-      setDecisionDraftId(`campaign-builder:${Date.now().toString(36)}`);
+      setDecisionDraftId(`campaign-builder:${builderStartKey}:${Date.now().toString(36)}`);
     }
-  }, [builderStartKey, decisionDraftType, start]);
+  }, [builderStartKey, decisionDraftType, search, start]);
 
   const builderEventQueueRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {

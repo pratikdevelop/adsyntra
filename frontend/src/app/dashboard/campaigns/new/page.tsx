@@ -3056,7 +3056,11 @@ function CampaignEntry({ search }: { search: string }) {
     : "";
   useEffect(() => {
     setProviderSelectionLoaded(false);
-    if (!explicitPlatformsStorageKey) return;
+    setExplicit(null);
+    if (!explicitPlatformsStorageKey) {
+      setProviderSelectionLoaded(true);
+      return;
+    }
     try {
       const raw = window.localStorage.getItem(explicitPlatformsStorageKey);
       if (raw) {
@@ -3065,7 +3069,9 @@ function CampaignEntry({ search }: { search: string }) {
           const providers = parsed.filter((value): value is CampaignTemplateProvider =>
             value === "googleAds" || value === "metaAds",
           );
-          if (providers.length) setExplicit(providers);
+          // An explicitly saved empty selection is meaningful; do not replace
+          // it with default providers when the draft is reopened.
+          setExplicit(providers);
         }
       }
     } catch {

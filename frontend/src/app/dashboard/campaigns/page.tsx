@@ -2459,6 +2459,36 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                     />
                                   </Box>
 
+                                  {(campaign.providerLastError || (campaign.providerResources?.length ?? 0) > 0) && (
+                                    <Alert
+                                      severity={["failed", "partial", "needs_attention"].includes(creationStatus) ? "warning" : "info"}
+                                      sx={{ mt: 2, borderRadius: 1.5, fontSize: 12 }}
+                                    >
+                                      {campaign.providerLastError && (
+                                        <Typography sx={{ fontSize: 12, lineHeight: 1.6 }}>
+                                          {campaign.providerLastError}
+                                        </Typography>
+                                      )}
+                                      {(campaign.providerResources?.length ?? 0) > 0 && (
+                                        <Box sx={{ mt: campaign.providerLastError ? 1 : 0 }}>
+                                          <Typography sx={{ fontSize: 11, fontWeight: 700, mb: 0.5 }}>
+                                            Resources recorded by AdSyntra
+                                          </Typography>
+                                          {(campaign.providerResources ?? []).map((resource, index) => {
+                                            const record = asRecord(resource) ?? {};
+                                            const resourceType = firstString(record.resourceType, record.type) ?? "Resource";
+                                            const resourceId = firstString(record.resourceId, record.id, record.resourceName) ?? "ID not recorded";
+                                            return (
+                                              <Typography key={`${resourceType}:${resourceId}:${index}`} sx={{ fontSize: 11, lineHeight: 1.6, overflowWrap: "anywhere" }}>
+                                                {resourceType}: {resourceId}
+                                              </Typography>
+                                            );
+                                          })}
+                                        </Box>
+                                      )}
+                                    </Alert>
+                                  )}
+
                                   {/* Quick actions */}
                                   <Stack
                                     direction="row"

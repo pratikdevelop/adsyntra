@@ -1018,6 +1018,7 @@ function Page() {
             "offerDetails",
             "industry",
             "businessModel",
+            "serviceAreas",
           ].forEach((field) => manualBusinessContextEditsRef.current.add(field));
           if (Array.isArray(manual.selectedPlatforms)) {
             setSelectedPlatforms(manual.selectedPlatforms.filter((value): value is ProviderName => value === "googleAds" || value === "metaAds"));
@@ -2451,7 +2452,7 @@ function Page() {
       const areas = Array.isArray(profile?.serviceAreas)
         ? profile.serviceAreas.map((area) => area.trim()).filter(Boolean).slice(0, 8)
         : [];
-      if (areas.length) setServiceAreas(areas);
+      if (areas.length && !manualBusinessContextEditsRef.current.has("serviceAreas")) setServiceAreas(areas);
       setSavedBusinessContextNotice(
         "Saved business profile and campaign details are included in the AI brief. Review or edit them before generating.",
       );

@@ -1989,7 +1989,7 @@ export default function AdManagementPage() {
                 <div className="space-y-3">
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-semibold text-slate-700">Review before provider creation</p>
-                    <p className="mt-2 text-sm text-slate-900">{providerName(createAdForm.provider)} · {createAdCampaignOptionsLabel(createAdForm, createCampaignOptions)} · {createParentOptions.find((item) => item.id === createAdForm.parentResourceId)?.name || createAdForm.parentResourceId}</p>
+                    <p className="mt-2 text-sm text-slate-900">{providerName(createAdForm.provider)} · {createCampaignOptions.find((item) => item.id === createAdForm.campaignId)?.name || createAdForm.campaignId} · {createParentOptions.find((item) => item.id === createAdForm.parentResourceId)?.name || createAdForm.parentResourceId}</p>
                     <p className="mt-2 text-xs text-slate-500">The live operation requires a new idempotency key, creates the ad paused, and does not change the campaign or parent group status.</p>
                   </div>
                   {createAdStage === "REVIEW" && <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">Validation passed. Review the selected provider resources and content, then confirm Create paused ad.</p>}

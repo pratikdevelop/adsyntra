@@ -2,6 +2,7 @@ const DATABASE_NAME = "adsyntra-draft-persistence";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "drafts";
 const BLOB_MARKER = "__adsyntraPersistedBlob";
+const mediaBlobCache = new Map<string, Blob>();
 
 type PersistedDraftRecord = {
   id: string;
@@ -29,17 +30,25 @@ function openDraftDatabase(): Promise<IDBDatabase> {
 
 async function encodeDraftValue(value: unknown, depth = 0, keyPath: string[] = []): Promise<unknown> {
   if (depth > 30) return null;
-  const isMediaUrl = keyPath[keyPath.length - 1] === "url" &&
-    keyPath.some((key) => /^(media|motionSourceMedia|motionSceneMedia)$/i.test(key));
+  const lastKey = keyPath[keyPath.length - 1] ?? "";
+  const isMediaUrl =
+    /^(thumbnailUrl|imageUrl|videoUrl|imageUrls)$/i.test(lastKey) ||
+    (lastKey === "url" && (
+      keyPath.some((key) => /^(media|motionSourceMedia|motionSceneMedia)$/i.test(key)) ||
+      keyPath[0] === "creativeVariations"
+    ));
   if (
     typeof value === "string" &&
     (value.startsWith("blob:") || (isMediaUrl && (value.startsWith("https://") || value.startsWith("http://"))))
   ) {
     try {
+      const cachedBlob = mediaBlobCache.get(value);
+      if (cachedBlob) return { [BLOB_MARKER]: true, blob: cachedBlob, type: cachedBlob.type };
       const response = await fetch(value);
       if (!response.ok) return value;
       const blob = await response.blob();
       if (!blob.size) return value;
+      mediaBlobCache.set(value, blob);
       return { [BLOB_MARKER]: true, blob, type: blob.type };
     } catch {
       // Keep an original URL when the host disallows browser-side copying.

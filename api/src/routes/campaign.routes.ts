@@ -3308,33 +3308,35 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                             );
                         }
                     }
-                    await reconcileAiCampaignDraftIdempotencyReplay({
-                        runId: request.onboardingRunId,
-                        clerkUserId: userId,
-                        requestId: idempotencyKey,
-                        campaignId: String(existing._id),
-                        platforms: existing.platforms,
-                        providers: existing.providers,
+                    const providerWorkPending = existing.platforms.some((provider: AdvertisingProvider) => {
+                        const status = String(existing.providers?.[provider]?.creationStatus ?? "").toLowerCase();
+                        return status === "pending" || status.endsWith("_in_progress");
                     });
+                    if (!providerWorkPending) {
+                        await reconcileAiCampaignDraftIdempotencyReplay({
+                            runId: request.onboardingRunId,
+                            clerkUserId: userId,
+                            requestId: idempotencyKey,
+                            campaignId: String(existing._id),
+                            platforms: existing.platforms,
+                            providers: existing.providers,
+                        });
+                    }
                     const reconciledRun = await loadOwnedAiCampaignDraftRun(
                         request.onboardingRunId,
                         userId,
                     );
-                    return res.status(200).json({
-                        success: true,
-                        reused: true,
+                    return res.status(200).json(buildSavedCampaignExecutionResponse({
+                        campaign: existing,
                         idempotencyKey,
-                        data: existing,
                         aiCampaignDraftConsumption:
                             reconciledRun?.aiCampaignDraftConsumption ?? null,
-                    });
+                    }));
                 }
-                return res.status(200).json({
-                    success: true,
-                    reused: true,
+                return res.status(200).json(buildSavedCampaignExecutionResponse({
+                    campaign: existing,
                     idempotencyKey,
-                    data: existing,
-                });
+                }));
             }
         }
 

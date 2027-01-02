@@ -1993,7 +1993,7 @@ export default function AdManagementPage() {
                       </select>
                     </label>
                     <label className="block text-xs font-semibold text-slate-700">
-                      Connected account
+                      Connected account (active selected account)
                       <input
                         readOnly
                         value={connections[createAdForm.provider].selectedAccountId || "No active account selected"}
@@ -2004,6 +2004,7 @@ export default function AdManagementPage() {
                       Existing campaign
                       <select
                         value={createAdForm.campaignId}
+                        disabled={createCampaignsLoading || createCampaignOptions.length === 0}
                         onChange={(event) => {
                           const campaignId = event.target.value;
                           updateCreateAdForm("campaignId", campaignId);
@@ -2023,7 +2024,7 @@ export default function AdManagementPage() {
                       <select
                         value={createAdForm.parentResourceId}
                         onChange={(event) => updateCreateAdForm("parentResourceId", event.target.value)}
-                        disabled={!createAdForm.campaignId}
+                        disabled={!createAdForm.campaignId || createParentsLoading || createParentOptions.length === 0}
                         className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50"
                       >
                         <option value="">Select {createAdForm.provider === "googleAds" ? "Ad Group" : "Ad Set"}</option>
@@ -2055,6 +2056,7 @@ export default function AdManagementPage() {
                           className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                         />
                         <span className="mt-1 block font-normal text-slate-500">{createAdForm.googleHeadlines.split(/\r?\n/).filter((item) => item.trim()).length}/15 headlines · 30 characters each</span>
+                        {createAdForm.googleHeadlines.split(/\r?\n/).filter((item) => item.trim().length > 30).length > 0 && <span className="mt-1 block text-[11px] font-medium text-rose-700">One or more headlines exceed 30 characters.</span>}
                       </label>
                       <label className="block text-xs font-semibold text-slate-700">
                         Descriptions · one per line
@@ -2066,6 +2068,7 @@ export default function AdManagementPage() {
                           className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                         />
                         <span className="mt-1 block font-normal text-slate-500">{createAdForm.googleDescriptions.split(/\r?\n/).filter((item) => item.trim()).length}/4 descriptions · 90 characters each</span>
+                        {createAdForm.googleDescriptions.split(/\r?\n/).filter((item) => item.trim().length > 90).length > 0 && <span className="mt-1 block text-[11px] font-medium text-rose-700">One or more descriptions exceed 90 characters.</span>}
                       </label>
                       <label className="block text-xs font-semibold text-slate-700">
                         Final URL
@@ -2136,6 +2139,25 @@ export default function AdManagementPage() {
                     <p className="mt-2 text-sm text-slate-900">{providerName(createAdForm.provider)} · {createCampaignOptions.find((item) => item.id === createAdForm.campaignId)?.name || createAdForm.campaignId} · {createParentOptions.find((item) => item.id === createAdForm.parentResourceId)?.name || createAdForm.parentResourceId}</p>
                     <p className="mt-2 text-xs text-slate-500">The live operation requires a new idempotency key, creates the ad paused, and does not change the campaign or parent group status.</p>
                   </div>
+                  {createAdForm.provider === "googleAds" ? (
+                    <div className="space-y-2 rounded-xl border border-slate-200 p-4 text-xs text-slate-700">
+                      <p><span className="font-semibold">Headlines:</span> {createAdForm.googleHeadlines.split(/\r?\n/).filter((item) => item.trim()).length} RSA headlines</p>
+                      <p><span className="font-semibold">Descriptions:</span> {createAdForm.googleDescriptions.split(/\r?\n/).filter((item) => item.trim()).length} RSA descriptions</p>
+                      <p className="break-all"><span className="font-semibold">Final URL:</span> {createAdForm.googleFinalUrl}</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 rounded-xl border border-slate-200 p-4 text-xs text-slate-700">
+                      <p><span className="font-semibold">Ad name:</span> {createAdForm.name}</p>
+                      <p><span className="font-semibold">Facebook Page:</span> {createMetaPages.find((item) => item.id === createAdForm.pageId)?.name || createAdForm.pageId}</p>
+                      <p><span className="font-semibold">Format / CTA:</span> {createAdForm.metaFormat} / {createAdForm.callToAction}</p>
+                      <p><span className="font-semibold">Primary text:</span> {createAdForm.primaryText}</p>
+                      <p><span className="font-semibold">Headline:</span> {createAdForm.headline}</p>
+                      <p className="break-all"><span className="font-semibold">Destination:</span> {createAdForm.destinationUrl}</p>
+                      {createAdForm.metaFormat === "SINGLE_IMAGE"
+                        ? <p className="break-all"><span className="font-semibold">Image:</span> {createAdForm.imageUrl || `Meta image hash ${createAdForm.imageHash}`}</p>
+                        : <p><span className="font-semibold">Processed video ID:</span> {createAdForm.videoId}</p>}
+                    </div>
+                  )}
                   {createAdStage === "REVIEW" && <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">Validation passed. Review the selected provider resources and content, then confirm Create paused ad.</p>}
                   {createAdStage === "PARTIAL" && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Partial provider creation detected. Do not retry this form. Reconcile the existing Creative / Ad in Meta Ads Manager.</p>}
                   {createAdStage === "DONE" && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Provider confirmed the ad creation. The list has been refreshed.</p>}

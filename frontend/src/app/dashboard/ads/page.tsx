@@ -1029,7 +1029,7 @@ function metaRecord(ad: MetaAd, assetIndex: MetaAssetIndex): AdRecord {
     id: ad.id,
     name: ad.name || `Meta Ad ${ad.id}`,
     status: ad.effective_status || ad.status || "UNKNOWN",
-    campaign: ad.campaign_name || ad.campaign_id || "Campaign unavailable",
+    campaign: asText(ad.campaign_name) || ad.campaign_id || "Campaign unavailable",
     hierarchy: asText(ad.adset_name) || asText(ad.adset_id) || undefined,
     type: asText(libraryContent?.creativeType).replace(/_/g, " ") || "Meta creative",
     text,

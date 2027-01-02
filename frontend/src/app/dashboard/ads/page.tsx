@@ -1977,7 +1977,6 @@ export default function AdManagementPage() {
                         {createCampaignOptions.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
                       </select>
                       {createCampaignsLoading && <span className="mt-1 block text-[11px] font-normal text-slate-500">Loading campaigns from the selected provider account…</span>}
-                      </select>
                     </label>
                     <label className="block text-xs font-semibold text-slate-700">
                       {createAdForm.provider === "googleAds" ? "Existing Google Ad Group" : "Existing Meta Ad Set"}

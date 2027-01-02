@@ -510,13 +510,6 @@ router.get("/meta/ads/:adId/insights", async (req: Request, res: Response) => {
     try {
         const userId = requireAuthenticatedUser(req, res);
         if (!userId) return;
-        const requestedAccountId = queryString(req, "accountId");
-        if (!requestedAccountId) throw new RouteError("Meta Ads accountId is required.");
-        const account = await getRequestedSelectedAccount(userId, "metaAds", requestedAccountId);
-        const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
-            userId,
-            account.externalAccountId,
-        );
         const requestedPreset = queryString(req, "datePreset") ?? "last_30d";
         const allowedPresets: MetaAdInsightsDatePreset[] = [
             "today", "yesterday", "last_7d", "last_14d", "last_30d", "this_month", "last_month",
@@ -526,6 +519,13 @@ router.get("/meta/ads/:adId/insights", async (req: Request, res: Response) => {
         }
         const adId = String(req.params.adId ?? "").trim();
         if (!/^\\d+$/.test(adId)) throw new RouteError("A valid numeric Meta Ads adId is required.");
+        const requestedAccountId = queryString(req, "accountId");
+        if (!requestedAccountId) throw new RouteError("Meta Ads accountId is required.");
+        const account = await getRequestedSelectedAccount(userId, "metaAds", requestedAccountId);
+        const context: MetaAdsServiceContext = await getMetaAdsCreationContext(
+            userId,
+            account.externalAccountId,
+        );
         const insights = await getMetaAdInsightsForAccount(
             context,
             account.externalAccountId,
@@ -556,6 +556,17 @@ router.get("/meta/ads/:adId/preview", async (req: Request, res: Response) => {
             throw new RouteError("A valid numeric Meta adId is required.");
         }
 
+        const adFormat = queryString(req, "adFormat");
+        const allowedFormats: MetaAdPreviewFormat[] = [
+            "MOBILE_FEED_STANDARD",
+            "DESKTOP_FEED_STANDARD",
+            "INSTAGRAM_STANDARD",
+            "INSTAGRAM_STORY",
+            "INSTAGRAM_REELS",
+        ];
+        if (adFormat && !allowedFormats.includes(adFormat as MetaAdPreviewFormat)) {
+            throw new RouteError("Unsupported Meta ad preview placement.");
+        }
         const requestedAccountId = queryString(req, "accountId");
         if (!requestedAccountId) {
             throw new RouteError("Meta Ads accountId is required.");
@@ -565,7 +576,6 @@ router.get("/meta/ads/:adId/preview", async (req: Request, res: Response) => {
             userId,
             account.externalAccountId,
         );
-        const adFormat = queryString(req, "adFormat");
         const result = await getMetaAdPreviewForAccount(
             context,
             account.externalAccountId,

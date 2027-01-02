@@ -178,6 +178,7 @@ type CreateAdResponse = {
 };
 type CreateCampaignOption = { id: string; name: string };
 type CreateParentOption = { id: string; name: string };
+type CreateMetaPageOption = { id: string; name: string; tasks?: string[] };
 type CachedAssets = { accountId: string; assets: LibraryAsset[] } | null;
 
 function emptyCreateAdForm(provider: Provider): CreateAdForm {
@@ -1207,6 +1208,8 @@ export default function AdManagementPage() {
   const [createCampaignsLoading, setCreateCampaignsLoading] = useState(false);
   const [createParentOptions, setCreateParentOptions] = useState<CreateParentOption[]>([]);
   const [createParentsLoading, setCreateParentsLoading] = useState(false);
+  const [createMetaPages, setCreateMetaPages] = useState<CreateMetaPageOption[]>([]);
+  const [createMetaPagesLoading, setCreateMetaPagesLoading] = useState(false);
   const [actioningAdId, setActioningAdId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -1700,6 +1703,41 @@ export default function AdManagementPage() {
     }
   }
 
+  async function loadCreateMetaPages() {
+    if (!connections.metaAds.selectedAccountId) {
+      setCreateMetaPages([]);
+      setCreateMetaPagesLoading(false);
+      return;
+    }
+    setCreateMetaPagesLoading(true);
+    try {
+      const token = await getAccessToken();
+      let after: string | null = null;
+      let page = 0;
+      const options = new Map<string, CreateMetaPageOption>();
+      do {
+        const params = new URLSearchParams();
+        if (after) params.set("after", after);
+        const query = params.toString();
+        const response = await adsRequest<{
+          pages?: CreateMetaPageOption[];
+          pagination?: { hasNextPage?: boolean; nextCursor?: string | null };
+        }>(`/api/campaigns/lookups/meta/pages${query ? `?${query}` : ""}`, token);
+        for (const item of response.pages || []) {
+          if (item.id && item.name) options.set(item.id, item);
+        }
+        after = response.pagination?.hasNextPage ? response.pagination.nextCursor || null : null;
+        page += 1;
+      } while (after && page < 25);
+      setCreateMetaPages([...options.values()].sort((a, b) => a.name.localeCompare(b.name)));
+    } catch (error) {
+      setCreateAdError(error instanceof Error ? error.message : "Unable to load Facebook Pages.");
+      setCreateMetaPages([]);
+    } finally {
+      setCreateMetaPagesLoading(false);
+    }
+  }
+
   function openCreateAd() {
     const preferredProvider: Provider = connections.googleAds.selectedAccountId
       ? "googleAds"
@@ -1712,6 +1750,7 @@ export default function AdManagementPage() {
     setCreateAdIdempotencyKey(null);
     setCreateAdOpen(true);
     void loadCreateCampaignOptions(preferredProvider);
+    if (preferredProvider === "metaAds") void loadCreateMetaPages();
   }
 
   function buildCreateAdPayload(validateOnly: boolean): { path: string; body: Record<string, unknown> } {
@@ -1945,6 +1984,7 @@ export default function AdManagementPage() {
                           setCreateAdForm((current) => ({ ...current, campaignId: "", parentResourceId: "" }));
                           setCreateParentOptions([]);
                           void loadCreateCampaignOptions(provider);
+                          if (provider === "metaAds") void loadCreateMetaPages();
                         }}
                         className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                       >
@@ -2041,7 +2081,19 @@ export default function AdManagementPage() {
                       <h3 className="text-sm font-semibold text-slate-900">Meta Ad Creative</h3>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <label className="block text-xs font-semibold text-slate-700">Ad name<input value={createAdForm.name} onChange={(event) => updateCreateAdForm("name", event.target.value)} maxLength={255} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
-                        <label className="block text-xs font-semibold text-slate-700">Facebook Page ID<input value={createAdForm.pageId} onChange={(event) => updateCreateAdForm("pageId", event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                        <label className="block text-xs font-semibold text-slate-700">
+                          Facebook Page
+                          <select
+                            value={createAdForm.pageId}
+                            onChange={(event) => updateCreateAdForm("pageId", event.target.value)}
+                            disabled={createMetaPagesLoading || createMetaPages.length === 0}
+                            className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50"
+                          >
+                            <option value="">{createMetaPagesLoading ? "Loading Pages…" : "Select Facebook Page"}</option>
+                            {createMetaPages.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
+                          </select>
+                          {!createMetaPagesLoading && createMetaPages.length === 0 && <span className="mt-1 block font-normal text-amber-700">No Facebook Pages were returned for this connected Meta identity.</span>}
+                        </label>
                       </div>
                       <label className="block text-xs font-semibold text-slate-700">Creative format
                         <select value={createAdForm.metaFormat} onChange={(event) => updateCreateAdForm("metaFormat", event.target.value as CreateAdForm["metaFormat"])} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">

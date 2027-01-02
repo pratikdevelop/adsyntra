@@ -3527,9 +3527,16 @@ export async function generateCreativeVariations(
 
     console.log("AI CREATIVE GENERATION COMPLETED:", {
         generationId,
+        // Legacy aggregate fields count capability-copy variations for campaign-targeted requests.
         requested: requestedCount,
         generated: generatedCount,
         failed: failedCount,
+        copyRequested: capabilityCopyResult.requestedCopyVariations,
+        copyGenerated: capabilityCopyResult.successfulCopyVariations,
+        copyFailed: capabilityCopyResult.errors.length,
+        assetRequested: campaignAssetResult.requestedAssetCount,
+        assetGenerated: campaignAssetResult.generatedAssetCount,
+        assetFailed: campaignAssetResult.failedAssetCount,
         selectedTargets: creativeTargets.map((target) => target.capabilityId),
         matchedInstructionCount: instructionSummary.reduce(
             (total, item) => total + item.instructionCount,

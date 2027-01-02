@@ -155,7 +155,7 @@ import {
 } from "@/features/campaign-builder/campaign-builder-patch";
 import { getGoogleAdsKeywordTextError, inspectGoogleAdsKeywordLines } from "@/features/campaign-builder/google-ads-keyword-validation";
 import { mergeGoogleKeywordSuggestions } from "@/features/campaign-builder/google-keyword-suggestions";
-import { mergeAutoAppliedCopyBatch } from "@/features/campaign-builder/copy-suggestion-batch";
+import { matchesGeneratedCopyField, mergeAutoAppliedCopyBatch } from "@/features/campaign-builder/copy-suggestion-batch";
 import { mergeMetaLocationCountryContexts, resolveMetaLocationCountryContexts, type MetaLocationCountryContext } from "@/features/campaign-builder/meta-location-country-context";
 import { resolveGoogleProximityLocationPrefill } from "@/features/campaign-builder/google-location-proximity-prefill";
 import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type CampaignFieldKey, type FieldErrors } from "@/features/campaign-builder/campaign-builder-field-errors";
@@ -4841,6 +4841,7 @@ function CampaignBuilder({
   const verifiedMetaLocaleOptionsRef = useRef(new Map<string, Map<string, MetaCampaignLookupOption>>());
   const metaLocaleLookupAccountRef = useRef("");
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
+  const manuallySelectedMetaCreativeImageRef = useRef(false);
   const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
     provider: "googleAds" | "metaAds",
@@ -15430,7 +15431,7 @@ function CampaignBuilder({
         (provider === "googleAds" && copy.campaignType !== campaignType)
       ) return [];
       return copy.texts
-        .filter((item) => item.field === field && typeof item.text === "string" && item.text.trim())
+        .filter((item) => matchesGeneratedCopyField(item.field, field) && typeof item.text === "string" && item.text.trim())
         .map((item) => ({ copy, item }));
     });
 
@@ -17011,13 +17012,13 @@ function CampaignBuilder({
       for (const capabilityCopy of validCapabilityCopies) {
         for (const textItem of capabilityCopy.texts) {
           const fieldPath = capabilityCopy.platform === "metaAds"
-            ? textItem.field === "PRIMARY_TEXT" ? "campaign.messaging.primaryText"
-              : textItem.field === "HEADLINE" ? "campaign.messaging.headline"
-                : textItem.field === "DESCRIPTION" ? "campaign.messaging.description"
-                  : textItem.field === "CALL_TO_ACTION" ? "campaign.callToAction"
+            ? matchesGeneratedCopyField(textItem.field, "PRIMARY_TEXT") ? "campaign.messaging.primaryText"
+              : matchesGeneratedCopyField(textItem.field, "HEADLINE") ? "campaign.messaging.headline"
+                : matchesGeneratedCopyField(textItem.field, "DESCRIPTION") ? "campaign.messaging.description"
+                  : matchesGeneratedCopyField(textItem.field, "CALL_TO_ACTION") ? "campaign.callToAction"
                     : undefined
-            : textItem.field === "HEADLINE" ? "campaign.messaging.headline"
-              : textItem.field === "DESCRIPTION" ? "campaign.messaging.description"
+            : matchesGeneratedCopyField(textItem.field, "HEADLINE") ? "campaign.messaging.headline"
+              : matchesGeneratedCopyField(textItem.field, "DESCRIPTION") ? "campaign.messaging.description"
                 : undefined;
           void recordBuilderEvent({
             eventType: "SUGGESTION_SHOWN",

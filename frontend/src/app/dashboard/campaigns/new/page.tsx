@@ -4630,10 +4630,8 @@ function CampaignBuilder({
       googleCampaignType !== "SEARCH"
     ) return;
 
-    const accountId = String(connections.googleAds.selectedAccountId ?? "").trim();
-    if (!accountId) return;
     const key = [
-      accountId,
+      "google-search",
       googleCampaignType,
       templatePositiveKeywordThemes.join("|"),
     ].join(":");
@@ -4644,7 +4642,6 @@ function CampaignBuilder({
   }, [
     templatePositiveKeywordThemes.join("|"),
     selectedPlatforms.join(","),
-    connections.googleAds.selectedAccountId,
     googleCampaignType,
   ]);
 
@@ -16807,6 +16804,16 @@ function CampaignBuilder({
         }
       }
 
+      const rawProductHint = (
+        templatePersonalization?.campaign?.productOrService?.trim()
+        || (creativeBriefFromTemplate ? "" : description.trim())
+      ).replace(/\s+/g, " ").trim();
+      // AI Creative validates brandContext.productHint at 300 characters.
+      // The full description remains in contextualPrompt; this is only the compact metadata hint.
+      const productHint = rawProductHint.length > 300
+        ? rawProductHint.slice(0, 300).replace(/\s+\S*$/, "").trim() || rawProductHint.slice(0, 300).trim()
+        : rawProductHint;
+
       const requestBody: GenerateCreativeRequest = {
         prompt: contextualPrompt,
         creativeKind: "IMAGE",
@@ -16825,8 +16832,7 @@ function CampaignBuilder({
         textOnly,
         brandContext: {
           businessName: businessName.trim() || undefined,
-          productHint: templatePersonalization?.campaign?.productOrService?.trim()
-            || (creativeBriefFromTemplate ? undefined : description.trim() || undefined),
+          productHint: productHint || undefined,
           websiteUrl: websiteUrl.trim() || undefined,
         },
         creativeTargets,
@@ -22426,7 +22432,11 @@ function CampaignBuilder({
                                 disabled={keywordAiLoading || (!keywordAiHasBusinessContext && googlePositiveKeywordValidation.count === 0)}
                                 className="rounded-md bg-violet-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-800 disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS" ? "Generating…" : "Suggest more keywords with AI"}
+                                {keywordAiLoading && keywordAiMode === "SUGGEST_MORE_KEYWORDS"
+                                  ? "Generating…"
+                                  : googlePositiveKeywordValidation.count === 0 && templatePositiveKeywordThemes.length === 0
+                                    ? "Generate keywords with AI"
+                                    : "Suggest more keywords with AI"}
                               </button>
                               {templatePositiveKeywordThemes.length > 0 && (
                                 <button
@@ -22441,7 +22451,9 @@ function CampaignBuilder({
                             </div>
                           </div>
                           <p className="mt-1 text-xs text-violet-900">
-                            Saved AI Blueprint keyword themes are prefilled into the editable Search keyword list and shown here for review. You can edit or remove them, restore the original AI themes, or ask AI for more ideas; negative keywords and match type are never changed automatically.
+                            {templatePositiveKeywordThemes.length > 0
+                              ? "Saved AI Blueprint and template keyword themes are added to the editable Search keyword list for review. Edit or remove them, restore the original AI themes, or ask AI for more ideas. Negative keywords and match type are never changed automatically."
+                              : "No saved AI Blueprint keyword themes were supplied. You can generate initial keyword ideas from the available business and campaign context, review each suggestion, and add only the keywords you approve."}
                           </p>
                           {templatePositiveKeywordThemes.length > 0 && (
                             <div className="mt-2 flex flex-wrap gap-1">

@@ -12487,19 +12487,88 @@ function CampaignBuilder({
         );
       }
 
+      let requestBody = apiPayloadPreview;
+      let idempotencyKey = "";
+      if (executionMode === "LIVE") {
+        const parsedPayload = JSON.parse(apiPayloadPreview) as Record<string, unknown>;
+        const rawExecution = parsedPayload.execution;
+        if (!rawExecution || typeof rawExecution !== "object" || Array.isArray(rawExecution)) {
+          throw new Error("The live campaign request is missing its execution settings.");
+        }
+        const normalizedExecution = { ...(rawExecution as Record<string, unknown>) };
+        delete normalizedExecution.requestId;
+        const fingerprintPayload = {
+          ...parsedPayload,
+          execution: normalizedExecution,
+        };
+        const requestFingerprint = JSON.stringify(fingerprintPayload);
+        idempotencyKey = campaignSubmissionFingerprint === requestFingerprint
+          ? campaignSubmissionIdempotencyKey
+          : "";
+        if (!idempotencyKey) {
+          idempotencyKey = window.crypto?.randomUUID?.()
+            ?? (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+        }
+        parsedPayload.execution = {
+          ...normalizedExecution,
+          requestId: idempotencyKey,
+        };
+        requestBody = JSON.stringify(parsedPayload);
+        setCampaignSubmissionIdempotencyKey(idempotencyKey);
+        setCampaignSubmissionFingerprint(requestFingerprint);
+        setCampaignSubmissionPending(true);
+        setCampaignSubmissionNeedsRecoveryCheck(true);
+
+        // Save the idempotency key before the provider request. A refresh or lost
+        // response must replay this exact request key, never create a new campaign.
+        const currentDraft = builderDraftStateRef.current;
+        if (currentDraft) {
+          builderDraftStateRef.current = {
+            ...currentDraft,
+            form: {
+              ...currentDraft.form,
+              campaignApiResponse: null,
+              campaignApiError: "",
+              campaignSubmissionIdempotencyKey: idempotencyKey,
+              campaignSubmissionFingerprint: requestFingerprint,
+              campaignSubmissionPending: true,
+              campaignSubmissionNeedsRecoveryCheck: true,
+              executionMode,
+            },
+          };
+        }
+        await persistBuilderAutosaveNow();
+      }
+
       const response = await fetch(`${API_BASE_URL}/api/campaigns`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
         },
-        body: apiPayloadPreview,
+        body: requestBody,
         cache: "no-store",
       });
 
       const responseData = await response.json().catch(() => null);
-
       setCampaignApiResponse(responseData);
+      const savedCampaignRecord = Boolean(
+        responseData
+        && typeof responseData === "object"
+        && (
+          (responseData as Record<string, unknown>).campaign
+          || (responseData as Record<string, unknown>).reused === true
+          || (responseData as Record<string, unknown>).data
+        ),
+      );
+      const serverReportsInFlight = response.status === 409
+        && /already being processed|already running/i.test(String(responseData?.message ?? ""));
+      const responseOutcomeUncertain = executionMode === "LIVE"
+        && (responseData === null || response.status >= 500 || serverReportsInFlight)
+        && !savedCampaignRecord;
+      setCampaignSubmissionPending(responseOutcomeUncertain);
+      setCampaignSubmissionNeedsRecoveryCheck(responseOutcomeUncertain);
       if (responseData && typeof responseData === "object") {
         aiDraftRequestIdRef.current = null;
         const consumption = (responseData as {

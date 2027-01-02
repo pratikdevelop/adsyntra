@@ -17816,6 +17816,8 @@ function CampaignBuilder({
       description,
       objective,
       draftFieldOverrides,
+      pendingBuilderPatch,
+      appliedBuilderPatchHistory,
       campaignNameTouched: campaignNameTouchedRef.current,
       businessBriefTouched: { ...businessBriefTouchedRef.current },
       objectiveTouched: objectiveTouchedRef.current,
@@ -18042,6 +18044,8 @@ function CampaignBuilder({
       description,
       objective,
       draftFieldOverrides,
+      pendingBuilderPatch,
+      appliedBuilderPatchHistory,
       googleCampaignType,
       googleMarketingObjective,
       googleEuPoliticalStatus,
@@ -18295,6 +18299,12 @@ function CampaignBuilder({
         restoreStoredValue(form, "description", setDescription);
         restoreStoredValue(form, "objective", setObjective);
         restoreStoredValue(form, "draftFieldOverrides", setDraftFieldOverrides);
+        restoreStoredValue(form, "pendingBuilderPatch", setPendingBuilderPatch);
+        if (Array.isArray(form.appliedBuilderPatchHistory)) {
+          const restoredHistory = form.appliedBuilderPatchHistory as AppliedBuilderPatchRecord[];
+          appliedBuilderPatchHistoryRef.current = restoredHistory;
+          setAppliedBuilderPatchHistory(restoredHistory);
+        }
         restoreStoredValue(form, "googleCampaignType", setGoogleCampaignType);
         restoreStoredValue(form, "googleMarketingObjective", setGoogleMarketingObjective);
         restoreStoredValue(form, "googleEuPoliticalStatus", setGoogleEuPoliticalStatus);

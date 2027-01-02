@@ -15,11 +15,17 @@ function buildSystemPrompt(mode: CampaignTemplateKeywordAssistanceRequest["mode"
         "Return exactly one result for each source keyword. Keep the same search intent and meaning. Do not broaden a specific product into unrelated categories.",
         "Include the exact original source phrase in sourceKeyword for every result.",
       ]
-    : [
-        "Generate eight additional, distinct Google Search keyword ideas based on the supplied business and campaign context.",
-        "Do not repeat or lightly duplicate any template keyword or existing keyword. Explore adjacent high-intent ways a likely customer might search.",
-        "Do not return sourceKeyword for additional ideas.",
-      ];
+    : request.sourceKeywords.length > 0 || request.existingKeywords.length > 0
+      ? [
+          "Generate eight additional, distinct Google Search keyword ideas based on the supplied business and campaign context.",
+          "Do not repeat or lightly duplicate any template keyword or existing keyword. Explore adjacent high-intent ways a likely customer might search.",
+          "Do not return sourceKeyword for additional ideas.",
+        ]
+      : [
+          "Generate up to eight initial, distinct Google Search keyword ideas using only the supplied business and campaign context.",
+          "Derive likely customer search phrases from the supplied product, service, audience, differentiator and campaign intent. Do not invent a product, location, offer or claim.",
+          "Do not return sourceKeyword because no template or existing keyword list was supplied.",
+        ];
 
   return [
     "You are AdSyntra's Google Search keyword assistant.",

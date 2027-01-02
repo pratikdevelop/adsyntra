@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   AiCampaignDraftConsumptionError,
+  AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+  isAiCampaignDraftProviderClaimStale,
   areAiCampaignDraftProvidersComplete,
   buildAiCampaignDraftClaimFilter,
   buildAiCampaignDraftClaimUpdate,
@@ -85,6 +87,17 @@ function result(
     ...overrides,
   };
 }
+
+test("stale provider claim detection honors the lease and ignores invalid timestamps", () => {
+  const lease = AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS;
+  const freshStartedAt = new Date(now.getTime() - lease + 1_000);
+  const staleStartedAt = new Date(now.getTime() - lease - 1_000);
+
+  assert.equal(isAiCampaignDraftProviderClaimStale(freshStartedAt, now), false);
+  assert.equal(isAiCampaignDraftProviderClaimStale(staleStartedAt, now), true);
+  assert.equal(isAiCampaignDraftProviderClaimStale("not-a-date", now), false);
+  assert.equal(isAiCampaignDraftProviderClaimStale(null, now), false);
+});
 
 test("legacy saved drafts without consumption state are eligible and validate without locking", async () => {
   const run = makeRun();

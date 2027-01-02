@@ -5166,7 +5166,7 @@ function CampaignBuilder({
   const [campaignPreflightResponse, setCampaignPreflightResponse] = useState<any>(null);
   const [campaignPreflightError, setCampaignPreflightError] = useState("");
   const [campaignPreflightLoading, setCampaignPreflightLoading] = useState(false);
-  const [retryingMetaAction, setRetryingMetaAction] = useState<"ad-set" | "creative" | null>(null);
+
   const [metaRetryResult, setMetaRetryResult] = useState<{
     action: "ad-set" | "creative";
     message: string;
@@ -28636,9 +28636,7 @@ function CampaignBuilder({
                                       disabled={campaignSubmitting}
                                       className="mt-3 inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                                     >
-                                      {retryingMetaAction === metaRetryAction
-                                        ? `Retrying ${metaRetryAction === "ad-set" ? "Ad Set" : "Creative"}...`
-                                        : metaRetryAction === "ad-set" ? "Review & fix failed Ad Set" : "Review & fix failed Creative"}
+                                      {metaRetryAction === "ad-set" ? "Review & fix failed Ad Set" : "Review & fix failed Creative"}
                                     </button>
                                   </div>
                                 )}

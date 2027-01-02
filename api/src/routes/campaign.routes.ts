@@ -6709,6 +6709,7 @@ router.get(
                 : hasCampaign && !hasAdSet && !hasCreative && !hasAd ? "Ad Set"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
+            const metaNeedsReconciliation = String(meta.creationStatus ?? "").toLowerCase() === "needs_attention";
             const recoveryCampaignObjective =
                 typeof campaignConfig.objective === "string" && campaignConfig.objective.trim()
                     ? campaignConfig.objective.trim()
@@ -6744,18 +6745,23 @@ router.get(
                 Number.isFinite(lastSyncedAtMillis) &&
                 Date.now() - lastSyncedAtMillis >= 2 * 60 * 1000;
             const retryableMissingAdNow =
+                !metaNeedsReconciliation &&
                 resourceInventoryConsistent && failedStep === "Ad" && hasCampaign && hasAdSet && hasCreative && !hasAd &&
                 (meta.creationStatus !== "ad_retry_in_progress" || staleAdRetry);
             const retryableMissingAdSetNow =
+                !metaNeedsReconciliation &&
                 resourceInventoryConsistent && failedStep === "Ad Set" && hasCampaign && !hasAdSet &&
                 (meta.creationStatus !== "adset_retry_in_progress" || staleAdSetRetry);
             const retryableMissingCreativeNow =
+                !metaNeedsReconciliation &&
                 resourceInventoryConsistent && failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
                 !hasCreative && !hasResource("ad") &&
                 (meta.creationStatus !== "creative_retry_in_progress" || staleCreativeRetry);
             const adDeliveryStatus = String(meta.deliveryStatus ?? "UNKNOWN");
-            const humanMessage = failedStep === "Complete"
-                ? "The Meta Campaign, Ad Set, Creative and Ad are recorded in AdSyntra. Current Ad delivery status in Meta: " + adDeliveryStatus + ". AdSyntra did not change the Ad's delivery status."
+            const humanMessage = metaNeedsReconciliation
+                ? "Meta may have processed the previous request, but AdSyntra could not confirm and save the resulting resource ID. Do not retry this step yet. Verify the selected Meta account and resource inventory in Ads Manager first."
+                : failedStep === "Complete"
+                    ? "The Meta Campaign, Ad Set, Creative and Ad are recorded in AdSyntra. Current Ad delivery status in Meta: " + adDeliveryStatus + ". AdSyntra did not change the Ad's delivery status."
                 : staleCreativeRetry || staleAdSetRetry || staleAdRetry
                     ? "The previous retry appears to have stalled. The already-created Meta resources were preserved. You can retry the missing resource."
                     : failedStep === "Ad Set"
@@ -7011,6 +7017,14 @@ router.post(
                     success: false,
                     errorCode: "META_ADSET_RETRY_ALREADY_IN_PROGRESS",
                     message: "An Ad Set retry is still running. Refresh recovery after it finishes.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
+            if (metaProvider.creationStatus === "needs_attention") {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
+                    message: "The previous Meta operation has an uncertain outcome. Verify the Ad Set in Meta Ads Manager before retrying; AdSyntra will not risk creating a duplicate.",
                     creationStatus: metaProvider.creationStatus,
                 });
             }
@@ -7565,6 +7579,14 @@ router.post(
                     success: false,
                     errorCode: "META_CREATIVE_RETRY_ALREADY_IN_PROGRESS",
                     message: "A Creative retry is still running. Refresh recovery after it finishes.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
+            if (metaProvider.creationStatus === "needs_attention") {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
+                    message: "The previous Meta operation has an uncertain outcome. Verify the Creative in Meta Ads Manager before retrying; AdSyntra will not risk creating a duplicate.",
                     creationStatus: metaProvider.creationStatus,
                 });
             }
@@ -8754,6 +8776,14 @@ router.post(
                     success: false,
                     errorCode: "META_AD_RETRY_ALREADY_IN_PROGRESS",
                     message: "Another Meta resource operation is still running. Refresh recovery before retrying the Ad.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
+            if (metaProvider.creationStatus === "needs_attention") {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
+                    message: "The previous Meta operation has an uncertain outcome. Search Meta Ads Manager and use the read-only Find and link action before attempting to create another Ad.",
                     creationStatus: metaProvider.creationStatus,
                 });
             }

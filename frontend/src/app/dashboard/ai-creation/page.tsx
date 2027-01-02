@@ -782,7 +782,7 @@ function selectDefaultWebsiteReferenceImages(
 }
 
 function Page() {
-  const { getToken, isLoaded, isSignedIn } = useAuth();
+  const { getToken, isLoaded, isSignedIn, userId } = useAuth();
   const aiDraftRootRef = useRef<HTMLElement | null>(null);
   const aiDraftPersistenceIdRef = useRef("");
   const aiDraftHydratedRef = useRef(false);
@@ -949,6 +949,7 @@ function Page() {
   };
 
   useEffect(() => {
+    if (!userId) return;
     try {
       const params = new URLSearchParams(window.location.search);
       const explicitDraftId =
@@ -956,21 +957,22 @@ function Page() {
         params.get("draftId") ||
         params.get("campaignId") ||
         params.get("aiDraftRunId");
+      const workspaceStorageKey = "adsyntra:ai-creation:" + userId + ":workspace-id";
       let persistenceId = explicitDraftId
-        ? "campaign:" + explicitDraftId.trim()
-        : window.localStorage.getItem("adsyntra:ai-creation:workspace-id") || "";
+        ? "user:" + userId + ":campaign:" + explicitDraftId.trim()
+        : window.localStorage.getItem(workspaceStorageKey) || "";
       if (!persistenceId) {
-        persistenceId = "workspace:" + (window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
-        window.localStorage.setItem("adsyntra:ai-creation:workspace-id", persistenceId);
+        persistenceId = "user:" + userId + ":workspace:" + (window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
+        window.localStorage.setItem(workspaceStorageKey, persistenceId);
       }
       aiDraftPersistenceIdRef.current = persistenceId;
       setAiDraftPersistenceId(persistenceId);
     } catch {
-      const fallback = "workspace:ai-creative-studio";
+      const fallback = "user:" + userId + ":workspace:ai-creative-studio";
       aiDraftPersistenceIdRef.current = fallback;
       setAiDraftPersistenceId(fallback);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!aiDraftPersistenceId) return;

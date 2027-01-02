@@ -46,7 +46,11 @@ export function getGroqRateLimitError(error: unknown): GroqRateLimitError | null
 
   const outer = asRecord(error);
   const response = asRecord(outer.response);
-  if (response.status !== 429) return null;
+  const normalizedProviderRateLimit =
+    outer.code === "RATE_LIMITED" &&
+    (outer.providerStatus === 429 || outer.statusCode === 429);
+
+  if (response.status !== 429 && !normalizedProviderRateLimit) return null;
 
   const headers = asRecord(response.headers);
   const headerGetter = headers.get;
@@ -59,6 +63,7 @@ export function getGroqRateLimitError(error: unknown): GroqRateLimitError | null
   const message = [
     nestedError.message,
     data.message,
+    outer.providerMessage,
     outer.message,
   ].find((candidate): candidate is string =>
     typeof candidate === "string" && candidate.trim().length > 0,
@@ -66,6 +71,9 @@ export function getGroqRateLimitError(error: unknown): GroqRateLimitError | null
 
   const retryAfterSeconds =
     parseRetryAfter(retryAfterHeader) ??
+    (typeof outer.retryAfterSeconds === "number" && Number.isFinite(outer.retryAfterSeconds)
+      ? Math.max(0, outer.retryAfterSeconds)
+      : undefined) ??
     getRetryAfterSecondsFromMessage(message);
 
   return new GroqRateLimitError(message, retryAfterSeconds);

@@ -895,6 +895,42 @@ function Page() {
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
   const aiDraftSnapshotRef = useRef<Record<string, unknown> | null>(null);
   aiDraftSnapshotRef.current = {
+    manualFormState: {
+      selectedPlatforms,
+      creativePrompt,
+      businessName,
+      productHint,
+      websiteUrl,
+      businessDescription,
+      industry,
+      businessModel,
+      targetAudience,
+      differentiator,
+      customerWorkflow,
+      offerDetails,
+      keyMessage,
+      serviceAreas,
+      campaignObjective,
+      selectedReferenceImageUrls,
+      selectedReferenceAssetIds,
+      useDiscoveredBrandColors,
+      metaCreativeFormat,
+      metaCarouselCardCount,
+      creativeStyle,
+      creativeKind,
+      creativeAspectRatio,
+      googleCreativeAspectRatio,
+      googleCampaignType,
+      googleDemandGenFormat,
+      demandGenCarouselCardCount,
+      demandGenCarouselAspectRatio,
+      generatePmaxLogoConcepts,
+      numberOfVariations,
+      copyOptionCount,
+      videoDurationSeconds,
+      textOnly,
+      mediaOnly,
+    },
     creativeVariations,
     generatedAssets,
     generatedCapabilityCopies,
@@ -944,6 +980,7 @@ function Page() {
     void (async () => {
       try {
         const snapshot = await loadAiCreationDraft<{
+          manualFormState?: Record<string, unknown>;
           controls?: CampaignBuilderControlSnapshot[];
           creativeVariations?: CreativeVariation[];
           generatedAssets?: GeneratedCreativeAsset[];
@@ -963,6 +1000,43 @@ function Page() {
         }>(aiDraftPersistenceId);
         if (cancelled) return;
         if (snapshot) {
+          const manual = snapshot.manualFormState ?? {};
+          if (Array.isArray(manual.selectedPlatforms)) {
+            setSelectedPlatforms(manual.selectedPlatforms.filter((value): value is ProviderName => value === "googleAds" || value === "metaAds"));
+          }
+          if (typeof manual.creativePrompt === "string") setCreativePrompt(manual.creativePrompt);
+          if (typeof manual.businessName === "string") setBusinessName(manual.businessName);
+          if (typeof manual.productHint === "string") setProductHint(manual.productHint);
+          if (typeof manual.websiteUrl === "string") setWebsiteUrl(manual.websiteUrl);
+          if (typeof manual.businessDescription === "string") setBusinessDescription(manual.businessDescription);
+          if (typeof manual.industry === "string") setIndustry(manual.industry);
+          if (typeof manual.businessModel === "string") setBusinessModel(manual.businessModel);
+          if (typeof manual.targetAudience === "string") setTargetAudience(manual.targetAudience);
+          if (typeof manual.differentiator === "string") setDifferentiator(manual.differentiator);
+          if (typeof manual.customerWorkflow === "string") setCustomerWorkflow(manual.customerWorkflow);
+          if (typeof manual.offerDetails === "string") setOfferDetails(manual.offerDetails);
+          if (typeof manual.keyMessage === "string") setKeyMessage(manual.keyMessage);
+          if (Array.isArray(manual.serviceAreas)) setServiceAreas(manual.serviceAreas.filter((value): value is string => typeof value === "string"));
+          if (typeof manual.campaignObjective === "string") setCampaignObjective(manual.campaignObjective as CreativeCampaignObjective | "");
+          if (Array.isArray(manual.selectedReferenceImageUrls)) setSelectedReferenceImageUrls(manual.selectedReferenceImageUrls.filter((value): value is string => typeof value === "string"));
+          if (Array.isArray(manual.selectedReferenceAssetIds)) setSelectedReferenceAssetIds(manual.selectedReferenceAssetIds.filter((value): value is string => typeof value === "string"));
+          if (typeof manual.useDiscoveredBrandColors === "boolean") setUseDiscoveredBrandColors(manual.useDiscoveredBrandColors);
+          if (manual.metaCreativeFormat === "SINGLE_IMAGE" || manual.metaCreativeFormat === "SINGLE_VIDEO" || manual.metaCreativeFormat === "CAROUSEL") setMetaCreativeFormat(manual.metaCreativeFormat);
+          if (typeof manual.metaCarouselCardCount === "number") setMetaCarouselCardCount(manual.metaCarouselCardCount);
+          if (typeof manual.creativeStyle === "string") setCreativeStyle(manual.creativeStyle);
+          if (manual.creativeKind === "IMAGE" || manual.creativeKind === "VIDEO") setCreativeKind(manual.creativeKind);
+          if (typeof manual.creativeAspectRatio === "string") setCreativeAspectRatio(manual.creativeAspectRatio as CreativeAspectRatio);
+          if (typeof manual.googleCreativeAspectRatio === "string") setGoogleCreativeAspectRatio(manual.googleCreativeAspectRatio as CreativeAspectRatio);
+          if (typeof manual.googleCampaignType === "string") setGoogleCampaignType(manual.googleCampaignType as GoogleCampaignType);
+          if (typeof manual.googleDemandGenFormat === "string") setGoogleDemandGenFormat(manual.googleDemandGenFormat as GoogleDemandGenFormat);
+          if (typeof manual.demandGenCarouselCardCount === "number") setDemandGenCarouselCardCount(manual.demandGenCarouselCardCount);
+          if (manual.demandGenCarouselAspectRatio === "1:1" || manual.demandGenCarouselAspectRatio === "1.91:1" || manual.demandGenCarouselAspectRatio === "4:5") setDemandGenCarouselAspectRatio(manual.demandGenCarouselAspectRatio);
+          if (typeof manual.generatePmaxLogoConcepts === "boolean") setGeneratePmaxLogoConcepts(manual.generatePmaxLogoConcepts);
+          if (manual.numberOfVariations === 1 || manual.numberOfVariations === 2 || manual.numberOfVariations === 3) setNumberOfVariations(manual.numberOfVariations);
+          if (manual.copyOptionCount === 4 || manual.copyOptionCount === 5 || manual.copyOptionCount === 8 || manual.copyOptionCount === 10 || manual.copyOptionCount === 15) setCopyOptionCount(manual.copyOptionCount);
+          if (manual.videoDurationSeconds === 10 || manual.videoDurationSeconds === 15 || manual.videoDurationSeconds === 20) setVideoDurationSeconds(manual.videoDurationSeconds);
+          if (typeof manual.textOnly === "boolean") setTextOnly(manual.textOnly);
+          if (typeof manual.mediaOnly === "boolean") setMediaOnly(manual.mediaOnly);
           if (snapshot.controls && aiDraftRootRef.current) {
             restoreCampaignBuilderControls(aiDraftRootRef.current, snapshot.controls);
           }

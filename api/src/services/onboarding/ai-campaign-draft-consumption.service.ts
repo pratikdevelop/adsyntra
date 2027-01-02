@@ -527,6 +527,21 @@ export function isUncertainProviderFailure(
   return false;
 }
 
+/**
+ * A persisted campaign row with a pending/unknown provider state may belong to
+ * a still-running mutation. Only known terminal outcomes can be released from
+ * a stale claim; all other values require reconciliation and stay protected.
+ */
+export function classifyStaleAiCampaignDraftProviderOutcome(
+  outcome: AiCampaignDraftProviderOutcome,
+): AiCampaignDraftConsumptionState {
+  const status = outcome.creationStatus.trim().toLowerCase();
+  if (!["created", "failed", "partial", "needs_attention"].includes(status)) {
+    return "NEEDS_ATTENTION";
+  }
+  return classifyAiCampaignDraftProviderOutcome(outcome);
+}
+
 export function classifyAiCampaignDraftProviderOutcome(
   outcome: AiCampaignDraftProviderOutcome,
 ): AiCampaignDraftConsumptionState {

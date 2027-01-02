@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeAutoAppliedCopyBatch } from "./copy-suggestion-batch.ts";
+import { matchesGeneratedCopyField, mergeAutoAppliedCopyBatch } from "./copy-suggestion-batch.ts";
 
 test("fills an empty Google Search field with up to 15 headlines", () => {
   const candidates = Array.from({ length: 16 }, (_, index) => ({
@@ -84,4 +84,15 @@ test("does not add suggestions when existing values already exceed the allowed c
   assert.deepEqual(result.added, []);
   assert.equal(result.value, current);
   assert.deepEqual(result.skippedAtLimit, ["AI headline"]);
+});
+
+
+test("matches plural capability field IDs to the singular Campaign Builder fields", () => {
+  assert.equal(matchesGeneratedCopyField("HEADLINES", "HEADLINE"), true);
+  assert.equal(matchesGeneratedCopyField("DESCRIPTIONS", "DESCRIPTION"), true);
+  assert.equal(matchesGeneratedCopyField("PRIMARY_TEXTS", "PRIMARY_TEXT"), true);
+  assert.equal(matchesGeneratedCopyField("ROOT_PRIMARY_TEXT", "PRIMARY_TEXT"), true);
+  assert.equal(matchesGeneratedCopyField("LONG_HEADLINES", "LONG_HEADLINE"), true);
+  assert.equal(matchesGeneratedCopyField("DISPLAY_PATH_1", "DISPLAY_PATH_1"), true);
+  assert.equal(matchesGeneratedCopyField("PRIMARY_TEXTS", "DESCRIPTION"), false);
 });

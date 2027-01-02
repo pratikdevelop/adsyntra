@@ -6624,6 +6624,11 @@ router.get(
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
                         pageId: typeof creative.pageId === "string" ? creative.pageId : "",
+                        instagramActorId: typeof creative.instagramActorId === "string"
+                            ? creative.instagramActorId
+                            : typeof creative.instagram_actor_id === "string"
+                                ? creative.instagram_actor_id
+                                : "",
                         format: String(creative.format ?? creative.creativeFormat ?? "SINGLE_IMAGE"),
                         destinationType: isRecord(creative.destination)
                             ? String(creative.destination.type ?? "WEBSITE")
@@ -7511,12 +7516,6 @@ router.post(
                         "Saved Meta provider configuration is missing.",
                 });
             }
-
-            await validateMetaCampaignPrerequisites(
-                userId,
-                metaProvider.accountId,
-                configuration,
-            );
 
             const adConfig = isRecord(configuration.ad)
                 ? configuration.ad

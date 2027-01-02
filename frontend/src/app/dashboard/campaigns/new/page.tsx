@@ -397,6 +397,7 @@ type CampaignBuilderStoredDraft = {
 type LiveCampaignResource = {
   resourceType?: string;
   resourceId?: string;
+  resourceName?: string;
 };
 
 type LiveProviderErrorDetails = {
@@ -637,6 +638,9 @@ type LiveProviderResult = {
   // Successful provider operations return a keyed object; array-valued keys
   // represent multiple created resources (for example keywords/criteria).
   createdResources?: Record<string, string | string[] | undefined>;
+  uploadedImageAssets?: unknown[];
+  uploadedPmaxAssets?: unknown[];
+  uploadedDemandGenAssets?: unknown[];
   providerStatusCode?: number;
   providerErrorDetails?: LiveProviderErrorDetails;
 };
@@ -665,6 +669,14 @@ type LiveCampaignApiResponse = {
     >;
   };
   providers?: Record<string, LiveProviderResult>;
+  aiCampaignDraftConsumption?: {
+    providers?: Partial<Record<"googleAds" | "metaAds", {
+      status?: string;
+      campaignId?: string | null;
+      accountId?: string | null;
+      lastError?: string | null;
+    }>>;
+  };
   providerDiagnostics?: {
     googleAds?: GoogleAdsProviderDiagnostics;
   };
@@ -6569,30 +6581,56 @@ function CampaignBuilder({
 
       return (
         (providerResult.partialResources?.length ?? 0) > 0 ||
+        (providerResult.uploadedImageAssets?.length ?? 0) > 0 ||
+        (providerResult.uploadedPmaxAssets?.length ?? 0) > 0 ||
+        (providerResult.uploadedDemandGenAssets?.length ?? 0) > 0 ||
         hasCreatedResources ||
         Boolean(campaignProvider?.providerCampaignId)
       );
     },
   );
+  const hasUncertainProviderOutcome = liveProviderEntries.some(([, providerResult]) => {
+    const status = String(providerResult.creationStatus ?? "").toLowerCase();
+    const statusCode = Number(providerResult.providerStatusCode ?? 0);
+    return status === "needs_attention"
+      || status.endsWith("_in_progress")
+      || (status === "failed" && statusCode >= 500)
+      || /time.?out|timed out|socket hang up|connection reset|aborted|unknown outcome/i.test(String(providerResult.error ?? ""));
+  });
   const liveOverallStatus =
-    liveApiResponse?.success === true
-      ? "Success"
-      : liveApiResponse?.partialSuccess || hasLiveCreatedResources
-        ? "Partially created"
-        : "Failed";
-  // Preserve the result once a live request has created provider resources.
-  // Editing the builder must not silently make a full re-submit available.
+    liveApiResponse?.execution?.validateOnly === true
+      ? "Validated"
+      : liveApiResponse?.success === true
+        ? "Success"
+        : liveApiResponse?.partialSuccess || hasLiveCreatedResources
+          ? "Partially created"
+          : hasUncertainProviderOutcome
+            ? "Needs reconciliation"
+            : "Failed";
+  // Preserve any live result whose provider outcome is successful, partial,
+  // or uncertain. A refresh/edit must never unlock a full replay of that request.
   const hasExistingLiveCampaignResources = Boolean(liveApiResponse) &&
     liveApiResponse?.execution?.validateOnly !== true && (
       liveApiResponse?.success === true ||
       liveApiResponse?.partialSuccess === true ||
-      hasLiveCreatedResources
+      hasLiveCreatedResources ||
+      hasUncertainProviderOutcome
     );
-  const savedMetaCampaignId = String(
-    liveApiResponse?.campaign?.providers?.metaAds?.providerCampaignId ?? "",
-  ).trim();
-  const hasSavedMetaRecoveryTarget = /^[0-9]+$/.test(savedMetaCampaignId) &&
-    Boolean(liveApiResponse?.campaign?.id && /^[a-fA-F0-9]{24}$/.test(liveApiResponse.campaign.id));
+  const applicationCampaignId = String(liveApiResponse?.campaign?.id ?? "").trim();
+  const hasCampaignRecoveryTarget = /^[a-fA-F0-9]{24}$/.test(applicationCampaignId)
+    && Boolean(
+      liveApiResponse?.partialSuccess
+      || hasUncertainProviderOutcome
+      || (hasLiveCreatedResources && liveApiResponse?.success !== true),
+    );
+  const latestAiConsumption = liveApiResponse?.aiCampaignDraftConsumption ?? aiDraftConsumption;
+  const remainingAiProviders = (["googleAds", "metaAds"] as const).filter(
+    (provider) => latestAiConsumption?.providers?.[provider]?.status === "AVAILABLE",
+  );
+  const hasRemainingAiDraftProvider = isOnboardingAiDraft
+    && start.kind === "legacy"
+    && Boolean(start.onboardingRunId)
+    && remainingAiProviders.length > 0;
 
   const googleReady = availableDraftPlatforms.includes("googleAds");
   const metaReady = availableDraftPlatforms.includes("metaAds");
@@ -12346,7 +12384,9 @@ function CampaignBuilder({
     if (campaignSubmittingRef.current) return;
     if (hasExistingLiveCampaignResources) {
       setCampaignApiError(
-        "This campaign request has already created provider resources. Do not submit it again in Live or Validate Only mode. Open guided recovery to finish only the missing step, or start a separate new campaign from Campaigns.",
+        hasUncertainProviderOutcome
+          ? "At least one provider returned an uncertain creation outcome. Do not submit this request again. Review the saved provider resource inventory first."
+          : "This campaign request has already created provider resources. Do not submit it again. Continue from the saved campaign or guided recovery, or start a separate campaign.",
       );
       return;
     }

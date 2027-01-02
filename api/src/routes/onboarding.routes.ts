@@ -216,7 +216,7 @@ async function reconcileStaleAiCampaignDraftProviderClaims(
     }
 
     const providerPath = `aiCampaignDraftConsumption.providers.${provider}`;
-    const claimFilter: Record<string, unknown> = {
+    const claimFilter: any = {
       _id: run._id,
       clerkUserId,
       [`${providerPath}.status`]: "IN_PROGRESS",

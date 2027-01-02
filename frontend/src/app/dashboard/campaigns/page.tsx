@@ -1267,6 +1267,14 @@ export default function CampaignsPage({
   const handleRefresh = () => void loadCampaigns(true);
 
   const handleRowClick = (campaign: GlobalCampaign) => {
+    const creationStatus = String(campaign.providerCreationStatus ?? "").toLowerCase();
+    if (
+      campaign.applicationCampaignId
+      && (campaign.savedOnly || (creationStatus && creationStatus !== "created"))
+    ) {
+      router.push(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(campaign.applicationCampaignId)}`);
+      return;
+    }
     router.push(
       `/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`,
     );
@@ -1294,7 +1302,9 @@ export default function CampaignsPage({
 
   const handleCopyId = async (campaign: GlobalCampaign) => {
     try {
-      await navigator.clipboard.writeText(campaign.id);
+      await navigator.clipboard.writeText(campaign.savedOnly && campaign.applicationCampaignId
+        ? campaign.applicationCampaignId
+        : campaign.id);
       notify("Campaign ID copied to clipboard");
     } catch {
       notify("Could not copy to clipboard", "error");
@@ -2023,6 +2033,11 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                       const creative = getCreativeForCampaign(campaign);
                       const providerKey = campaign.provider as ProviderKey;
                       const h = humanStatus(campaign.effectiveStatus ?? campaign.status);
+                      const creationStatus = String(campaign.providerCreationStatus ?? "").toLowerCase();
+                      const needsProviderRecovery = Boolean(
+                        campaign.applicationCampaignId
+                        && (campaign.savedOnly || (creationStatus && creationStatus !== "created")),
+                      );
 
                       return (
                         <Fragment key={key}>
@@ -2089,8 +2104,26 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       ...TABULAR,
                                     }}
                                   >
-                                    {campaign.id}
+                                    {campaign.savedOnly && campaign.applicationCampaignId
+                                      ? `AdSyntra campaign · ${campaign.applicationCampaignId}`
+                                      : campaign.id}
                                   </Typography>
+                                  {campaign.providerCreationStatus && creationStatus !== "created" && (
+                                    <Chip
+                                      size="small"
+                                      color={["failed", "needs_attention", "partial"].includes(creationStatus) ? "warning" : "default"}
+                                      label={campaign.providerCreationStatus.replaceAll("_", " ")}
+                                      sx={{ mt: 0.5, height: 20, fontSize: 10, fontWeight: 700 }}
+                                    />
+                                  )}
+                                  {campaign.providerLastError && (
+                                    <Typography
+                                      sx={{ mt: 0.5, fontSize: 10.5, color: "warning.dark", maxWidth: 320 }}
+                                      title={campaign.providerLastError}
+                                    >
+                                      {campaign.providerLastError}
+                                    </Typography>
+                                  )}
                                 </Box>
                               </Box>
                             </TableCell>
@@ -2356,7 +2389,13 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       gap: 1.5,
                                     }}
                                   >
-                                    <DetailItem label="Campaign ID" value={campaign.id} />
+                                    <DetailItem label="Provider campaign ID" value={campaign.savedOnly ? "Not created / not recorded" : campaign.id} />
+                                    {campaign.applicationCampaignId && (
+                                      <DetailItem label="AdSyntra campaign ID" value={campaign.applicationCampaignId} />
+                                    )}
+                                    {campaign.providerCreationStatus && (
+                                      <DetailItem label="AdSyntra creation status" value={campaign.providerCreationStatus.replaceAll("_", " ")} />
+                                    )}
                                     <DetailItem
                                       label="Provider"
                                       value={getProviderLabel(campaign.provider)}
@@ -2427,26 +2466,48 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                     useFlexGap
                                     sx={{ mt: 2, flexWrap: "wrap" }}
                                   >
-                                    <Button
-                                      component={Link}
-                                      href={`/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`}
-                                      variant="contained"
-                                      disableElevation
-                                      size="small"
-                                      endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
-                                      onClick={(e) => e.stopPropagation()}
-                                      sx={{
-                                        textTransform: "none",
-                                        fontWeight: 600,
-                                        fontSize: 12,
-                                        borderRadius: 1.5,
-                                        bgcolor: "#4F46E5",
-                                        "&:hover": { bgcolor: "#4338CA" },
-                                      }}
-                                    >
-                                      Open full details
-                                    </Button>
-                                    <Button
+                                    {needsProviderRecovery && campaign.applicationCampaignId ? (
+                                      <Button
+                                        component={Link}
+                                        href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(campaign.applicationCampaignId)}`}
+                                        variant="contained"
+                                        disableElevation
+                                        size="small"
+                                        endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                        onClick={(e) => e.stopPropagation()}
+                                        sx={{
+                                          textTransform: "none",
+                                          fontWeight: 600,
+                                          fontSize: 12,
+                                          borderRadius: 1.5,
+                                          bgcolor: "#B45309",
+                                          "&:hover": { bgcolor: "#92400E" },
+                                        }}
+                                      >
+                                        Review provider recovery
+                                      </Button>
+                                    ) : !campaign.savedOnly ? (
+                                      <Button
+                                        component={Link}
+                                        href={`/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`}
+                                        variant="contained"
+                                        disableElevation
+                                        size="small"
+                                        endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                        onClick={(e) => e.stopPropagation()}
+                                        sx={{
+                                          textTransform: "none",
+                                          fontWeight: 600,
+                                          fontSize: 12,
+                                          borderRadius: 1.5,
+                                          bgcolor: "#4F46E5",
+                                          "&:hover": { bgcolor: "#4338CA" },
+                                        }}
+                                      >
+                                        Open full details
+                                      </Button>
+                                    ) : null}
+                                    {!needsProviderRecovery && !campaign.savedOnly && <Button
                                       variant="outlined"
                                       size="small"
                                       startIcon={

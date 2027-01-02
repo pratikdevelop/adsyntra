@@ -242,6 +242,20 @@ export default function CampaignRetryPage() {
   // The page never disables retries based on retry count or API eligibility flags.
   // The API still serializes in-flight attempts and prevents duplicate resources.
   const selectedRecoveryPage = availablePages.find((page) => page.id === pageId) ?? null;
+  const recoveryProviderSummaries = recovery
+    ? [
+      ...(recovery.providerSummary ? [recovery.providerSummary] : []),
+      ...(recovery.otherProviders ?? []),
+    ]
+    : [];
+  const availableRecoveryProviders = recoveryProviderSummaries.filter(
+    (provider) => provider.consumptionStatus === "AVAILABLE",
+  );
+  const canContinueSavedAiDraft = Boolean(
+    recovery?.hasSavedAiDraft
+    && recovery.onboardingRunId
+    && availableRecoveryProviders.length > 0,
+  );
   const retryDisabled = saving;
 
   useEffect(() => {
@@ -559,9 +573,6 @@ export default function CampaignRetryPage() {
             {[...(recovery.providerSummary ? [recovery.providerSummary] : []), ...(recovery.otherProviders ?? [])].map((provider) => {
               const isComplete = provider.creationStatus.toLowerCase() === "created";
               const isGoogle = provider.provider === "googleAds";
-              const canContinue = provider.consumptionStatus === "AVAILABLE"
-                && recovery.hasSavedAiDraft === true
-                && Boolean(recovery.onboardingRunId);
               return (
                 <div key={provider.provider} className="rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -593,14 +604,22 @@ export default function CampaignRetryPage() {
                       Google Ads recovery is read-only here. AdSyntra will not replay the original request or create a second Google campaign. Compare this inventory with the exact Google Ads account before taking another action.
                     </p>
                   )}
-                  {canContinue && (
-                    <a href={`/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(recovery.onboardingRunId!)}`} className="mt-3 inline-flex rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800">
-                      Continue remaining provider
-                    </a>
-                  )}
                 </div>
               );
             })}
+            {canContinueSavedAiDraft && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+                <p className="text-xs leading-5 text-blue-900">
+                  These provider branches are still available in the saved AI draft: {availableRecoveryProviders.map((provider) => provider.platformLabel).join(", ")}. Continue once to submit only the eligible branches; successful or partially created resources remain protected.
+                </p>
+                <a
+                  href={`/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(recovery.onboardingRunId!)}`}
+                  className="mt-3 inline-flex rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  Continue available providers
+                </a>
+              </div>
+            )}
           </section>
         )}
 
@@ -617,7 +636,9 @@ export default function CampaignRetryPage() {
             </h2>
             <p className="text-sm leading-6 text-slate-600">
               {recovery.failedStep === "Safe to resume"
-                ? "No Google Ads provider resources are recorded for this failed request. Continue the saved AI draft using the button in the provider inventory above; AdSyntra will submit only the still-available Google Ads branch."
+                ? canContinueSavedAiDraft
+                  ? "No Google Ads provider resources are recorded for this failed request. Continue the saved AI draft using the button in the provider inventory above; AdSyntra will submit only the branches still marked AVAILABLE."
+                  : "No Google Ads provider resources are recorded for this failed request. This recovery record has no resumable AI draft. Start a separate campaign after correcting the settings; do not replay this saved request."
                 : recovery.failedStep === "Validation complete"
                   ? "Validation did not create a Google Ads campaign. Return to the builder and submit a confirmed Live request when ready."
                   : recovery.failedStep === "Complete"

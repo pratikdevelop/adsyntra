@@ -29496,14 +29496,16 @@ function CampaignBuilder({
                 <button
                   type="button"
                   onClick={submitCampaignRequest}
-                  disabled={campaignSubmitting || !apiPayloadPreview || (executionMode === "LIVE" && Boolean(liveExecutionBlockReason)) || hasExistingLiveCampaignResources}
+                  disabled={campaignSubmitting || campaignSubmissionPending || campaignSubmissionRecoveryChecking || !apiPayloadPreview || (executionMode === "LIVE" && Boolean(liveExecutionBlockReason)) || hasExistingLiveCampaignResources}
                   className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {campaignSubmitting
-                    ? "Submitting campaign request..."
-                    : executionMode === "LIVE"
-                      ? "Create Paused Campaigns"
-                      : "Validate Campaign Request"}
+                  {campaignSubmitting || campaignSubmissionRecoveryChecking
+                    ? "Checking campaign request..."
+                    : campaignSubmissionPending
+                      ? "Previous request needs verification"
+                      : executionMode === "LIVE"
+                        ? "Create Paused Campaigns"
+                        : "Validate Campaign Request"}
                 </button>
 
                 <p className="mt-2 text-xs leading-5 text-slate-500">
@@ -29511,6 +29513,26 @@ function CampaignBuilder({
                     ? "This submits the request for backend validation. Google and Meta provider resources will not be created."
                     : "This submits a live request. Successfully created provider resources will start PAUSED."}
                 </p>
+
+                {campaignSubmissionPending && (
+                  <div role="alert" className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                    <p className="text-sm font-bold text-amber-950">The previous live request may already have reached the provider.</p>
+                    <p className="mt-1 text-sm leading-6 text-amber-900">
+                      AdSyntra is checking the saved request key before enabling another submission. Do not create a second campaign while the result is uncertain.
+                    </p>
+                    {campaignSubmissionRecoveryChecking ? (
+                      <p className="mt-2 text-xs font-semibold text-amber-900">Checking the saved campaign record…</p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setCampaignSubmissionRecoveryAttempt((value) => value + 1)}
+                        className="mt-3 inline-flex rounded-lg border border-amber-400 bg-white px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                      >
+                        Check previous request again
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {Boolean(campaignApiError || campaignApiResponse) && (
                   <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">

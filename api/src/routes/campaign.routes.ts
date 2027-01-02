@@ -6624,6 +6624,34 @@ router.get(
                         hasSavedAiDraft: Boolean(onboardingRun?.aiCampaignDraft?.blueprint),
                         otherProviders: providerSummaries.filter((item) => item.provider !== "googleAds"),
                         aiCampaignDraftConsumption,
+                        // Keep the shared response shape safe for the Meta form's
+                        // initial state loader; Google recovery itself is read-only.
+                        creativeSettings: {
+                            name: "",
+                            pageId: "",
+                            instagramActorId: "",
+                            format: "",
+                            destinationType: "",
+                            existingPostId: "",
+                            primaryText: "",
+                            headline: "",
+                            description: "",
+                            imageUrl: "",
+                            destinationUrl: "",
+                            callToAction: "",
+                        },
+                        settings: {
+                            name: "",
+                            budgetLevel: "CAMPAIGN",
+                            dailyBudgetAmount: null,
+                            lifetimeBudgetAmount: null,
+                            startTime: "",
+                            endTime: "",
+                            optimizationGoal: "",
+                            billingEvent: "",
+                            targeting: {},
+                        },
+                        availableBillingEvents: [],
                     },
                 });
             }

@@ -3007,7 +3007,7 @@ async function googleAdsMutate(
             throw new GoogleAdsCreationError(
                 error.message,
                 error.httpStatus,
-                error.providerDiagnostics,
+                undefined,
                 error.errorClass,
                 error.retryAfterSeconds,
                 error.providerDiagnostics,

@@ -279,9 +279,13 @@ export default function CampaignRetryPage() {
   useEffect(() => {
     if (!isLoaded || !isSignedIn || recovery?.failedStep !== "Ad Creative") {
       setAvailablePages([]);
+      setPagesNextCursor(null);
+      setPagesLoading(false);
       return;
     }
     let active = true;
+    setAvailablePages([]);
+    setPagesNextCursor(null);
     setPagesLoading(true);
     setPagesError("");
     requestMetaRecoveryPages(getToken)
@@ -298,7 +302,7 @@ export default function CampaignRetryPage() {
         if (active) setPagesLoading(false);
       });
     return () => { active = false; };
-  }, [recovery?.failedStep, getToken, isLoaded, isSignedIn]);
+  }, [campaignId, recovery?.failedStep, getToken, isLoaded, isSignedIn]);
 
   async function loadMoreRecoveryPages() {
     if (!pagesNextCursor || pagesLoading) return;

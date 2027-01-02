@@ -136,8 +136,30 @@ async function requestMetaRecoveryPages(
   };
 }
 
+type RecoveryProviderSummary = {
+  provider: "googleAds" | "metaAds" | string;
+  platformLabel: string;
+  accountId: string | null;
+  creationStatus: string;
+  deliveryStatus: string;
+  providerCampaignId: string | null;
+  providerCampaignResourceName: string | null;
+  lastError: string | null;
+  lastErrorStatusCode: number | null;
+  consumptionStatus: string | null;
+  hasRemoteResources: boolean;
+  needsAttention: boolean;
+  resources: Array<{
+    resourceType: string;
+    resourceId: string;
+    resourceName?: string;
+    status?: string;
+  }>;
+};
+
 type RecoveryDetails = {
   campaignName: string;
+  provider?: "googleAds" | "metaAds";
   platformLabel: string;
   failedStep: string;
   status: string;
@@ -145,6 +167,10 @@ type RecoveryDetails = {
   retryCount: number;
   retryLimit: number | null;
   retryAllowed: boolean;
+  providerSummary?: RecoveryProviderSummary;
+  otherProviders?: RecoveryProviderSummary[];
+  onboardingRunId?: string | null;
+  hasSavedAiDraft?: boolean;
   creativeSettings: {
     name: string;
     pageId: string;
@@ -500,22 +526,100 @@ export default function CampaignRetryPage() {
       <div className="mx-auto max-w-3xl space-y-6">
         <header>
           <a href="/dashboard/campaigns" className="text-sm font-semibold text-blue-700 hover:underline">← Back to campaigns</a>
-          <p className="mt-5 text-xs font-bold uppercase tracking-wider text-blue-700">Guided campaign recovery</p>
-          <h1 className="mt-2 text-2xl font-bold text-slate-900">Partially Created Campaign Recovery</h1>
+          <p className="mt-5 text-xs font-bold uppercase tracking-wider text-blue-700">Campaign recovery & resource review</p>
+          <h1 className="mt-2 text-2xl font-bold text-slate-900">Campaign Recovery</h1>
           <p className="mt-2 text-sm text-slate-600">{recovery.campaignName}</p>
         </header>
 
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-          <p className="text-sm font-bold text-amber-900">{recovery.platformLabel} — {recovery.failedStep}</p>
-          <p className="mt-2 text-sm leading-6 text-amber-900">{recovery.message}</p>
-          <p className="mt-3 text-xs text-amber-800">Recovery attempts used: {recovery.retryCount}. Retry-count restriction is temporarily disabled.</p>
-          <p role="status" className="mt-2 text-sm text-amber-900">Retry-count limits are disabled. Each retry still requires verified Campaign and Ad Set IDs, and the API blocks retries when a Creative or Ad is already recorded.</p>
+        <section className={recovery.failedStep === "Complete" && !(recovery.otherProviders ?? []).some((provider) => provider.needsAttention)
+          ? "rounded-2xl border border-emerald-200 bg-emerald-50 p-5"
+          : "rounded-2xl border border-amber-200 bg-amber-50 p-5"}>
+          <p className={recovery.failedStep === "Complete" && !(recovery.otherProviders ?? []).some((provider) => provider.needsAttention)
+            ? "text-sm font-bold text-emerald-900"
+            : "text-sm font-bold text-amber-900"}>
+            {recovery.platformLabel} — {recovery.failedStep}
+          </p>
+          <p className={recovery.failedStep === "Complete" && !(recovery.otherProviders ?? []).some((provider) => provider.needsAttention)
+            ? "mt-2 text-sm leading-6 text-emerald-900"
+            : "mt-2 text-sm leading-6 text-amber-900"}>{recovery.message}</p>
+          {recovery.provider !== "googleAds" && recovery.failedStep !== "Complete" && (
+            <>
+              <p className="mt-3 text-xs text-amber-800">Recovery attempts used: {recovery.retryCount}. Retry-count restriction is temporarily disabled.</p>
+              <p role="status" className="mt-2 text-sm text-amber-900">Each retry is limited to the next missing Meta resource. The API rechecks saved IDs and prevents recreating recorded resources.</p>
+            </>
+          )}
         </section>
 
         {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
         {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>}
 
-        {recovery.failedStep === "Ad Set" ? (
+        {Boolean(recovery.providerSummary || recovery.otherProviders?.length) && (
+          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5">
+            <h2 className="text-sm font-bold text-slate-900">Provider resource inventory</h2>
+            {[...(recovery.providerSummary ? [recovery.providerSummary] : []), ...(recovery.otherProviders ?? [])].map((provider) => {
+              const isComplete = provider.creationStatus.toLowerCase() === "created";
+              const isGoogle = provider.provider === "googleAds";
+              const canContinue = provider.consumptionStatus === "AVAILABLE"
+                && recovery.hasSavedAiDraft === true
+                && Boolean(recovery.onboardingRunId);
+              return (
+                <div key={provider.provider} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900">{provider.platformLabel}</p>
+                    <span className={isComplete
+                      ? "rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800"
+                      : provider.needsAttention
+                        ? "rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900"
+                        : "rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700"}>
+                      {provider.creationStatus.replaceAll("_", " ")}
+                    </span>
+                  </div>
+                  {provider.accountId && <p className="mt-2 text-xs text-slate-600">Selected account: <span className="font-mono">{provider.accountId}</span></p>}
+                  {provider.providerCampaignId && <p className="mt-1 text-xs text-slate-600">Campaign ID: <span className="font-mono">{provider.providerCampaignId}</span></p>}
+                  {provider.providerCampaignResourceName && <p className="mt-1 break-all text-xs text-slate-600">Campaign resource: <span className="font-mono">{provider.providerCampaignResourceName}</span></p>}
+                  {provider.lastError && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{provider.lastError}</p>}
+                  {provider.resources.length > 0 ? (
+                    <div className="mt-3 space-y-1">
+                      <p className="text-xs font-semibold text-slate-700">Resources recorded by AdSyntra</p>
+                      {provider.resources.map((resource, index) => (
+                        <div key={provider.provider + ":" + resource.resourceType + ":" + resource.resourceId + ":" + index} className="break-all text-xs text-slate-600">
+                          <span className="font-semibold">{resource.resourceType}:</span> <span className="font-mono">{resource.resourceId}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : <p className="mt-2 text-xs text-slate-500">No provider resource IDs are recorded in this campaign record.</p>}
+                  {isGoogle && provider.needsAttention && (
+                    <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                      Google Ads recovery is read-only here. AdSyntra will not replay the original request or create a second Google campaign. Compare this inventory with the exact Google Ads account before taking another action.
+                    </p>
+                  )}
+                  {canContinue && (
+                    <a href={`/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(recovery.onboardingRunId!)}`} className="mt-3 inline-flex rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800">
+                      Continue remaining provider
+                    </a>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {recovery.provider === "googleAds" ? (
+          <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-6">
+            <h2 className="text-lg font-bold text-slate-900">
+              {recovery.failedStep === "Complete" ? "Google Ads campaign complete" : "Google Ads manual reconciliation required"}
+            </h2>
+            <p className="text-sm leading-6 text-slate-600">
+              This recovery screen does not retry Google Ads. Use the resource inventory above to compare with Google Ads Manager. Do not submit the same campaign request again while a creation outcome is uncertain.
+            </p>
+            <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+          </section>
+        ) : recovery.failedStep === "Needs reconciliation" ? (
+          <section className="rounded-2xl border border-amber-200 bg-white p-6">
+            <h2 className="font-bold text-slate-900">Resource IDs need reconciliation</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">The saved resource inventory is inconsistent. AdSyntra has disabled retry actions. Verify the Campaign, Ad Set, Creative and Ad in Meta Ads Manager before attempting another operation.</p>
+          </section>
+        ) : recovery.failedStep === "Ad Set" ? (
           <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
             <div>
               <h2 className="text-lg font-bold text-slate-900">Review Ad Set settings</h2>

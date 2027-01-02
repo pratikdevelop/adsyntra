@@ -162,7 +162,8 @@ import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type
 import { buildMetaGeoLocationPayload, convertMetaCityRadiusUnit, getMetaCityRadiusBounds, getMetaCityRadiusError, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import { resolveMetaExistingPostWebsiteSettings } from "@/features/campaign-builder/meta-existing-post-mode";
-import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, isCampaignBuilderAutosaveSnapshot, restoreCampaignBuilderControls } from "@/features/campaign-builder/campaign-builder-autosave";
+import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, createCampaignBuilderDraftPersistenceKey, getCampaignBuilderStepControls, isCampaignBuilderAutosaveSnapshot, restoreCampaignBuilderControls, type CampaignBuilderControlSnapshot } from "@/features/campaign-builder/campaign-builder-autosave";
+import { loadAiCreationDraft, saveAiCreationDraft } from "@/lib/ai-creation-draft-persistence";
 import {
   fromManualBusinessProfile,
   fromOnboardingAiRun,
@@ -386,6 +387,12 @@ function getLibraryAssetAspectRatio(asset: LibraryAsset): number | null {
   }
   return null;
 }
+
+type CampaignBuilderStoredDraft = {
+  version: 1;
+  form: Record<string, unknown>;
+  creative: Record<string, unknown>;
+};
 
 type LiveCampaignResource = {
   resourceType?: string;
@@ -3006,6 +3013,33 @@ function CampaignEntry({ search }: { search: string }) {
   }, [decisionDraftId, decisionSource, isLoaded, isOnboardingAiDraft, isSignedIn, recordBuilderEvent, start]);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
+  const explicitPlatformsStorageKey = decisionDraftId
+    ? `adsyntra:campaign-builder:${encodeURIComponent(decisionDraftId)}:selected-providers`
+    : "";
+  useEffect(() => {
+    if (!explicitPlatformsStorageKey) return;
+    try {
+      const raw = window.localStorage.getItem(explicitPlatformsStorageKey);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return;
+      const providers = parsed.filter((value): value is CampaignTemplateProvider =>
+        value === "googleAds" || value === "metaAds",
+      );
+      if (providers.length) setExplicit(providers);
+    } catch {
+      // Ignore malformed or unavailable local provider-selection state.
+    }
+  }, [explicitPlatformsStorageKey]);
+  const handleExplicitProviderSelection = (providers: CampaignTemplateProvider[]) => {
+    setExplicit(providers);
+    if (!explicitPlatformsStorageKey) return;
+    try {
+      window.localStorage.setItem(explicitPlatformsStorageKey, JSON.stringify(providers));
+    } catch {
+      // Provider selection also remains in the active React state.
+    }
+  };
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -3150,7 +3184,7 @@ function CampaignEntry({ search }: { search: string }) {
   if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
     <CampaignBuilder builderStartKey={builderStartKey} start={start} connections={connections} explicit={explicit}
-      onSelect={setExplicit} loadingConnections={loading} connectionError={error} refresh={refresh}
+      onSelect={handleExplicitProviderSelection} loadingConnections={loading} connectionError={error} refresh={refresh}
       recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
       decisionDraftId={decisionDraftId} builderPatchHistory={builderPatchHistory} campaignSubmittingRef={campaignSubmittingRef} />
   );
@@ -3255,6 +3289,11 @@ function CampaignBuilder({
   const builderAutosaveRootRef = useRef<HTMLDivElement | null>(null);
   const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const builderAutosaveRestoringRef = useRef(false);
+  const builderControlsByStepRef = useRef<Record<string, CampaignBuilderControlSnapshot[]>>({});
+  const builderDraftStateRef = useRef<CampaignBuilderStoredDraft | null>(null);
+  const builderDraftHydratedRef = useRef(false);
+  const builderDraftUserInteractedRef = useRef(false);
+  const [builderDraftHydrated, setBuilderDraftHydrated] = useState(false);
   const pendingBuilderAutosaveRef = useRef<ReturnType<typeof JSON.parse> | null>(null);
   const [builderAutosaveState, setBuilderAutosaveState] = useState<"idle" | "saved" | "restored">("idle");
   const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
@@ -3458,18 +3497,58 @@ function CampaignBuilder({
     return false;
   };
 
+  const persistBuilderAutosaveNow = () => {
+    if (
+      builderAutosaveRestoringRef.current
+      || !builderDraftHydratedRef.current
+      || !decisionDraftId
+      || !builderAutosaveRootRef.current
+    ) return;
+    if (builderAutosaveTimerRef.current) {
+      window.clearTimeout(builderAutosaveTimerRef.current);
+      builderAutosaveTimerRef.current = null;
+    }
+    try {
+      const controls = captureCampaignBuilderControls(builderAutosaveRootRef.current);
+      const controlsByStep = {
+        ...builderControlsByStepRef.current,
+        [String(step)]: controls,
+      };
+      builderControlsByStepRef.current = controlsByStep;
+      const snapshot = {
+        version: 2 as const,
+        step,
+        furthestStep,
+        savedAt: Date.now(),
+        controlsByStep,
+      };
+      window.localStorage.setItem(createCampaignBuilderAutosaveKey(decisionDraftId), JSON.stringify(snapshot));
+      const draftState = builderDraftStateRef.current;
+      if (draftState) {
+        void saveAiCreationDraft(createCampaignBuilderDraftPersistenceKey(decisionDraftId), draftState)
+          .catch(() => {
+            // The in-memory draft and local control snapshot remain usable if IndexedDB is unavailable.
+          });
+      }
+      setBuilderAutosaveState("saved");
+    } catch {
+      setBuilderAutosaveState("idle");
+    }
+  };
+
   const scheduleBuilderAutosave = () => {
-    if (builderAutosaveRestoringRef.current || !decisionDraftId || !builderAutosaveRootRef.current) return;
+    builderDraftUserInteractedRef.current = true;
+    if (!builderDraftHydratedRef.current || builderAutosaveRestoringRef.current || !decisionDraftId) return;
     if (builderAutosaveTimerRef.current) window.clearTimeout(builderAutosaveTimerRef.current);
     builderAutosaveTimerRef.current = window.setTimeout(() => {
-      const root = builderAutosaveRootRef.current;
-      if (!root) return;
-      try {
-        const snapshot = { version: 1 as const, step, furthestStep, savedAt: Date.now(), controls: captureCampaignBuilderControls(root) };
-        window.localStorage.setItem(createCampaignBuilderAutosaveKey(decisionDraftId), JSON.stringify(snapshot));
-        setBuilderAutosaveState("saved");
-      } catch { setBuilderAutosaveState("idle"); }
+      builderAutosaveTimerRef.current = null;
+      persistBuilderAutosaveNow();
     }, 450);
+  };
+
+  const changeBuilderStep = (nextStep: number) => {
+    persistBuilderAutosaveNow();
+    setStep(nextStep);
   };
   const handleBuilderFieldChangeCapture = (event: any) => {
     const target = event.target as HTMLElement | null;
@@ -17717,7 +17796,7 @@ function CampaignBuilder({
   }, [decisionDraftId, furthestStep, start, step]);
 
   return (
-    <div ref={builderAutosaveRootRef} className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture} onInputCapture={scheduleBuilderAutosave}>
+    <div ref={builderAutosaveRootRef} className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture} onInputCapture={scheduleBuilderAutosave} onClickCapture={scheduleBuilderAutosave}>
       <Paper
         elevation={0}
         variant="outlined"

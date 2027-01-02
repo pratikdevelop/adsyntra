@@ -16485,7 +16485,7 @@ function CampaignBuilder({
     clearPreview();
   };
 
-  const getCampaignCreativeGenerationContextKey = () => JSON.stringify({
+  const getCampaignCreativeGenerationContextKey = useCallback(() => JSON.stringify({
     campaignName: campaignName.trim(),
     businessName: businessName.trim(),
     websiteUrl: websiteUrl.trim(),
@@ -16503,7 +16503,25 @@ function CampaignBuilder({
     metaCreativeFormat,
     metaDestinationType,
     templateId: templateCampaignHierarchy?.campaign.name ?? null,
-  });
+  }), [
+    campaignName,
+    businessName,
+    websiteUrl,
+    description,
+    objective,
+    selectedPlatforms.join("|"),
+    aiCreativePrompt,
+    aiCreativeStyle,
+    aiCreativeAspectRatio,
+    aiCreativeVariationCount,
+    aiCreativeGeneratePmaxLogoConcepts,
+    googleCreativeAspectRatio,
+    googleCampaignType,
+    googleDemandGenFormat,
+    metaCreativeFormat,
+    metaDestinationType,
+    templateCampaignHierarchy?.campaign.name,
+  ]);
 
   const generateCampaignCreatives = async (options?: { textOnly?: boolean }) => {
     const textOnly = options?.textOnly ?? aiCreativeTextOnly;
@@ -17199,20 +17217,25 @@ function CampaignBuilder({
   // navigates away and back during the same browser session.
   useEffect(() => {
     if (!builderDraftHydrated || !providerSelectionLoaded || step !== 4 || loadingConnections || aiCreativeGenerating || selectedPlatforms.length === 0) return;
-    const hasExistingCreativeOutput = (
-      creativeVariations.length > 0
-      || campaignGeneratedAssets.length > 0
-      || generatedCapabilityCopies.length > 0
-      || Boolean(aiCreativeMeta?.generationId)
-    );
-    const generationContextKey = getCampaignCreativeGenerationContextKey();
-    const previousGenerationContextKey = autoCreativeGenerationKeyRef.current;
-    if (previousGenerationContextKey === generationContextKey) return;
-    // Older saved drafts may not have a generation fingerprint. Preserve their
-    // generated output rather than immediately running AI again on first restore.
-    if (hasExistingCreativeOutput && !previousGenerationContextKey) return;
-    if (aiCreativeError) setAiCreativeError("");
-    void generateCampaignCreatives({ textOnly: false });
+
+    const debounceTimer = window.setTimeout(() => {
+      const hasExistingCreativeOutput = (
+        creativeVariations.length > 0
+        || campaignGeneratedAssets.length > 0
+        || generatedCapabilityCopies.length > 0
+        || Boolean(aiCreativeMeta?.generationId)
+      );
+      const generationContextKey = getCampaignCreativeGenerationContextKey();
+      const previousGenerationContextKey = autoCreativeGenerationKeyRef.current;
+      if (previousGenerationContextKey === generationContextKey) return;
+      // Older saved drafts may not have a generation fingerprint. Preserve their
+      // generated output rather than immediately running AI again on first restore.
+      if (hasExistingCreativeOutput && !previousGenerationContextKey) return;
+      if (aiCreativeError) setAiCreativeError("");
+      void generateCampaignCreatives({ textOnly: false });
+    }, 700);
+
+    return () => window.clearTimeout(debounceTimer);
   }, [
     builderDraftHydrated,
     providerSelectionLoaded,
@@ -17241,6 +17264,7 @@ function CampaignBuilder({
     campaignGeneratedAssets.length,
     generatedCapabilityCopies.length,
     aiCreativeMeta?.generationId,
+    getCampaignCreativeGenerationContextKey,
   ]);
 
   async function saveAndAttachCampaignGeneratedAsset(

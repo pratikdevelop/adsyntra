@@ -245,16 +245,25 @@ function getErrorMessage(error: unknown): string {
             ? error
             : "An unexpected provider error occurred.";
 
-    // Provider exceptions may include request URLs, OAuth values, or account
-    // resource identifiers. Preserve concise actionable messages only.
-    if (
-        message.length > 500 ||
-        /access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|Bearer\s+|ya29\.|EAA[A-Za-z0-9]|customers\/\d+|act_\d+|https?:\/\/|resourceName|fbtrace_id/i.test(message)
-    ) {
+    // Keep provider diagnostics actionable while removing credentials, account
+    // identifiers and request URLs before they reach an API response.
+    const sanitized = message
+        .replace(/(access[_ -]?token|refresh[_ -]?token|client[_ -]?secret)(\\s*[:=]\\s*)[^\\s,;]+/gi, "$1$2[redacted]")
+        .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
+        .replace(/\\bya29\\.[A-Za-z0-9._-]+\\b/g, "[redacted credential]")
+        .replace(/\\bEAA[A-Za-z0-9]+\\b/g, "[redacted credential]")
+        .replace(/customers\\/\\d+/gi, "customers/[redacted]")
+        .replace(/\\bact_\\d+\\b/gi, "act_[redacted]")
+        .replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[provider URL]")
+        .replace(/fbtrace_id[=: ]+[A-Za-z0-9_-]+/gi, "fbtrace_id=[redacted]")
+        .trim();
+
+    if (!sanitized) {
         return "The advertising provider could not complete the request. Check the selected account and permissions, then try again.";
     }
 
-    return message;
+    // Keep useful Google error messages, enum codes and field paths intact.
+    return sanitized.length > 1800 ? sanitized.slice(0, 1797) + "..." : sanitized;
 }
 
 function safeCampaignErrorMetadata(error: unknown): { errorName: string; message: string } {

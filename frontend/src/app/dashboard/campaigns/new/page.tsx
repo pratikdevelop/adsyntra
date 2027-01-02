@@ -12197,9 +12197,9 @@ function CampaignBuilder({
 
   const submitCampaignRequest = async () => {
     if (campaignSubmittingRef.current) return;
-    if (executionMode === "LIVE" && hasExistingLiveCampaignResources) {
+    if (hasExistingLiveCampaignResources) {
       setCampaignApiError(
-        "This live request has already created provider resources. Do not submit the full campaign again. Open guided recovery to finish only the missing step, or start a separate new campaign from Campaigns.",
+        "This campaign request has already created provider resources. Do not submit it again in Live or Validate Only mode. Open guided recovery to finish only the missing step, or start a separate new campaign from Campaigns.",
       );
       return;
     }
@@ -28210,7 +28210,7 @@ function CampaignBuilder({
                 <button
                   type="button"
                   onClick={submitCampaignRequest}
-                  disabled={campaignSubmitting || !apiPayloadPreview || (executionMode === "LIVE" && (Boolean(liveExecutionBlockReason) || hasExistingLiveCampaignResources))}
+                  disabled={campaignSubmitting || !apiPayloadPreview || (executionMode === "LIVE" && Boolean(liveExecutionBlockReason)) || hasExistingLiveCampaignResources}
                   className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {campaignSubmitting

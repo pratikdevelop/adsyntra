@@ -18712,6 +18712,79 @@ function CampaignBuilder({
   }, [decisionDraftId]);
 
   useEffect(() => {
+    if (
+      !builderDraftHydrated
+      || !campaignSubmissionPending
+      || !campaignSubmissionNeedsRecoveryCheck
+      || !campaignSubmissionIdempotencyKey
+      || campaignSubmitting
+      || !isLoaded
+      || !isSignedIn
+    ) return;
+
+    let active = true;
+    setCampaignSubmissionRecoveryChecking(true);
+    void (async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Sign in again to check the previous campaign request.");
+        const response = await fetch(
+          `${API_BASE_URL}/api/campaigns/idempotency/${encodeURIComponent(campaignSubmissionIdempotencyKey)}`,
+          {
+            headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+            cache: "no-store",
+          },
+        );
+        const payload = await response.json().catch(() => null);
+        if (!active) return;
+
+        if (response.status === 404) {
+          setCampaignSubmissionPending(false);
+          setCampaignSubmissionNeedsRecoveryCheck(false);
+          setCampaignApiError("No saved campaign record was found for the previous request. Your request key is retained, so submitting the same details again remains protected against duplicate creation.");
+          return;
+        }
+        if (!response.ok || !payload || payload.success !== true || !payload.campaign) {
+          throw new Error(
+            typeof payload?.message === "string"
+              ? payload.message
+              : "The previous campaign request could not be verified.",
+          );
+        }
+
+        setCampaignApiResponse(payload);
+        setCampaignApiError("");
+        setCampaignSubmissionPending(false);
+        setCampaignSubmissionNeedsRecoveryCheck(false);
+        setCampaignListRefresh((value) => value + 1);
+      } catch (error) {
+        if (active) {
+          setCampaignApiError(
+            (error instanceof Error ? error.message : "Unable to verify the previous campaign request.")
+            + " Do not submit a new request until this result is checked.",
+          );
+        }
+      } finally {
+        if (active) setCampaignSubmissionRecoveryChecking(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [
+    builderDraftHydrated,
+    campaignSubmissionPending,
+    campaignSubmissionNeedsRecoveryCheck,
+    campaignSubmissionIdempotencyKey,
+    campaignSubmitting,
+    campaignSubmissionRecoveryAttempt,
+    getToken,
+    isLoaded,
+    isSignedIn,
+  ]);
+
+  useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
     builderControlsLoadedRef.current = false;
     builderAutosaveRestoringRef.current = false;

@@ -1466,7 +1466,7 @@ export function getMetaCityRadiusValidationError(radius: unknown, distanceUnit: 
   return null;
 }
 
-function normalizeMetaGeoLocations(
+export function normalizeMetaGeoLocations(
   // value: MetaGeoLocations | MetaExcludedGeoLocations | undefined,
   value: any,
   fieldName: string,

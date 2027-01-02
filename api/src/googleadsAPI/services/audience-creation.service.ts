@@ -1,5 +1,7 @@
 import { getGoogleAdsCreationContext } from "./campaign-creation.js";
 import type { GoogleAdsCreationContext } from "../../interfaces/campaign-creation.js";
+import { invalidateGoogleAdsLookupCache } from "../../utils/google-ads-api-request-guard.js";
+import { mapProviderHttpStatus } from "../../utils/provider-http-status.js";
 
 export type GoogleAgeRange = "18_24" | "25_34" | "35_44" | "45_54" | "55_64" | "65_PLUS";
 export type GoogleGender = "MALE" | "FEMALE" | "UNDETERMINED";
@@ -105,7 +107,7 @@ async function mutateGoogle(
         const message = typeof error?.message === "string"
             ? error.message
             : `Google Ads audience creation failed with HTTP ${response.status}.`;
-        throw new GoogleAudienceCreationError(message, response.status, data);
+        throw new GoogleAudienceCreationError(message, mapProviderHttpStatus(response.status), data);
     }
 
     return data;
@@ -169,6 +171,8 @@ export async function createGoogleWebsiteUserList(
             },
         }],
     });
+    // The audience list is cached for several minutes; drop it so the new list shows up.
+    invalidateGoogleAdsLookupCache(context.customerId);
 
     const resourceName = getResourceName(data);
     return {
@@ -243,6 +247,7 @@ export async function createGoogleReusableAudience(
         }],
         responseContentType: "MUTABLE_RESOURCE",
     });
+    invalidateGoogleAdsLookupCache(context.customerId);
 
     const resourceName = getResourceName(data);
     return {
@@ -254,3 +259,4 @@ export async function createGoogleReusableAudience(
         googleResponse: data,
     };
 }
+

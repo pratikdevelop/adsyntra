@@ -1,12 +1,38 @@
-import axios from "axios";
+const API_URL = process.env.NEXT_PUBLIC_API_URL || "";
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "";
+async function requestGoogleLookup(
+  path: string,
+  headers: Record<string, string> = {},
+): Promise<Record<string, unknown>> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: "GET",
+    cache: "no-store",
+    headers: {
+      Accept: "application/json",
+      ...headers,
+    },
+  });
 
-const googleAdsLookupApi = axios.create({
-  baseURL: API_URL,
-  // withCredentials: true,
-});
+  const payload = await response.json().catch(() => null) as {
+    data?: Record<string, unknown>;
+    message?: string;
+    error?: string;
+  } | null;
+
+  if (!response.ok) {
+    throw new Error(
+      payload?.message ||
+      payload?.error ||
+      `Google Ads lookup request failed (HTTP ${response.status}).`,
+    );
+  }
+
+  if (!payload?.data || typeof payload.data !== "object") {
+    throw new Error(payload?.message || "Google Ads lookup returned an invalid response.");
+  }
+
+  return payload.data;
+}
 
 export interface GoogleAdsLocation {
   id: string;
@@ -41,53 +67,40 @@ export interface GoogleAdsConversionGoal {
 }
 
 export const googleAdsLookups = {
-
   async locations(query: string, countryCode = "IN") {
-    const { data } = await googleAdsLookupApi.get(
-      "/api/campaigns/lookups/google/locations",
-      {
-        params: { q: query, countryCode, locale: "en" },
-      },
+    const params = new URLSearchParams({ q: query, countryCode, locale: "en" });
+    const data = await requestGoogleLookup(
+      `/api/campaigns/lookups/google/locations?${params.toString()}`,
     );
-
-    return data.data.locations as GoogleAdsLocation[];
+    return data.locations as GoogleAdsLocation[];
   },
 
   async languages() {
-    const { data } = await googleAdsLookupApi.get(
+    const data = await requestGoogleLookup(
       "/api/campaigns/lookups/google/languages",
     );
-
-    return data.data.languages as GoogleAdsLanguage[];
+    return data.languages as GoogleAdsLanguage[];
   },
 
   async userLists() {
-    const { data } = await googleAdsLookupApi.get(
+    const data = await requestGoogleLookup(
       "/api/campaigns/lookups/google/user-lists",
     );
-
-    return data.data.userLists as GoogleAdsUserList[];
+    return data.userLists as GoogleAdsUserList[];
   },
 
   async conversionGoals() {
-    const { data } = await googleAdsLookupApi.get(
+    const data = await requestGoogleLookup(
       "/api/campaigns/lookups/google/conversion-goals",
     );
-
-    return data.data.goals as GoogleAdsConversionGoal[];
+    return data.goals as GoogleAdsConversionGoal[];
   },
 
-  async getMerchantLinks(token: string) { 
-   
-     const { data } = await googleAdsLookupApi.get(
+  async getMerchantLinks(token: string) {
+    const data = await requestGoogleLookup(
       "/api/campaigns/lookups/google/merchant-center-links",
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
+      { Authorization: `Bearer ${token}` },
     );
-
-    return data.data.links as unknown[];
-  }
+    return data.links as unknown[];
+  },
 };

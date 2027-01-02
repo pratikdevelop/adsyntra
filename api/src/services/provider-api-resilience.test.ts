@@ -106,6 +106,49 @@ test("campaign retrieval requests share Google's response-body quota cooldown", 
   assert.equal(networkCalls, 1);
 });
 
+test("surfaces field-level Google Ads 400 diagnostics and request ID", async () => {
+  await assert.rejects(
+    () => requestProviderResponse(
+      "googleAds",
+      "https://googleads.googleapis.com/v26/customers/123/campaigns:mutate",
+      { method: "POST" },
+      {
+        retrySafe: false,
+        fetcher: async () => new Response(JSON.stringify({
+          error: {
+            code: 400,
+            message: "Request contains an invalid argument.",
+            details: [{
+              requestId: "google-request-test",
+              errors: [{
+                message: "The campaign cannot use the selected bidding strategy.",
+                errorCode: { campaignError: "BIDDING_STRATEGY_NOT_SUPPORTED" },
+                location: { fieldPathElements: [
+                  { fieldName: "operations", index: 0 },
+                  { fieldName: "campaignOperation" },
+                  { fieldName: "create" },
+                  { fieldName: "maximizeConversions" }
+                ] }
+              }]
+            }]
+          }
+        }), {
+          status: 400,
+          headers: { "content-type": "application/json" }
+        }),
+      },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof ProviderHttpError);
+      assert.equal(error.httpStatus, 400);
+      assert.match(error.message, /BIDDING_STRATEGY_NOT_SUPPORTED/);
+      assert.match(error.message, /operations\[0\]\.campaignOperation\.create\.maximizeConversions/);
+      assert.match(error.message, /google-request-test/);
+      return true;
+    },
+  );
+});
+
 test("Meta provider calls do not use the Google Ads cooldown", async () => {
   const response = await requestProviderResponse(
     "metaAds",

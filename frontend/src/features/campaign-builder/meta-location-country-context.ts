@@ -1,6 +1,8 @@
 export interface MetaLocationCountryContext {
   countryCode: string;
   countryName: string;
+  /** Verified provider-key references that produced this country context. */
+  locationKeys?: string[];
 }
 
 export interface MetaLocationCountryMatch {
@@ -33,8 +35,17 @@ export function resolveMetaLocationCountryContexts(
     const rawCode = text(option.country_code ?? option.countryCode).toUpperCase();
     if (!/^[A-Z]{2}$/.test(rawCode)) continue;
     const countryName = text(option.country_name ?? option.countryName) || rawCode;
-    if (!byCode.has(rawCode)) {
-      byCode.set(rawCode, { countryCode: rawCode, countryName });
+    const locationKey = text(option.key ?? option.id);
+    const scopedKey = locationKey ? `${match.kind}:${locationKey}` : "";
+    const existing = byCode.get(rawCode);
+    if (!existing) {
+      byCode.set(rawCode, {
+        countryCode: rawCode,
+        countryName,
+        ...(scopedKey ? { locationKeys: [scopedKey] } : {}),
+      });
+    } else if (scopedKey && !existing.locationKeys?.includes(scopedKey)) {
+      existing.locationKeys = [...(existing.locationKeys ?? []), scopedKey];
     }
   }
   return [...byCode.values()];
@@ -46,8 +57,18 @@ export function mergeMetaLocationCountryContexts(
 ): MetaLocationCountryContext[] {
   const merged = new Map<string, MetaLocationCountryContext>();
   for (const item of [...current, ...additions]) {
-    if (!/^[A-Z]{2}$/.test(item.countryCode)) continue;
-    if (!merged.has(item.countryCode)) merged.set(item.countryCode, item);
+    const code = String(item.countryCode ?? "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) continue;
+    const existing = merged.get(code);
+    const locationKeys = [...new Set([
+      ...(existing?.locationKeys ?? []),
+      ...(item.locationKeys ?? []),
+    ])];
+    merged.set(code, {
+      countryCode: code,
+      countryName: existing?.countryName || item.countryName || code,
+      ...(locationKeys.length ? { locationKeys } : {}),
+    });
   }
   return [...merged.values()];
 }

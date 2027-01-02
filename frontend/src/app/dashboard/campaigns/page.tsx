@@ -84,6 +84,12 @@ interface GlobalCampaign {
   createdAt?: string | null;
   updatedAt?: string | null;
   source?: JsonRecord | null;
+  applicationCampaignId?: string | null;
+  providerCreationStatus?: string | null;
+  providerLastError?: string | null;
+  providerResources?: unknown[];
+  providerDeliveryStatus?: string | null;
+  savedOnly?: boolean;
   bidStrategy?: string | null;
   biddingSystemStatus?: string | null;
 }
@@ -116,6 +122,28 @@ interface GlobalCampaignsApiResponse {
   message?: string;
   providers?: Partial<Record<ProviderKey, ProviderResult>>;
   campaigns?: GlobalCampaign[];
+  savedCampaigns?: Array<{
+    _id?: string;
+    id?: string;
+    name?: string;
+    businessName?: string;
+    websiteUrl?: string | null;
+    description?: string | null;
+    objective?: string;
+    createdAt?: string;
+    updatedAt?: string;
+    providers?: Partial<Record<ProviderKey, {
+      accountId?: string;
+      providerCampaignId?: string | null;
+      creationStatus?: string;
+      deliveryStatus?: string;
+      providerObjective?: string;
+      providerCampaignType?: string;
+      lastError?: string | null;
+      resources?: unknown[];
+      configuration?: JsonRecord;
+    }>>;
+  }>;
   stats?: {
     total?: number;
     providersSucceeded?: number;
@@ -1044,7 +1072,57 @@ export default function CampaignsPage({
       const metaCamps = extractProviderCampaigns(providerMap.metaAds).map((c) =>
         normalizeProviderCampaign(c, "metaAds", providerMap.metaAds?.accountId),
       );
-      setCampaigns([...googleCamps, ...metaCamps]);
+      const providerCampaigns = [...googleCamps, ...metaCamps];
+      const linkedApplicationBranches = new Set(
+        providerCampaigns
+          .map((campaign) => campaign.applicationCampaignId
+            ? `${campaign.applicationCampaignId}:${campaign.provider}`
+            : "")
+          .filter(Boolean),
+      );
+      const savedOnlyCampaigns: GlobalCampaign[] = [];
+      for (const saved of payload.savedCampaigns ?? []) {
+        const applicationCampaignId = String(saved._id ?? saved.id ?? "").trim();
+        if (!applicationCampaignId) continue;
+        for (const provider of ["googleAds", "metaAds"] as const) {
+          const branch = saved.providers?.[provider];
+          if (!branch) continue;
+          const branchKey = `${applicationCampaignId}:${provider}`;
+          if (linkedApplicationBranches.has(branchKey)) continue;
+          const creationStatus = String(branch.creationStatus ?? "unknown");
+          const normalizedStatus = creationStatus.toLowerCase();
+          if (normalizedStatus === "validated") continue;
+          const hasProviderResources = Boolean(
+            branch.providerCampaignId
+            || (Array.isArray(branch.resources) && branch.resources.length > 0),
+          );
+          const shouldSurface = hasProviderResources
+            || ["created", "failed", "partial", "needs_attention", "pending"].includes(normalizedStatus)
+            || normalizedStatus.endsWith("_in_progress");
+          if (!shouldSurface) continue;
+          savedOnlyCampaigns.push({
+            id: `saved:${applicationCampaignId}:${provider}`,
+            provider,
+            accountId: branch.accountId ?? null,
+            name: saved.name?.trim() || saved.businessName?.trim() || "Saved campaign",
+            status: branch.providerCampaignId ? (branch.deliveryStatus ?? "PAUSED") : "DRAFT",
+            effectiveStatus: branch.providerCampaignId ? (branch.deliveryStatus ?? "PAUSED") : "DRAFT",
+            objective: saved.objective ?? branch.providerObjective ?? null,
+            campaignType: branch.providerCampaignType ?? null,
+            createdAt: saved.createdAt ?? null,
+            updatedAt: saved.updatedAt ?? null,
+            source: branch.configuration ?? null,
+            applicationCampaignId,
+            providerCreationStatus: creationStatus,
+            providerLastError: branch.lastError ?? null,
+            providerResources: Array.isArray(branch.resources) ? branch.resources : [],
+            providerDeliveryStatus: branch.deliveryStatus ?? null,
+            savedOnly: true,
+          });
+          linkedApplicationBranches.add(branchKey);
+        }
+      }
+      setCampaigns([...providerCampaigns, ...savedOnlyCampaigns]);
       setProviders(providerMap);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -1058,6 +1136,26 @@ export default function CampaignsPage({
     void loadCampaigns();
   }, [loadCampaigns]);
 
+  useEffect(() => {
+    const applySearchQuery = (query: unknown) => {
+      if (typeof query !== "string") return;
+      setSearch(query.trim().slice(0, 200));
+    };
+
+    // The campaigns list is the workspace's searchable campaign index. Read
+    // the URL on entry, then also handle searches submitted while this page
+    // is already mounted.
+    applySearchQuery(new URLSearchParams(window.location.search).get("search"));
+
+    const onGlobalSearch = (event: Event) => {
+      const detail = (event as CustomEvent<{ query?: unknown }>).detail;
+      applySearchQuery(detail?.query);
+    };
+
+    window.addEventListener("adsyntra:global-search", onGlobalSearch);
+    return () => window.removeEventListener("adsyntra:global-search", onGlobalSearch);
+  }, []);
+
   /* ── Derived ─────────────────────────────────────── */
   const filtered = useMemo(() => {
     return campaigns.filter((c) => {
@@ -1068,7 +1166,7 @@ export default function CampaignsPage({
       }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
-        const hay = `${c.name} ${c.id}`.toLowerCase();
+        const hay = `${c.name} ${c.id} ${c.applicationCampaignId ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1169,6 +1267,14 @@ export default function CampaignsPage({
   const handleRefresh = () => void loadCampaigns(true);
 
   const handleRowClick = (campaign: GlobalCampaign) => {
+    const creationStatus = String(campaign.providerCreationStatus ?? "").toLowerCase();
+    if (
+      campaign.applicationCampaignId
+      && (campaign.savedOnly || (creationStatus && creationStatus !== "created"))
+    ) {
+      router.push(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(campaign.applicationCampaignId)}`);
+      return;
+    }
     router.push(
       `/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`,
     );
@@ -1196,7 +1302,9 @@ export default function CampaignsPage({
 
   const handleCopyId = async (campaign: GlobalCampaign) => {
     try {
-      await navigator.clipboard.writeText(campaign.id);
+      await navigator.clipboard.writeText(campaign.savedOnly && campaign.applicationCampaignId
+        ? campaign.applicationCampaignId
+        : campaign.id);
       notify("Campaign ID copied to clipboard");
     } catch {
       notify("Could not copy to clipboard", "error");
@@ -1651,12 +1759,14 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                       },
                     },
                   }}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchRoundedIcon sx={{ fontSize: 18, color: "#94A3B8" }} />
-                      </InputAdornment>
-                    ),
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchRoundedIcon sx={{ fontSize: 18, color: "#94A3B8" }} />
+                        </InputAdornment>
+                      ),
+                    },
                   }}
                 />
 
@@ -1923,6 +2033,11 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                       const creative = getCreativeForCampaign(campaign);
                       const providerKey = campaign.provider as ProviderKey;
                       const h = humanStatus(campaign.effectiveStatus ?? campaign.status);
+                      const creationStatus = String(campaign.providerCreationStatus ?? "").toLowerCase();
+                      const needsProviderRecovery = Boolean(
+                        campaign.applicationCampaignId
+                        && (campaign.savedOnly || (creationStatus && creationStatus !== "created")),
+                      );
 
                       return (
                         <Fragment key={key}>
@@ -1989,8 +2104,26 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       ...TABULAR,
                                     }}
                                   >
-                                    {campaign.id}
+                                    {campaign.savedOnly && campaign.applicationCampaignId
+                                      ? `AdSyntra campaign · ${campaign.applicationCampaignId}`
+                                      : campaign.id}
                                   </Typography>
+                                  {campaign.providerCreationStatus && creationStatus !== "created" && (
+                                    <Chip
+                                      size="small"
+                                      color={["failed", "needs_attention", "partial"].includes(creationStatus) ? "warning" : "default"}
+                                      label={campaign.providerCreationStatus.replaceAll("_", " ")}
+                                      sx={{ mt: 0.5, height: 20, fontSize: 10, fontWeight: 700 }}
+                                    />
+                                  )}
+                                  {campaign.providerLastError && (
+                                    <Typography
+                                      sx={{ mt: 0.5, fontSize: 10.5, color: "warning.dark", maxWidth: 320 }}
+                                      title={campaign.providerLastError}
+                                    >
+                                      {campaign.providerLastError}
+                                    </Typography>
+                                  )}
                                 </Box>
                               </Box>
                             </TableCell>
@@ -2256,7 +2389,13 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       gap: 1.5,
                                     }}
                                   >
-                                    <DetailItem label="Campaign ID" value={campaign.id} />
+                                    <DetailItem label="Provider campaign ID" value={campaign.savedOnly ? "Not created / not recorded" : campaign.id} />
+                                    {campaign.applicationCampaignId && (
+                                      <DetailItem label="AdSyntra campaign ID" value={campaign.applicationCampaignId} />
+                                    )}
+                                    {campaign.providerCreationStatus && (
+                                      <DetailItem label="AdSyntra creation status" value={campaign.providerCreationStatus.replaceAll("_", " ")} />
+                                    )}
                                     <DetailItem
                                       label="Provider"
                                       value={getProviderLabel(campaign.provider)}
@@ -2320,6 +2459,36 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                     />
                                   </Box>
 
+                                  {(campaign.providerLastError || (campaign.providerResources?.length ?? 0) > 0) && (
+                                    <Alert
+                                      severity={["failed", "partial", "needs_attention"].includes(creationStatus) ? "warning" : "info"}
+                                      sx={{ mt: 2, borderRadius: 1.5, fontSize: 12 }}
+                                    >
+                                      {campaign.providerLastError && (
+                                        <Typography sx={{ fontSize: 12, lineHeight: 1.6 }}>
+                                          {campaign.providerLastError}
+                                        </Typography>
+                                      )}
+                                      {(campaign.providerResources?.length ?? 0) > 0 && (
+                                        <Box sx={{ mt: campaign.providerLastError ? 1 : 0 }}>
+                                          <Typography sx={{ fontSize: 11, fontWeight: 700, mb: 0.5 }}>
+                                            Resources recorded by AdSyntra
+                                          </Typography>
+                                          {(campaign.providerResources ?? []).map((resource, index) => {
+                                            const record = asRecord(resource) ?? {};
+                                            const resourceType = firstString(record.resourceType, record.type) ?? "Resource";
+                                            const resourceId = firstString(record.resourceId, record.id, record.resourceName) ?? "ID not recorded";
+                                            return (
+                                              <Typography key={`${resourceType}:${resourceId}:${index}`} sx={{ fontSize: 11, lineHeight: 1.6, overflowWrap: "anywhere" }}>
+                                                {resourceType}: {resourceId}
+                                              </Typography>
+                                            );
+                                          })}
+                                        </Box>
+                                      )}
+                                    </Alert>
+                                  )}
+
                                   {/* Quick actions */}
                                   <Stack
                                     direction="row"
@@ -2327,26 +2496,48 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                     useFlexGap
                                     sx={{ mt: 2, flexWrap: "wrap" }}
                                   >
-                                    <Button
-                                      component={Link}
-                                      href={`/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`}
-                                      variant="contained"
-                                      disableElevation
-                                      size="small"
-                                      endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
-                                      onClick={(e) => e.stopPropagation()}
-                                      sx={{
-                                        textTransform: "none",
-                                        fontWeight: 600,
-                                        fontSize: 12,
-                                        borderRadius: 1.5,
-                                        bgcolor: "#4F46E5",
-                                        "&:hover": { bgcolor: "#4338CA" },
-                                      }}
-                                    >
-                                      Open full details
-                                    </Button>
-                                    <Button
+                                    {needsProviderRecovery && campaign.applicationCampaignId ? (
+                                      <Button
+                                        component={Link}
+                                        href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(campaign.applicationCampaignId)}`}
+                                        variant="contained"
+                                        disableElevation
+                                        size="small"
+                                        endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                        onClick={(e) => e.stopPropagation()}
+                                        sx={{
+                                          textTransform: "none",
+                                          fontWeight: 600,
+                                          fontSize: 12,
+                                          borderRadius: 1.5,
+                                          bgcolor: "#B45309",
+                                          "&:hover": { bgcolor: "#92400E" },
+                                        }}
+                                      >
+                                        Review provider recovery
+                                      </Button>
+                                    ) : !campaign.savedOnly ? (
+                                      <Button
+                                        component={Link}
+                                        href={`/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`}
+                                        variant="contained"
+                                        disableElevation
+                                        size="small"
+                                        endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                        onClick={(e) => e.stopPropagation()}
+                                        sx={{
+                                          textTransform: "none",
+                                          fontWeight: 600,
+                                          fontSize: 12,
+                                          borderRadius: 1.5,
+                                          bgcolor: "#4F46E5",
+                                          "&:hover": { bgcolor: "#4338CA" },
+                                        }}
+                                      >
+                                        Open full details
+                                      </Button>
+                                    ) : null}
+                                    {!needsProviderRecovery && !campaign.savedOnly && <Button
                                       variant="outlined"
                                       size="small"
                                       startIcon={
@@ -2378,8 +2569,8 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       }}
                                     >
                                       {h === "active" ? "Pause" : "Resume"}
-                                    </Button>
-                                    <Button
+                                    </Button>}
+                                    {!campaign.savedOnly && <Button
                                       variant="outlined"
                                       size="small"
                                       startIcon={<ContentCopyRoundedIcon sx={{ fontSize: 15 }} />}
@@ -2401,7 +2592,7 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       }}
                                     >
                                       Copy ID
-                                    </Button>
+                                    </Button>}
                                   </Stack>
                                 </Box>
                               </Collapse>
@@ -2507,39 +2698,71 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
           },
         }}
       >
-        <MenuItem
-          onClick={() => actionMenuCampaign && handleOpenDetails(actionMenuCampaign)}
-          sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
-        >
-          <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => actionMenuCampaign && handleToggleStatus(actionMenuCampaign)}
-          sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
-        >
-          {actionMenuCampaign &&
-          humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
-            "active" ? (
-            <PauseCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
-          ) : (
-            <PlayCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+        {actionMenuCampaign?.applicationCampaignId && (
+          (() => {
+            const status = String(actionMenuCampaign.providerCreationStatus ?? "").toLowerCase();
+            const needsRecovery = actionMenuCampaign.savedOnly || (status && status !== "created");
+            return needsRecovery ? (
+              <MenuItem
+                component={Link}
+                href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(actionMenuCampaign.applicationCampaignId!)}`}
+                onClick={closeActionMenu}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <WarningAmberRoundedIcon sx={{ fontSize: 16, color: "#B45309" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Review provider recovery</Typography>
+              </MenuItem>
+            ) : (
+              <MenuItem
+                onClick={() => handleOpenDetails(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
+              </MenuItem>
+            );
+          })()
+        )}
+        {(!actionMenuCampaign?.applicationCampaignId || actionMenuCampaign.providerCreationStatus === "created")
+          && !actionMenuCampaign?.savedOnly && (
+            <>
+              {!actionMenuCampaign?.applicationCampaignId && (
+                <MenuItem
+                  onClick={() => actionMenuCampaign && handleOpenDetails(actionMenuCampaign)}
+                  sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+                >
+                  <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
+                </MenuItem>
+              )}
+              <MenuItem
+                onClick={() => actionMenuCampaign && handleToggleStatus(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                {actionMenuCampaign &&
+                humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
+                  "active" ? (
+                  <PauseCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                ) : (
+                  <PlayCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                )}
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                  {actionMenuCampaign &&
+                  humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
+                    "active"
+                    ? "Pause campaign"
+                    : "Resume campaign"}
+                </Typography>
+              </MenuItem>
+              <MenuItem
+                onClick={() => actionMenuCampaign && void handleCopyId(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <ContentCopyRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Copy campaign ID</Typography>
+              </MenuItem>
+            </>
           )}
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
-            {actionMenuCampaign &&
-            humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
-              "active"
-              ? "Pause campaign"
-              : "Resume campaign"}
-          </Typography>
-        </MenuItem>
-        <MenuItem
-          onClick={() => actionMenuCampaign && void handleCopyId(actionMenuCampaign)}
-          sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
-        >
-          <ContentCopyRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
-          <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Copy campaign ID</Typography>
-        </MenuItem>
       </Menu>
 
       {/* Snackbar */}

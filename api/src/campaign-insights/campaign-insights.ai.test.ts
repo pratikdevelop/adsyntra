@@ -9,6 +9,7 @@ import {
   validateCampaignInsightNarrative,
 } from "./campaign-insights.ai.js";
 import { setAiModelTransportForTests } from "../ai/ai-model.adapter.js";
+import { clearAiGatewayStateForTests } from "../ai/ai-gateway.js";
 import { buildCampaignInsightDemoAnalysis } from "./campaign-insights.demo.js";
 import {
   analyzeCampaignPerformance,
@@ -247,19 +248,26 @@ test("generate analysis falls back to deterministic results when the model provi
   }
 });
 
+let captureUserCounter = 0;
+
 async function captureNarrativeTransportRequest(model: string | undefined) {
+  // The capture transport throws on purpose. Three consecutive failures would open the gateway's
+  // circuit breaker and hide later requests, so start and finish with clean gateway state.
+  clearAiGatewayStateForTests();
   const previousModel = process.env.AI_TEXT_MODEL;
   if (model === undefined) delete process.env.AI_TEXT_MODEL;
   else process.env.AI_TEXT_MODEL = model;
-  let captured: { maxTokens: number; maxTokenField: string; reasoning?: unknown; model: string } | null = null;
+  let captured: { maxTokens: number; maxTokenField: string; reasoning?: unknown; model: string; responseFormat?: unknown } | null = null;
   setAiModelTransportForTests(async (request) => {
     captured = request;
     throw new Error("Capture only: no provider call in tests");
   });
   try {
-    await generateCampaignInsightNarrative(analysis, { userId: "test-user-token-budget" });
+    // A fresh user per capture keeps the per-user burst limiter from rate limiting later captures.
+    await generateCampaignInsightNarrative(analysis, { userId: `test-user-capture-${++captureUserCounter}` });
   } finally {
     setAiModelTransportForTests(null);
+    clearAiGatewayStateForTests();
     if (previousModel === undefined) delete process.env.AI_TEXT_MODEL;
     else process.env.AI_TEXT_MODEL = previousModel;
   }
@@ -273,6 +281,69 @@ test("gpt-oss insights requests keep reasoning low and leave room for the JSON d
   assert.equal(request.maxTokens, 3_200);
   assert.equal(request.maxTokenField, "max_completion_tokens");
   assert.deepEqual(request.reasoning, { format: "hidden", effort: "low" });
+});
+
+function collectSchemaKeywords(node: unknown, path: string, found: Array<{ path: string; key: string; value: number }>) {
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => collectSchemaKeywords(item, `${path}[${index}]`, found));
+    return;
+  }
+  if (!node || typeof node !== "object") return;
+  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+    if (["minLength", "minItems", "maxLength", "maxItems"].includes(key) && typeof value === "number") {
+      found.push({ path, key, value });
+    }
+    collectSchemaKeywords(value, `${path}.${key}`, found);
+  }
+}
+
+test("provider schema has no numeric bounds, so a small overshoot cannot reject the whole analysis", async () => {
+  const request = await captureNarrativeTransportRequest("openai/gpt-oss-120b");
+  assert.ok(request, "the transport should have received a request");
+  const format = request.responseFormat as { json_schema?: { strict?: boolean; schema?: Record<string, any> } };
+  const schema = format.json_schema?.schema;
+  assert.ok(schema, "the request should carry a JSON schema");
+
+  const keywords: Array<{ path: string; key: string; value: number }> = [];
+  collectSchemaKeywords(schema, "$", keywords);
+  assert.deepEqual(
+    keywords,
+    [],
+    "the provider rejects the entire response for any broken bound; limits are enforced locally",
+  );
+  assert.deepEqual(schema.required, ["deepAnalysis", "recommendations"]);
+  assert.equal(schema.additionalProperties, false);
+});
+
+test("extra evidence references and list items are trimmed instead of failing the item", () => {
+  const catalogIds = buildCampaignInsightEvidenceCatalog(analysis).map((item) => item.id);
+  assert.ok(catalogIds.length >= 6, "the fixture should offer at least six evidence ids");
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [{
+        title: "Campaign delivery metrics moved",
+        interpretation: "Several campaign metrics changed between the two reporting periods and merit review.",
+        direction: "neutral",
+        confidence: "low",
+        evidenceRefs: catalogIds.slice(0, 6),
+      }],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.keyDrivers.length, 1);
+  assert.equal(result.deepAnalysis.keyDrivers[0]!.evidence.length, 5);
 });
 
 test("non gpt-oss models never receive reasoning options", async () => {

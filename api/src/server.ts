@@ -19,6 +19,7 @@ import overviewRouter from './routes/overview.routes.js';
 import campaignInsightsRouter from "./routes/campaign-insights.routes.js";
 import aiDecisionEventsRouter from "./routes/ai-decision-events.routes.js";
 import conversionsRouter from './routes/conversions.routes.js';
+import metaPixelCreateRouter from './routes/meta-pixel-create.routes.js';
 
 import userSettingsRouter from "./routes/user-settings.routes.js";
 import billingRouter from "./routes/billing.routes.js";
@@ -136,6 +137,7 @@ app.use(
       callback(null, false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    credentials: true,
     maxAge: 600,
   }),
 );
@@ -199,6 +201,7 @@ app.use("/api/campaign-insights", createLimiter("RATE_LIMIT_AI_PER_MIN", 15));
 app.use("/api/campaign-insights", campaignInsightsRouter);
 app.use("/api/ai-decision-events", aiDecisionEventsRouter);
 app.use("/api/conversions", conversionsRouter);
+app.use("/api/conversions/meta/pixels", metaPixelCreateRouter);
 app.use("/api/user-settings", userSettingsRouter);
 app.use("/api/billing", billingRouter);
 app.use("/api/onboarding", onboardingRouter);

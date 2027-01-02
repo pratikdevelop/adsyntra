@@ -30,9 +30,15 @@ interface SavedOnboardingRun {
   runId: string;
   status: string;
   currentStep?: string;
+  selectedProviders?: string[];
   aiCampaignDraft?: SavedAiCampaignDraft;
   aiCampaignDraftGeneratedAt?: string | null;
   aiCampaignDraftGeneration?: { status?: string; lastError?: string | null };
+  aiCampaignDraftConsumption?: {
+    expectedProviders?: string[];
+    completedAt?: string | null;
+    providers?: Partial<Record<"googleAds" | "metaAds", { status?: string; campaignId?: string | null }>>;
+  };
 }
 
 interface LatestDraftResponse {
@@ -94,9 +100,46 @@ export default function SavedAiCampaignDraftPage() {
   const draft = run?.aiCampaignDraft;
   const blueprint = draft?.blueprint;
   const providers = Object.entries(draft?.providerDrafts?.providers ?? {});
-  const resumeUrl = run
+  const normalizeDraftProvider = (value: string): "googleAds" | "metaAds" | null =>
+    value === "google" || value === "googleAds" ? "googleAds"
+      : value === "meta" || value === "metaAds" ? "metaAds" : null;
+  const expectedProviders = Array.from(new Set(
+    (run?.aiCampaignDraftConsumption?.expectedProviders?.length
+      ? run.aiCampaignDraftConsumption.expectedProviders
+      : run?.selectedProviders ?? providers.map(([key]) => key))
+      .map(normalizeDraftProvider)
+      .filter((key): key is "googleAds" | "metaAds" => key !== null),
+  ));
+  const consumptionProviders = run?.aiCampaignDraftConsumption?.providers ?? {};
+  const availableProviders = expectedProviders.filter((key) => {
+    const providerDraft = draft?.providerDrafts?.providers?.[key];
+    if (!providerDraft) return false;
+    if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED", "PREVIEW_ONLY"].includes(String(providerDraft.status ?? "").toUpperCase())) return false;
+    const status = consumptionProviders[key]?.status;
+    return !status || status === "AVAILABLE";
+  });
+  const allSucceeded = expectedProviders.length > 0 && expectedProviders.every(
+    (key) => consumptionProviders[key]?.status === "SUCCEEDED",
+  );
+  const recoveryCampaignId = expectedProviders
+    .filter((key) => consumptionProviders[key]?.status === "NEEDS_ATTENTION")
+    .map((key) => consumptionProviders[key]?.campaignId)
+    .find((id): id is string => typeof id === "string" && /^[a-fA-F0-9]{24}$/.test(id));
+  const resumeUrl = run && availableProviders.length > 0 && !allSucceeded
     ? `/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(run.runId)}`
-    : "/onboarding/beginner";
+    : recoveryCampaignId
+      ? `/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(recoveryCampaignId)}`
+      : "/dashboard/campaigns/new";
+  const resumeLabel = run && availableProviders.length > 0 && !allSucceeded
+    ? expectedProviders.some((key) => {
+      const status = consumptionProviders[key]?.status;
+      return status === "SUCCEEDED" || status === "NEEDS_ATTENTION";
+    })
+      ? `Continue available providers (${availableProviders.map(label).join(", ")})`
+      : "Continue with AI draft"
+    : recoveryCampaignId
+      ? "Open campaign recovery"
+      : "Create another campaign";
 
   return (
     <main className="min-h-[calc(100vh-5rem)] bg-slate-50 px-4 py-8 text-slate-900 sm:px-6 lg:py-12">
@@ -179,8 +222,13 @@ export default function SavedAiCampaignDraftPage() {
 
               <div className="mt-5 flex flex-wrap gap-3">
                 <Link href={resumeUrl} className="inline-flex rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
-                  Continue with AI draft
+                  {resumeLabel}
                 </Link>
+                {allSucceeded && (
+                  <span className="inline-flex items-center rounded-lg bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-800">
+                    All expected provider campaigns completed
+                  </span>
+                )}
                 <Link href="/dashboard/campaigns" className="inline-flex rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
                   Campaign management
                 </Link>
@@ -194,12 +242,17 @@ export default function SavedAiCampaignDraftPage() {
               </p>
               {providers.length > 0 ? (
                 <div className="mt-4 grid gap-3 md:grid-cols-2">
-                  {providers.map(([provider, item]) => (
+                  {providers.map(([provider, item]) => {
+                    const normalizedKey = normalizeDraftProvider(provider);
+                    const consumptionStatus = normalizedKey
+                      ? consumptionProviders[normalizedKey]?.status
+                      : undefined;
+                    return (
                     <article key={provider} className="rounded-xl border border-slate-200 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-bold text-slate-900">{label(provider)}</h3>
                         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-700">
-                          {label(item.readiness?.state || item.status)}
+                          {label(consumptionStatus || item.readiness?.state || item.status)}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-slate-600">{item.label || item.campaignType || "Campaign configuration"}</p>
@@ -209,7 +262,8 @@ export default function SavedAiCampaignDraftPage() {
                         </ul>
                       ) : <p className="mt-3 text-xs text-slate-500">No additional provider blockers were saved.</p>}
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="mt-3 text-sm text-slate-500">No provider-specific draft was saved with this onboarding run.</p>

@@ -479,7 +479,7 @@ export const googleAdsProvisioningAdapter: ProvisioningAdapter = {
       );
     }
 
-    const customerConnection = await getUserConnection(context.clerkUserId);
+    const customerConnection = await getUserConnection(context.clerkUserId, { includeTokens: false });
     const discoveredAccounts = customerConnection?.providers.googleAds.accounts ?? [];
     const reusableAdvertiser = discoveredAccounts.find((account) => {
       if (!account || typeof account !== "object" || Array.isArray(account)) return false;

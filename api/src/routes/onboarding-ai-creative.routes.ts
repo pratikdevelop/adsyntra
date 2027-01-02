@@ -307,6 +307,10 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
       });
     }
 
+    if (["completed", "failed", "blocked", "provisioning", "partially_completed"].includes(run.status)) {
+      return sendError(res, 409, "This onboarding campaign has already been handed off or progressed to provider creation. Start a new draft to generate another AI creative.");
+    }
+
     const generationState = asRecord(currentDraft.creativeGeneration);
     const retryDelaySeconds = getGroqRetryDelaySeconds(
       generationState.lastError,
@@ -550,6 +554,7 @@ router.post("/runs/:runId/ai-creative", aiCreativeLimiter, async (req: Request, 
     }> = [];
     if (assetRequests.length > 0) {
       const generatedAssets = await generateOnboardingCampaignAssets({
+        userId: clerkUserId,
         prompt,
         productHint: productOrService || undefined,
         businessName: profile.businessName,

@@ -7,6 +7,7 @@ import {
   isRetryableMetaAdSetFailure,
   MetaAdsCampaignCreationError,
   getMetaCityRadiusValidationError,
+  normalizeMetaGeoLocations,
 } from "./campaign-creation.js";
 
 test("Meta Carousel preserves advertiser order and normalizes HTTPS links", () => {
@@ -146,6 +147,31 @@ test("Meta Ad Set retry allows the known pre-request objective ReferenceError on
   assert.equal(isRetryableMetaAdSetFailure("needs_attention", "Creation failed during Creative: objective is not defined"), false);
 });
 
+
+test("rejects country-wide Meta targeting that overlaps a verified city in the same country", () => {
+  assert.throws(
+    () => normalizeMetaGeoLocations({
+      countries: ["IN"],
+      cities: [{ key: "1019761", radius: 17, distance_unit: "kilometer" }],
+      _adSyntraCountryContexts: [{ countryCode: "IN", countryName: "India" }],
+    }, "geo_locations", true),
+    (error: unknown) =>
+      error instanceof MetaAdsCampaignCreationError &&
+      /overlaps: country-wide target\(s\) IN.*Meta rejects overlapping geo targets \(1487756\)/i.test(error.message),
+  );
+});
+
+test("keeps non-overlapping Meta country and foreign city targets", () => {
+  const normalized = normalizeMetaGeoLocations({
+    countries: ["IN"],
+    cities: [{ key: "1019761", radius: 17, distance_unit: "kilometer" }],
+    _adSyntraCountryContexts: [{ countryCode: "AU", countryName: "Australia" }],
+  }, "geo_locations", true);
+
+  assert.deepEqual(normalized.countries, ["IN"]);
+  assert.deepEqual(normalized.cities, [{ key: "1019761", radius: 17, distance_unit: "kilometer" }]);
+  assert.equal("_adSyntraCountryContexts" in normalized, false);
+});
 
 test("Meta city radius validation enforces distance-unit-specific provider bounds", () => {
   assert.equal(getMetaCityRadiusValidationError(17, "kilometer"), null);

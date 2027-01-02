@@ -105,6 +105,8 @@ export function validateCampaignTemplateKeywordAssistanceRequest(
   const existingKeywords = value.existingKeywords === undefined
     ? []
     : normalizeLines(value.existingKeywords, "existingKeywords", 100, 300);
+  const businessContext = normalizeText(value.businessContext ?? "", "businessContext", 2_000);
+  const campaignContext = normalizeText(value.campaignContext ?? "", "campaignContext", 2_000);
 
   if (value.mode === "REFINE_TEMPLATE_KEYWORDS" && sourceKeywords.length === 0) {
     throw new CampaignTemplateKeywordAssistanceValidationError(
@@ -114,17 +116,19 @@ export function validateCampaignTemplateKeywordAssistanceRequest(
   if (
     value.mode === "SUGGEST_MORE_KEYWORDS" &&
     sourceKeywords.length === 0 &&
-    existingKeywords.length === 0
+    existingKeywords.length === 0 &&
+    !businessContext &&
+    !campaignContext
   ) {
     throw new CampaignTemplateKeywordAssistanceValidationError(
-      "Add template or existing keywords before requesting more suggestions.",
+      "Add business or campaign details before requesting AI keyword ideas.",
     );
   }
 
   return {
     mode: value.mode,
-    businessContext: normalizeText(value.businessContext ?? "", "businessContext", 2_000),
-    campaignContext: normalizeText(value.campaignContext ?? "", "campaignContext", 2_000),
+    businessContext,
+    campaignContext,
     sourceKeywords,
     existingKeywords,
   };

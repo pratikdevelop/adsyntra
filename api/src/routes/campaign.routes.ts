@@ -44,6 +44,7 @@ import {
     claimAiCampaignDraftProviders,
     finalizeAiCampaignDraftProviders,
     getAiCampaignDraftOutcomeFromCampaign,
+    isUncertainProviderFailure,
     loadOwnedAiCampaignDraftRun,
     releaseAiCampaignDraftProviders,
     reconcileAiCampaignDraftIdempotencyReplay,
@@ -60,6 +61,7 @@ import {
     createGoogleAdsYouTubeVideoAsset,
     createGoogleAdsImageAsset,
     GoogleAdsCreationError,
+    extractGoogleAdsResourceInventoryFromMutationDetails,
 } from "../googleadsAPI/services/campaign-creation.js";
 import {
     createMetaAdsCampaignForUser,
@@ -111,8 +113,9 @@ import {
     renameCampaign as renameMetaCampaign,
     getMetaAdsCampaignStatus,
     updateMetaAdsStatus,
-    deleteMetaAdsCampaign
-    , updateMetaAdsCampaignConfiguration
+    deleteMetaAdsCampaign,
+    updateMetaAdsCampaignConfiguration,
+    MetaCampaignAccountOwnershipError,
 } from "../metaadsAPI/services/campaign.js";
 import multer from "multer";
 import AssetModel from "../models/asset.model.js";
@@ -159,6 +162,115 @@ import {
 } from "../services/meta-asset-discovery.service.js";
 
 const router = Router();
+
+function buildSavedCampaignExecutionResponse(input: {
+    campaign: any;
+    idempotencyKey: string;
+    aiCampaignDraftConsumption?: unknown;
+}): Record<string, unknown> {
+    const campaign = input.campaign;
+    const platforms = Array.isArray(campaign.platforms) ? campaign.platforms as AdvertisingProvider[] : [];
+    const providers: Record<string, unknown> = {};
+    const successfulProviders: AdvertisingProvider[] = [];
+    const failedProviders: AdvertisingProvider[] = [];
+    let hasRecordedResources = false;
+
+    for (const provider of platforms) {
+        const providerData = campaign.providers?.[provider];
+        const creationStatus = String(providerData?.creationStatus ?? "unknown");
+        const success = creationStatus.toLowerCase() === "created";
+        const resources = Array.isArray(providerData?.resources) ? providerData.resources : [];
+        const partialResources = resources.flatMap((item: unknown) => {
+            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+            const resource = item as Record<string, unknown>;
+            const resourceType = typeof resource.resourceType === "string" ? resource.resourceType : "resource";
+            const resourceIdValue = resource.resourceId ?? resource.id ?? resource.resourceName;
+            const resourceId = typeof resourceIdValue === "string" ? resourceIdValue.trim() : "";
+            if (!resourceId) return [];
+            return [{
+                resourceType,
+                resourceId,
+                ...(typeof resource.resourceName === "string" ? { resourceName: resource.resourceName } : {}),
+                ...(typeof resource.status === "string" ? { status: resource.status } : {}),
+            }];
+        });
+        const createdResources: Record<string, string[]> = {};
+        for (const resource of partialResources) {
+            const key = resource.resourceType;
+            (createdResources[key] ??= []).push(resource.resourceId);
+        }
+        const providerCampaignId = typeof providerData?.providerCampaignId === "string"
+            ? providerData.providerCampaignId
+            : null;
+        if (success) successfulProviders.push(provider);
+        else failedProviders.push(provider);
+        hasRecordedResources ||= Boolean(providerCampaignId || partialResources.length);
+
+        let failedStep: string | undefined;
+        const lastError = typeof providerData?.lastError === "string" ? providerData.lastError : "";
+        if (/during\s+ad\s+set/i.test(lastError)) failedStep = "Ad Set";
+        else if (/during\s+(?:ad\s+)?creative/i.test(lastError)) failedStep = "Ad Creative";
+        else if (/during\s+ad\b/i.test(lastError)) failedStep = "Ad";
+
+        providers[provider] = {
+            success,
+            accountId: providerData?.accountId ?? null,
+            creationStatus,
+            deliveryStatus: providerData?.deliveryStatus ?? "UNKNOWN",
+            ...(providerCampaignId ? { providerCampaignId } : {}),
+            ...(failedStep ? { failedStep } : {}),
+            ...(lastError ? { error: lastError } : {}),
+            ...(typeof providerData?.lastErrorStatusCode === "number"
+                ? { providerStatusCode: providerData.lastErrorStatusCode }
+                : {}),
+            partialResources,
+            createdResources,
+        };
+    }
+
+    const allSucceeded = platforms.length > 0 && successfulProviders.length === platforms.length;
+    const hasFailures = failedProviders.length > 0;
+    const partialSuccess = hasFailures && (
+        successfulProviders.length > 0 || hasRecordedResources
+    );
+    const message = allSucceeded
+        ? "Campaign creation completed successfully on all selected providers."
+        : partialSuccess
+            ? "Campaign request was saved with partial provider creation. Review the saved resource inventory and continue only the missing provider steps."
+            : "Campaign request was saved, but provider creation failed. Review the provider errors before submitting a corrected request.";
+
+    return {
+        success: allSucceeded,
+        partialSuccess,
+        reused: true,
+        idempotencyKey: input.idempotencyKey,
+        message,
+        failedProviders,
+        successfulProviders,
+        campaign: {
+            id: String(campaign._id),
+            name: campaign.name,
+            businessName: campaign.businessName,
+            objective: campaign.objective,
+            platforms,
+            providers: Object.fromEntries(platforms.map((provider) => {
+                const providerData = campaign.providers?.[provider];
+                return [provider, {
+                    accountId: providerData?.accountId ?? null,
+                    creationStatus: providerData?.creationStatus ?? "pending",
+                    deliveryStatus: providerData?.deliveryStatus ?? "UNKNOWN",
+                    providerCampaignId: providerData?.providerCampaignId ?? null,
+                }];
+            })),
+            createdAt: campaign.createdAt,
+        },
+        execution: { validateOnly: false, confirm: true },
+        providers,
+        ...(input.aiCampaignDraftConsumption !== undefined
+            ? { aiCampaignDraftConsumption: input.aiCampaignDraftConsumption }
+            : {}),
+    };
+}
 
 function appendCampaignAudit(
     campaign: any,
@@ -238,15 +350,38 @@ interface ProviderCampaignResult {
 }
 
 function getErrorMessage(error: unknown): string {
-    if (error instanceof Error) {
-        return error.message;
+    const message = error instanceof Error
+        ? error.message
+        : typeof error === "string"
+            ? error
+            : "An unexpected provider error occurred.";
+
+    // Keep provider diagnostics actionable while removing credentials, account
+    // identifiers and request URLs before they reach an API response.
+    const sanitized = message
+        .replace(/(access[_ -]?token|refresh[_ -]?token|client[_ -]?secret)(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[redacted]")
+        .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+        .replace(/\bya29\.[A-Za-z0-9._-]+\b/g, "[redacted credential]")
+        .replace(/\bEAA[A-Za-z0-9]+\b/g, "[redacted credential]")
+        .replace(/customers\/\d+/gi, "customers/[redacted]")
+        .replace(/\bact_\d+\b/gi, "act_[redacted]")
+        .replace(/https?:\/\/[^\s"'<>]+/gi, "[provider URL]")
+        .replace(/fbtrace_id[=: ]+[A-Za-z0-9_-]+/gi, "fbtrace_id=[redacted]")
+        .trim();
+
+    if (!sanitized) {
+        return "The advertising provider could not complete the request. Check the selected account and permissions, then try again.";
     }
 
-    if (typeof error === "string") {
-        return error;
-    }
+    // Keep useful Google error messages, enum codes and field paths intact.
+    return sanitized.length > 1800 ? sanitized.slice(0, 1797) + "..." : sanitized;
+}
 
-    return "An unexpected provider error occurred.";
+function safeCampaignErrorMetadata(error: unknown): { errorName: string; message: string } {
+    return {
+        errorName: error instanceof Error ? error.name : typeof error,
+        message: getErrorMessage(error),
+    };
 }
 
 function isRecord(
@@ -377,7 +512,7 @@ async function findExistingMetaAdForSavedSetup(
     } catch (error) {
         throw new MetaAdsCampaignCreationError(
             "AdSyntra could not verify the existing Ads in Meta Ads Manager. No new Ad was created. " +
-                (error instanceof Error ? error.message : "Meta Ads lookup failed."),
+                getErrorMessage(error),
             502,
         );
     }
@@ -1846,7 +1981,7 @@ async function revalidateMetaAdvertisableApplicationForAccount(
     } catch (error) {
         throw new CampaignRequestValidationError(
             error instanceof Error
-                ? `Unable to revalidate the selected Meta application for this Ad Account: ${error.message}`
+                ? `Unable to revalidate the selected Meta application for this Ad Account: ${getErrorMessage(error)}`
                 : "Unable to revalidate the selected Meta application for this Ad Account.",
         );
     }
@@ -1884,7 +2019,7 @@ async function resolveMetaMessagingDestinationForCreative(
     try {
         discovery = await listMetaMessagingDestinationsForPage(userId, pageId);
     } catch (error) {
-        throw new CampaignRequestValidationError(error instanceof Error ? error.message : "Unable to revalidate the selected Meta messaging identity.");
+        throw new CampaignRequestValidationError(getErrorMessage(error));
     }
 
     const selected = discovery.destinations.find((destination) =>
@@ -2710,7 +2845,56 @@ const mergeGoogleCampaigns = (
 
             providerCampaignType:
                 googleProvider?.providerCampaignType ?? null,
+            applicationCampaignId: String(saved._id),
+            providerCreationStatus: googleProvider?.creationStatus ?? "created",
+            providerLastError: googleProvider?.lastError ?? null,
+            providerResources: Array.isArray(googleProvider?.resources) ? googleProvider.resources : [],
+            providerDeliveryStatus: googleProvider?.deliveryStatus ?? "UNKNOWN",
 
+            source: "platform",
+        };
+    });
+};
+
+const mergeMetaCampaigns = (
+    apiCampaigns: any[],
+    savedCampaigns: any[],
+    accountId: string,
+) => {
+    const normalizedAccountId = normalizeMetaAccountId(accountId);
+    const savedCampaignMap = new Map<string, any>();
+
+    for (const saved of savedCampaigns) {
+        const metaProvider = saved.providers?.metaAds;
+        if (!metaProvider) continue;
+        if (normalizeMetaAccountId(metaProvider.accountId) !== normalizedAccountId) continue;
+        const campaignId = typeof metaProvider.providerCampaignId === "string"
+            ? metaProvider.providerCampaignId.trim()
+            : "";
+        if (campaignId) savedCampaignMap.set(campaignId, saved);
+    }
+
+    return apiCampaigns.map((apiCampaign) => {
+        const apiCampaignId = typeof apiCampaign?.id === "string"
+            ? apiCampaign.id.trim()
+            : String(apiCampaign?.id ?? "").trim();
+        const saved = savedCampaignMap.get(apiCampaignId);
+        const metaProvider = saved?.providers?.metaAds;
+
+        if (!saved) return { ...apiCampaign, source: "external" };
+
+        return {
+            ...apiCampaign,
+            objective: saved.objective ?? metaProvider?.providerObjective ?? apiCampaign.objective,
+            businessName: saved.businessName ?? null,
+            websiteUrl: saved.websiteUrl ?? null,
+            description: saved.description ?? null,
+            providerCampaignType: metaProvider?.providerCampaignType ?? null,
+            applicationCampaignId: String(saved._id),
+            providerCreationStatus: metaProvider?.creationStatus ?? "created",
+            providerLastError: metaProvider?.lastError ?? null,
+            providerResources: Array.isArray(metaProvider?.resources) ? metaProvider.resources : [],
+            providerDeliveryStatus: metaProvider?.deliveryStatus ?? "UNKNOWN",
             source: "platform",
         };
     });
@@ -3175,33 +3359,35 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                             );
                         }
                     }
-                    await reconcileAiCampaignDraftIdempotencyReplay({
-                        runId: request.onboardingRunId,
-                        clerkUserId: userId,
-                        requestId: idempotencyKey,
-                        campaignId: String(existing._id),
-                        platforms: existing.platforms,
-                        providers: existing.providers,
+                    const providerWorkPending = existing.platforms.some((provider: AdvertisingProvider) => {
+                        const status = String(existing.providers?.[provider]?.creationStatus ?? "").toLowerCase();
+                        return status === "pending" || status.endsWith("_in_progress");
                     });
+                    if (!providerWorkPending) {
+                        await reconcileAiCampaignDraftIdempotencyReplay({
+                            runId: request.onboardingRunId,
+                            clerkUserId: userId,
+                            requestId: idempotencyKey,
+                            campaignId: String(existing._id),
+                            platforms: existing.platforms,
+                            providers: existing.providers,
+                        });
+                    }
                     const reconciledRun = await loadOwnedAiCampaignDraftRun(
                         request.onboardingRunId,
                         userId,
                     );
-                    return res.status(200).json({
-                        success: true,
-                        reused: true,
+                    return res.status(200).json(buildSavedCampaignExecutionResponse({
+                        campaign: existing,
                         idempotencyKey,
-                        data: existing,
                         aiCampaignDraftConsumption:
                             reconciledRun?.aiCampaignDraftConsumption ?? null,
-                    });
+                    }));
                 }
-                return res.status(200).json({
-                    success: true,
-                    reused: true,
+                return res.status(200).json(buildSavedCampaignExecutionResponse({
+                    campaign: existing,
                     idempotencyKey,
-                    data: existing,
-                });
+                }));
             }
         }
 
@@ -3293,6 +3479,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
         // ==========================================
 
         const providerResults: Record<string, unknown> = {};
+        const providerDiagnostics: Record<string, unknown> = {};
 
         // ==========================================
         // GOOGLE ADS SEARCH CAMPAIGN EXECUTION
@@ -5158,7 +5345,13 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     details?: unknown;
                     providerErrorClass?: unknown;
                     retryAfterSeconds?: unknown;
+                    providerDiagnostics?: unknown;
                 };
+                const verifiedMutationResources =
+                    extractGoogleAdsResourceInventoryFromMutationDetails(
+                        googleError.details,
+                        googleRequest?.accountId ?? "",
+                    );
 
                 const providerStatusCode =
                     typeof googleError.statusCode === "number"
@@ -5167,8 +5360,9 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                             ? 400
                             : 502;
 
-                const providerErrorDetails =
-                    googleError.details ?? null;
+                if (isRecord(googleError.providerDiagnostics)) {
+                    providerDiagnostics.googleAds = googleError.providerDiagnostics;
+                }
                 if (typeof googleError.retryAfterSeconds === "number") {
                     res.setHeader("Retry-After", String(Math.ceil(googleError.retryAfterSeconds)));
                 }
@@ -5262,19 +5456,87 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                         ];
                     }
 
-                    googleProvider.creationStatus = "failed";
+                    // Persist server-assigned resources present in verified mutation
+                    // Result objects, even when the overall response is incomplete.
+                    const currentGoogleResources = Array.isArray(googleProvider.resources)
+                        ? [...googleProvider.resources]
+                        : [];
+                    const knownMutationResourceNames = new Set(
+                        currentGoogleResources
+                            .map((resource: any) => resource?.resourceName)
+                            .filter((value: unknown): value is string => typeof value === "string"),
+                    );
+                    for (const resource of verifiedMutationResources) {
+                        if (!knownMutationResourceNames.has(resource.resourceName)) {
+                            currentGoogleResources.push({
+                                resourceType: resource.resourceType,
+                                resourceId: resource.resourceId,
+                                resourceName: resource.resourceName,
+                            });
+                            knownMutationResourceNames.add(resource.resourceName);
+                        }
+                    }
+                    googleProvider.resources = currentGoogleResources;
+
+                    const createdCampaignResource = verifiedMutationResources.find(
+                        (resource) => resource.resourceType === "campaign",
+                    );
+                    if (createdCampaignResource) {
+                        googleProvider.providerCampaignResourceName =
+                            googleProvider.providerCampaignResourceName ?? createdCampaignResource.resourceName;
+                        googleProvider.providerCampaignId =
+                            googleProvider.providerCampaignId ?? createdCampaignResource.resourceId;
+                    }
+
+                    const hasUploadedGoogleResources =
+                        uploadedGoogleDisplayAssets.length > 0 ||
+                        uploadedGooglePmaxAssets.length > 0 ||
+                        uploadedGoogleDemandGenAssets.length > 0 ||
+                        verifiedMutationResources.length > 0 ||
+                        Boolean(googleProvider.providerCampaignId) ||
+                        Boolean(googleProvider.providerCampaignResourceName) ||
+                        Boolean(Array.isArray(googleProvider.resources) && googleProvider.resources.length > 0);
+                    const knownGooglePreMutationFailure =
+                        error instanceof CampaignRequestValidationError;
+                    const ambiguousGoogleOutcome =
+                        !knownGooglePreMutationFailure &&
+                        (isUncertainProviderFailure(providerStatusCode, message) ||
+                            typeof googleError.statusCode !== "number");
+                    const googleFailureStatus = ambiguousGoogleOutcome
+                        ? "needs_attention"
+                        : hasUploadedGoogleResources
+                            ? "partial"
+                            : "failed";
+
+                    googleProvider.creationStatus = googleFailureStatus;
                     googleProvider.lastError = message;
                     googleProvider.lastErrorStatusCode = providerStatusCode;
+                    googleProvider.lastSyncedAt =
+                        hasUploadedGoogleResources || ambiguousGoogleOutcome
+                            ? new Date()
+                            : googleProvider.lastSyncedAt ?? null;
 
                     campaign.markModified("providers.googleAds");
 
                     await campaign.save();
                 }
 
+                const reportedGoogleFailureStatus = googleProvider?.creationStatus
+                    ?? (error instanceof CampaignRequestValidationError
+                        ? "failed"
+                        : isUncertainProviderFailure(providerStatusCode, message) ||
+                            typeof googleError.statusCode !== "number"
+                            ? "needs_attention"
+                            : (uploadedGoogleDisplayAssets.length > 0 ||
+                                uploadedGooglePmaxAssets.length > 0 ||
+                                uploadedGoogleDemandGenAssets.length > 0)
+                                ? "partial"
+                                : "failed");
+
                 providerResults[`googleAds`] = {
                     success: false,
                     accountId: googleRequest?.accountId ?? null,
-                    creationStatus: "failed",
+                    creationStatus: reportedGoogleFailureStatus,
                     error: message,
                     providerStatusCode,
                     ...(typeof googleError.providerErrorClass === "string"
@@ -5283,7 +5545,28 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     ...(typeof googleError.retryAfterSeconds === "number"
                         ? { retryAfterSeconds: googleError.retryAfterSeconds }
                         : {}),
-                    providerErrorDetails,
+                    partialResources: [
+                        ...verifiedMutationResources.map((resource) => ({
+                            resourceType: resource.resourceType,
+                            resourceId: resource.resourceId,
+                            resourceName: resource.resourceName,
+                        })),
+                        ...uploadedGoogleDisplayAssets.map((asset) => ({
+                            resourceType: "imageAsset",
+                            resourceId: asset.resourceId ?? asset.resourceName,
+                            resourceName: asset.resourceName,
+                        })),
+                        ...uploadedGooglePmaxAssets.map((asset) => ({
+                            resourceType: asset.fieldType === "YOUTUBE_VIDEO" ? "youtubeVideoAsset" : "imageAsset",
+                            resourceId: asset.resourceId ?? asset.resourceName,
+                            resourceName: asset.resourceName,
+                        })),
+                        ...uploadedGoogleDemandGenAssets.map((asset) => ({
+                            resourceType: asset.role === "YOUTUBE_VIDEO" ? "youtubeVideoAsset" : "imageAsset",
+                            resourceId: asset.resourceId ?? asset.resourceName,
+                            resourceName: asset.resourceName,
+                        })),
+                    ],
                     uploadedImageAssets: uploadedGoogleDisplayAssets,
                     uploadedPmaxAssets: uploadedGooglePmaxAssets,
                     uploadedDemandGenAssets: uploadedGoogleDemandGenAssets,
@@ -6196,7 +6479,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                 };
             } catch (error) {
                 const message = getErrorMessage(error);
-                console.log("errorDetails", error)
+                // Raw provider payloads are intentionally not logged.
                 const errorDetails: any =
                     error instanceof MetaAdsCampaignCreationError &&
                         isRecord(error.details)
@@ -6286,29 +6569,67 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                 const ambiguousMetaOutcome =
                     !knownPreMutationFailure &&
                     (!(error instanceof MetaAdsCampaignCreationError) ||
-                        error.statusCode >= 500);
+                        isUncertainProviderFailure(error.statusCode, message));
+                if (metaProvider) {
+                    for (const resource of partialResources) {
+                        if (resource.resourceId) {
+                            upsertMetaCampaignResource(
+                                metaProvider,
+                                resource.resourceType as MetaCampaignResourceType,
+                                resource.resourceId,
+                            );
+                        }
+                    }
+                }
+                const savedMetaResources = metaProvider && Array.isArray(metaProvider.resources)
+                    ? metaProvider.resources
+                    : partialResources;
+                const mergedCampaignResource = savedMetaResources.find((item: unknown) =>
+                    isRecord(item) &&
+                    normalizeMetaCampaignResourceType(item.resourceType) === "campaign" &&
+                    typeof (item.resourceId ?? item.id) === "string" &&
+                    String(item.resourceId ?? item.id).trim().length > 0,
+                );
+                const mergedCampaignId =
+                    campaignId ??
+                    metaProvider?.providerCampaignId ??
+                    (isRecord(mergedCampaignResource)
+                        ? String(mergedCampaignResource.resourceId ?? mergedCampaignResource.id).trim()
+                        : null) ??
+                    null;
+                const hasAnyMetaResources = savedMetaResources.length > 0 || Boolean(mergedCampaignId);
                 const metaFailureStatus = ambiguousMetaOutcome
                     ? "needs_attention"
-                    : partialResources.length > 0
+                    : hasAnyMetaResources
                         ? "partial"
                         : "failed";
 
                 if (metaProvider) {
                     metaProvider.creationStatus = metaFailureStatus;
 
-                    metaProvider.providerCampaignId = campaignId ?? metaProvider.providerCampaignId ?? null;
+                    metaProvider.providerCampaignId = mergedCampaignId;
                     metaProvider.providerStatus = metaProvider.providerCampaignId ? "PAUSED" : null;
                     metaProvider.deliveryStatus = "PAUSED";
-                    metaProvider.resources = partialResources;
                     metaProvider.lastError = message;
                     metaProvider.lastErrorStatusCode = providerStatusCode;
 
                     metaProvider.lastSyncedAt =
-                        partialResources.length > 0 || ambiguousMetaOutcome ? new Date() : null;
+                        hasAnyMetaResources || ambiguousMetaOutcome
+                            ? new Date()
+                            : metaProvider.lastSyncedAt ?? null;
 
                     campaign.markModified("providers.metaAds");
                     await campaign.save();
                 }
+
+                const reportedPartialResources = savedMetaResources.flatMap((item: unknown) => {
+                    if (!isRecord(item)) return [];
+                    const resourceType = typeof item.resourceType === "string" ? item.resourceType : "resource";
+                    const resourceId = typeof (item.resourceId ?? item.id) === "string"
+                        ? String(item.resourceId ?? item.id).trim()
+                        : "";
+                    return resourceId ? [{ resourceType, resourceId }] : [];
+                });
 
                 providerResults.metaAds = {
                     success: false,
@@ -6330,9 +6651,8 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                         : "NOT_PRECHECKED",
                     metaErrorSubcode,
                     error: message,
-                    partialResources,
+                    partialResources: reportedPartialResources,
                     providerStatusCode,
-                    providerErrorDetails,
                 };
             }
         }
@@ -6380,7 +6700,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
             aiCampaignDraftConsumption =
                 updatedRun?.aiCampaignDraftConsumption ?? null;
         }
-        console.log("providerResults", providerResults)
+        // Provider results are returned to the authenticated caller, not logged.
         const failedProviders = selectedProviderResults
             .filter((item: any) => !item.success)
             .map((item: any) => item.provider);
@@ -6454,6 +6774,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
 
             execution,
             providers: providerResults,
+            ...(Object.keys(providerDiagnostics).length > 0 ? { providerDiagnostics } : {}),
             ...(request.onboardingRunId
                 ? { aiCampaignDraftConsumption }
                 : {}),
@@ -6463,25 +6784,25 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
         if (error instanceof AiCampaignDraftConsumptionError) {
             return res.status(error.statusCode).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
         if (error instanceof CampaignRequestValidationError) {
             return res.status(400).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
             });
         }
 
         if (error instanceof MetaCampaignPrerequisiteError) {
             return res.status(error.statusCode).json({
                 success: false,
-                message: error.message,
+                message: getErrorMessage(error),
                 code: "META_CAMPAIGN_PREREQUISITE_FAILED",
             });
         }
 
-        console.error("Create campaign request error:", error);
+        console.error("Create campaign request failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -6489,6 +6810,73 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
         });
     }
 });
+
+router.get(
+    "/idempotency/:key",
+    requireCampaignAuthMiddleware,
+    async (req: Request, res: Response) => {
+        try {
+            const { userId } = getAuth(req);
+            if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
+            const idempotencyKey = String(req.params.key ?? "").trim();
+            if (!idempotencyKey || idempotencyKey.length > 200) {
+                return res.status(400).json({ success: false, message: "Invalid campaign request key." });
+            }
+
+            const campaign = await CampaignModel.findOne({
+                ownerUserId: userId,
+                idempotencyKey,
+            }).lean().exec();
+            if (!campaign) {
+                return res.status(404).json({
+                    success: false,
+                    code: "CAMPAIGN_IDEMPOTENCY_NOT_FOUND",
+                    message: "No saved campaign record exists for this request yet.",
+                });
+            }
+
+            let aiCampaignDraftConsumption: unknown = undefined;
+            const onboardingRunId = typeof campaign.onboardingRunId === "string"
+                ? campaign.onboardingRunId
+                : campaign.onboardingRunId ? String(campaign.onboardingRunId) : "";
+            if (onboardingRunId) {
+                let run = await loadOwnedAiCampaignDraftRun(onboardingRunId, userId);
+                const providerWorkPending = (campaign.platforms ?? []).some((provider: AdvertisingProvider) => {
+                    const status = String(campaign.providers?.[provider]?.creationStatus ?? "").toLowerCase();
+                    return status === "pending" || status.endsWith("_in_progress");
+                });
+                if (run && !providerWorkPending) {
+                    await reconcileAiCampaignDraftIdempotencyReplay({
+                        runId: onboardingRunId,
+                        clerkUserId: userId,
+                        requestId: idempotencyKey,
+                        campaignId: String(campaign._id),
+                        platforms: campaign.platforms,
+                        providers: campaign.providers,
+                    });
+                    run = await loadOwnedAiCampaignDraftRun(onboardingRunId, userId);
+                }
+                aiCampaignDraftConsumption = run?.aiCampaignDraftConsumption ?? null;
+            }
+
+            res.setHeader("Cache-Control", "private, no-store");
+            return res.status(200).json(buildSavedCampaignExecutionResponse({
+                campaign,
+                idempotencyKey,
+                ...(aiCampaignDraftConsumption !== undefined ? { aiCampaignDraftConsumption } : {}),
+            }));
+        } catch (error) {
+            if (error instanceof AiCampaignDraftConsumptionError) {
+                return res.status(error.statusCode).json({ success: false, message: error.message });
+            }
+            console.error("Campaign idempotency lookup failed:", getErrorMessage(error));
+            return res.status(500).json({
+                success: false,
+                message: "Unable to check the saved campaign request.",
+            });
+        }
+    },
+);
 
 router.get(
     "/:campaignId/recovery",
@@ -6502,15 +6890,156 @@ router.get(
             }
             const campaign = await CampaignModel.findOne({ _id: campaignId, ownerUserId: userId }).lean();
             if (!campaign) return res.status(404).json({ success: false, message: "Campaign was not found." });
+
+            const onboardingRunId = typeof campaign.onboardingRunId === "string"
+                ? campaign.onboardingRunId
+                : campaign.onboardingRunId ? String(campaign.onboardingRunId) : "";
+            const onboardingRun = onboardingRunId
+                ? await OnboardingRunModel.findOne({ _id: onboardingRunId, clerkUserId: userId })
+                    .select("aiCampaignDraftConsumption aiCampaignDraft.blueprint")
+                    .lean()
+                    .exec()
+                : null;
+            const aiCampaignDraftConsumption = onboardingRun?.aiCampaignDraftConsumption ?? null;
+            const summarizeProvider = (provider: string, providerData: any) => {
+                const providerResources = Array.isArray(providerData?.resources)
+                    ? providerData.resources.flatMap((item: unknown) => {
+                        if (!isRecord(item)) return [];
+                        const resourceType = typeof item.resourceType === "string" ? item.resourceType : "resource";
+                        const resourceIdValue = item.resourceId ?? item.id ?? item.resourceName;
+                        if (typeof resourceIdValue !== "string" || !resourceIdValue.trim()) return [];
+                        return [{
+                            resourceType,
+                            resourceId: resourceIdValue.trim(),
+                            ...(typeof item.resourceName === "string" ? { resourceName: item.resourceName } : {}),
+                            ...(typeof item.status === "string" ? { status: item.status } : {}),
+                        }];
+                    })
+                    : [];
+                const creationStatus = String(providerData?.creationStatus ?? "unknown");
+                const lastErrorStatusCode = typeof providerData?.lastErrorStatusCode === "number"
+                    ? providerData.lastErrorStatusCode
+                    : null;
+                const consumptionStatus = aiCampaignDraftConsumption?.providers?.[provider]?.status ?? null;
+                const providerCampaignId = typeof providerData?.providerCampaignId === "string"
+                    ? providerData.providerCampaignId
+                    : null;
+                const providerCampaignResourceName = typeof providerData?.providerCampaignResourceName === "string"
+                    ? providerData.providerCampaignResourceName
+                    : null;
+                const lastError = typeof providerData?.lastError === "string" ? providerData.lastError : null;
+                const hasRemoteResources = Boolean(providerCampaignId || providerCampaignResourceName || providerResources.length);
+                const safeToResume = consumptionStatus === "AVAILABLE"
+                    && !hasRemoteResources
+                    && lastErrorStatusCode !== null
+                    && lastErrorStatusCode >= 400
+                    && lastErrorStatusCode < 500
+                    && !isUncertainProviderFailure(lastErrorStatusCode, lastError);
+                const needsAttention = ["pending", "partial", "needs_attention"].includes(creationStatus.toLowerCase())
+                    || creationStatus.toLowerCase().endsWith("_in_progress")
+                    || (creationStatus.toLowerCase() === "failed" && !safeToResume)
+                    || ["meta_creation_in_progress", "meta_resume_in_progress", "adset_retry_in_progress", "creative_retry_in_progress", "ad_retry_in_progress"].includes(creationStatus);
+                return {
+                    provider,
+                    platformLabel: provider === "googleAds" ? "Google Ads" : "Meta Ads",
+                    accountId: typeof providerData?.accountId === "string" ? providerData.accountId : null,
+                    creationStatus,
+                    deliveryStatus: typeof providerData?.deliveryStatus === "string" ? providerData.deliveryStatus : "UNKNOWN",
+                    providerCampaignId,
+                    providerCampaignResourceName,
+                    lastError,
+                    lastErrorStatusCode,
+                    consumptionStatus,
+                    hasRemoteResources,
+                    needsAttention,
+                    resources: providerResources,
+                };
+            };
+            const providerSummaries = Object.entries(campaign.providers ?? {}).map(([provider, providerData]) =>
+                summarizeProvider(provider, providerData),
+            );
             const meta = campaign.providers?.metaAds;
-            if (!meta) return res.status(409).json({ success: false, message: "This campaign has no Meta Ads recovery step." });
+            if (!meta) {
+                const google = campaign.providers?.googleAds;
+                if (!google) {
+                    return res.status(409).json({ success: false, message: "This campaign has no provider recovery record." });
+                }
+                const googleSummary = summarizeProvider("googleAds", google);
+                const googleComplete = googleSummary.creationStatus.toLowerCase() === "created";
+                const googleValidated = googleSummary.creationStatus.toLowerCase() === "validated";
+                const googleSafeToResume = googleSummary.consumptionStatus === "AVAILABLE"
+                    && !googleSummary.hasRemoteResources
+                    && googleSummary.lastErrorStatusCode !== null
+                    && googleSummary.lastErrorStatusCode >= 400
+                    && googleSummary.lastErrorStatusCode < 500
+                    && !isUncertainProviderFailure(googleSummary.lastErrorStatusCode, googleSummary.lastError);
+                const failedStep = googleComplete ? "Complete"
+                    : googleValidated ? "Validation complete"
+                    : googleSafeToResume ? "Safe to resume"
+                    : "Needs reconciliation";
+                const message = googleComplete
+                    ? "Google Ads campaign creation is recorded as complete. The resources remain in their saved provider state."
+                    : googleValidated
+                        ? "Google Ads validation completed without creating provider resources. Return to the builder to run a confirmed live request."
+                        : googleSafeToResume
+                            ? "Google Ads rejected the request before creating provider resources. The saved AI draft remains available; correct the provider settings and continue the Google Ads branch. No existing Google campaign will be replayed."
+                            : "Google Ads creation needs review. AdSyntra records the confirmed resources below, but does not have a safe automatic Google Ads retry flow. Check this exact account in Google Ads before attempting any new creation; do not replay the original request while the outcome is uncertain.";
+                res.setHeader("Cache-Control", "private, no-store");
+                return res.status(200).json({
+                    success: true,
+                    recovery: {
+                        campaignName: campaign.name,
+                        provider: "googleAds",
+                        platformLabel: "Google Ads",
+                        failedStep,
+                        status: googleSummary.creationStatus,
+                        deliveryStatus: googleSummary.deliveryStatus,
+                        message,
+                        retryCount: 0,
+                        retryLimit: null,
+                        retryAllowed: false,
+                        providerSummary: googleSummary,
+                        onboardingRunId: onboardingRunId || null,
+                        hasSavedAiDraft: Boolean(onboardingRun?.aiCampaignDraft?.blueprint),
+                        otherProviders: providerSummaries.filter((item) => item.provider !== "googleAds"),
+                        aiCampaignDraftConsumption,
+                        // Keep the shared response shape safe for the Meta form's
+                        // initial state loader; Google recovery itself is read-only.
+                        creativeSettings: {
+                            name: "",
+                            pageId: "",
+                            instagramActorId: "",
+                            format: "",
+                            destinationType: "",
+                            existingPostId: "",
+                            primaryText: "",
+                            headline: "",
+                            description: "",
+                            imageUrl: "",
+                            destinationUrl: "",
+                            callToAction: "",
+                        },
+                        settings: {
+                            name: "",
+                            budgetLevel: "CAMPAIGN",
+                            dailyBudgetAmount: null,
+                            lifetimeBudgetAmount: null,
+                            startTime: "",
+                            endTime: "",
+                            optimizationGoal: "",
+                            billingEvent: "",
+                            targeting: {},
+                        },
+                        availableBillingEvents: [],
+                    },
+                });
+            }
             const config = isRecord(meta.configuration) ? meta.configuration : {};
             const adSet = isRecord(config.adSet) ? config.adSet : {};
             const campaignConfig = isRecord(config.campaign) ? config.campaign : {};
             const ad = isRecord(config.ad) ? config.ad : {};
             const creative = isRecord(config.creative) ? config.creative
                 : isRecord(ad.creativeDraft) ? ad.creativeDraft : {};
-            const lastError = String(meta.lastError ?? "");
             const resources = Array.isArray(meta.resources) ? meta.resources : [];
             const hasResource = (type: string) => resources.some((item: unknown) => {
                 if (!isRecord(item)) return false;
@@ -6520,14 +7049,31 @@ router.get(
             const hasAdSet = hasResource("adset");
             const hasCreative = hasResource("creative");
             const hasAd = hasResource("ad");
-            const hasCampaign = Boolean(meta.providerCampaignId?.trim()) || hasResource("campaign");
-            const failedStep = hasCampaign && hasAdSet && hasCreative && hasAd ? "Complete"
+            const hasCampaignResource = hasResource("campaign");
+            const storedCampaignId = typeof meta.providerCampaignId === "string" ? meta.providerCampaignId.trim() : "";
+            const hasCampaign = Boolean(storedCampaignId) || hasCampaignResource;
+            const campaignResource = resources.find((item: unknown) =>
+                isRecord(item) &&
+                String(item.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase() === "campaign",
+            );
+            const campaignResourceId = isRecord(campaignResource)
+                ? String(campaignResource.resourceId ?? campaignResource.id ?? "").trim()
+                : "";
+            const campaignIdConflict = Boolean(storedCampaignId && campaignResourceId && storedCampaignId !== campaignResourceId);
+            const resourceInventoryConsistent = !campaignIdConflict
+                && (!hasAdSet || hasCampaign)
+                && (!hasCreative || hasAdSet)
+                && (!hasAd || hasCreative);
+            const failedStep = !resourceInventoryConsistent ? "Needs reconciliation"
+                : hasCampaign && hasAdSet && hasCreative && hasAd ? "Complete"
                 : hasCampaign && hasAdSet && hasCreative && !hasAd ? "Ad"
-                : /during\s+creative/i.test(lastError) || (!lastError && hasAdSet && !hasCreative) ? "Ad Creative"
-                : /during\s+ad set/i.test(lastError) || (hasCampaign && !hasAdSet) ? "Ad Set"
-                : /during\s+ad\b/i.test(lastError) ? "Ad"
+                : hasCampaign && hasAdSet && !hasCreative && !hasAd ? "Ad Creative"
+                : hasCampaign && !hasAdSet && !hasCreative && !hasAd ? "Ad Set"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
+            const metaNeedsReconciliation = ["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(meta.creationStatus ?? "").toLowerCase(),
+            );
             const recoveryCampaignObjective =
                 typeof campaignConfig.objective === "string" && campaignConfig.objective.trim()
                     ? campaignConfig.objective.trim()
@@ -6563,18 +7109,27 @@ router.get(
                 Number.isFinite(lastSyncedAtMillis) &&
                 Date.now() - lastSyncedAtMillis >= 2 * 60 * 1000;
             const retryableMissingAdNow =
-                failedStep === "Ad" && hasCampaign && hasAdSet && hasCreative && !hasAd &&
+                !metaNeedsReconciliation &&
+                resourceInventoryConsistent && failedStep === "Ad" && hasCampaign && hasAdSet && hasCreative && !hasAd &&
                 (meta.creationStatus !== "ad_retry_in_progress" || staleAdRetry);
             const retryableMissingAdSetNow =
-                failedStep === "Ad Set" && hasCampaign && !hasAdSet &&
+                !metaNeedsReconciliation &&
+                resourceInventoryConsistent && failedStep === "Ad Set" && hasCampaign && !hasAdSet &&
                 (meta.creationStatus !== "adset_retry_in_progress" || staleAdSetRetry);
             const retryableMissingCreativeNow =
-                failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
+                !metaNeedsReconciliation &&
+                resourceInventoryConsistent && failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
                 !hasCreative && !hasResource("ad") &&
                 (meta.creationStatus !== "creative_retry_in_progress" || staleCreativeRetry);
+            const otherProviders = providerSummaries.filter((item) => item.provider !== "metaAds");
+            const otherProviderNeedsAttention = otherProviders.some((item) => item.needsAttention);
             const adDeliveryStatus = String(meta.deliveryStatus ?? "UNKNOWN");
-            const humanMessage = failedStep === "Complete"
-                ? "The Meta Campaign, Ad Set, Creative and Ad are recorded in AdSyntra. Current Ad delivery status in Meta: " + adDeliveryStatus + ". AdSyntra did not change the Ad's delivery status."
+            const humanMessage = metaNeedsReconciliation
+                ? "Meta may have processed the previous request, but AdSyntra could not confirm and save the resulting resource ID. Do not retry this step yet. Verify the selected Meta account and resource inventory in Ads Manager first."
+                : failedStep === "Complete"
+                    ? otherProviderNeedsAttention
+                        ? "The Meta Campaign, Ad Set, Creative and Ad are recorded in AdSyntra (delivery status: " + adDeliveryStatus + "). However, another provider on this campaign still needs attention — review the provider resource inventory below."
+                        : "The Meta Campaign, Ad Set, Creative and Ad are recorded in AdSyntra. Current Ad delivery status in Meta: " + adDeliveryStatus + ". AdSyntra did not change the Ad's delivery status."
                 : staleCreativeRetry || staleAdSetRetry || staleAdRetry
                     ? "The previous retry appears to have stalled. The already-created Meta resources were preserved. You can retry the missing resource."
                     : failedStep === "Ad Set"
@@ -6583,7 +7138,9 @@ router.get(
                         ? "The Meta campaign and Ad Set are saved, but the Ad Creative is missing. Review the creative settings below and retry only the Creative."
                         : failedStep === "Ad"
                             ? "The Meta Campaign, Ad Set and Creative are saved. Only the Ad is missing; create it using the saved resources."
-                            : "This Meta campaign needs attention before its remaining setup can continue.";
+                            : failedStep === "Needs reconciliation"
+                    ? "The saved Meta resource IDs are inconsistent. Do not retry any resource until the Campaign, Ad Set, Creative and Ad IDs have been checked against Meta Ads Manager."
+                    : "This Meta campaign needs attention before its remaining setup can continue.";
             return res.json({
                 success: true,
                 recovery: {
@@ -6599,9 +7156,19 @@ router.get(
                     // No retry-count or historical-error restriction. The missing
                     // resource and current in-flight state are checked above.
                     retryAllowed: retryableMissingAdSetNow || retryableMissingCreativeNow || retryableMissingAdNow,
+                    providerSummary: summarizeProvider("metaAds", meta),
+                    onboardingRunId: onboardingRunId || null,
+                    hasSavedAiDraft: Boolean(onboardingRun?.aiCampaignDraft?.blueprint),
+                    otherProviders: providerSummaries.filter((item) => item.provider !== "metaAds"),
+                    aiCampaignDraftConsumption,
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
                         pageId: typeof creative.pageId === "string" ? creative.pageId : "",
+                        instagramActorId: typeof creative.instagramActorId === "string"
+                            ? creative.instagramActorId
+                            : typeof creative.instagram_actor_id === "string"
+                                ? creative.instagram_actor_id
+                                : "",
                         format: String(creative.format ?? creative.creativeFormat ?? "SINGLE_IMAGE"),
                         destinationType: isRecord(creative.destination)
                             ? String(creative.destination.type ?? "WEBSITE")
@@ -6818,6 +7385,16 @@ router.post(
                     success: false,
                     errorCode: "META_ADSET_RETRY_ALREADY_IN_PROGRESS",
                     message: "An Ad Set retry is still running. Refresh recovery after it finishes.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
+            if (["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(metaProvider.creationStatus ?? "").toLowerCase(),
+            )) {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
+                    message: "The previous Meta operation has an uncertain outcome. Verify the Ad Set in Meta Ads Manager before retrying; AdSyntra will not risk creating a duplicate.",
                     creationStatus: metaProvider.creationStatus,
                 });
             }
@@ -7129,19 +7706,23 @@ router.post(
                         ? retryMetaError.error_subcode
                         : null;
 
-                // HTTP 5xx/network failures may have an ambiguous result:
+                // HTTP 5xx/408/499/timeout/network failures may have an ambiguous result:
                 // Meta may have processed the request before the connection
                 // failed. Do not allow an automatic duplicate retry.
+                const errorStatusCode = error instanceof MetaAdsCampaignCreationError
+                    ? error.statusCode
+                    : 502;
                 const needsAttention =
                     createdAdSetId !== null ||
                     !(error instanceof MetaAdsCampaignCreationError) ||
-                    error.statusCode >= 500;
+                    isUncertainProviderFailure(error.statusCode, message);
 
                 metaProvider.creationStatus = needsAttention
                     ? "needs_attention"
                     : "partial";
 
                 metaProvider.lastError = `Meta Ad Set retry failed during Ad Set: ${message}`;
+                metaProvider.lastErrorStatusCode = errorStatusCode;
                 metaProvider.lastSyncedAt = new Date();
 
                 campaign.markModified("providers.metaAds");
@@ -7159,7 +7740,7 @@ router.post(
                     campaignId,
                     providerCampaignId: existingCampaignId,
                     message,
-                    providerErrorDetails,
+                    errorName: error instanceof Error ? error.name : typeof error,
                     createdAdSetId,
                 });
 
@@ -7183,7 +7764,6 @@ router.post(
                         creationStatus: metaProvider.creationStatus,
                         campaignId: existingCampaignId,
                         createdAdSetId,
-                        providerErrorDetails,
                     });
             }
         } catch (error) {
@@ -7376,6 +7956,16 @@ router.post(
                     creationStatus: metaProvider.creationStatus,
                 });
             }
+            if (["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(metaProvider.creationStatus ?? "").toLowerCase(),
+            )) {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
+                    message: "The previous Meta operation has an uncertain outcome. Verify the Creative in Meta Ads Manager before retrying; AdSyntra will not risk creating a duplicate.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
 
             // Read previously created Meta resource IDs.
             const getResourceId = (
@@ -7490,12 +8080,6 @@ router.post(
                         "Saved Meta provider configuration is missing.",
                 });
             }
-
-            await validateMetaCampaignPrerequisites(
-                userId,
-                metaProvider.accountId,
-                configuration,
-            );
 
             const adConfig = isRecord(configuration.ad)
                 ? configuration.ad
@@ -8133,16 +8717,20 @@ router.post(
                         : null;
 
                 // Avoid blind retries when the remote result is ambiguous.
+                const errorStatusCode = error instanceof MetaAdsCampaignCreationError
+                    ? error.statusCode
+                    : 502;
                 const needsAttention =
                     createdCreativeId !== null ||
                     !(error instanceof MetaAdsCampaignCreationError) ||
-                    error.statusCode >= 500;
+                    isUncertainProviderFailure(error.statusCode, message);
 
                 metaProvider.creationStatus = needsAttention
                     ? "needs_attention"
                     : "partial";
 
                 metaProvider.lastError = `Meta Creative retry failed during Creative: ${message}`;
+                metaProvider.lastErrorStatusCode = errorStatusCode;
                 metaProvider.lastSyncedAt = new Date();
 
                 campaign.markModified("providers.metaAds");
@@ -8169,6 +8757,7 @@ router.post(
                                 $set: {
                                     "providers.metaAds.creationStatus": metaProvider.creationStatus,
                                     "providers.metaAds.lastError": metaProvider.lastError,
+                                    "providers.metaAds.lastErrorStatusCode": metaProvider.lastErrorStatusCode,
                                     "providers.metaAds.lastSyncedAt": metaProvider.lastSyncedAt,
                                 },
                             },
@@ -8186,7 +8775,7 @@ router.post(
                     providerCampaignId: existingCampaignId,
                     adSetId: existingAdSetId,
                     message,
-                    providerErrorDetails,
+                    errorName: error instanceof Error ? error.name : typeof error,
                     createdCreativeId,
                 });
 
@@ -8204,7 +8793,6 @@ router.post(
                         campaignId: existingCampaignId,
                         adSetId: existingAdSetId,
                         createdCreativeId,
-                        providerErrorDetails,
                     });
             }
         } catch (error) {
@@ -8572,6 +9160,16 @@ router.post(
                     creationStatus: metaProvider.creationStatus,
                 });
             }
+            if (["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(metaProvider.creationStatus ?? "").toLowerCase(),
+            )) {
+                return res.status(409).json({
+                    success: false,
+                    errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
+                    message: "The previous Meta operation has an uncertain outcome. Search Meta Ads Manager and use the read-only Find and link action before attempting to create another Ad.",
+                    creationStatus: metaProvider.creationStatus,
+                });
+            }
 
             const context = await getMetaAdsCreationContext(userId, metaProvider.accountId);
             // Always inspect the existing Ad Set before creating an Ad. This
@@ -8899,7 +9497,9 @@ router.post(
             if (retryClaimed && campaign?.providers?.metaAds) {
                 const metaProvider = campaign.providers.metaAds;
                 const definitiveProviderFailure =
-                    errorStatusCode >= 400 && errorStatusCode < 500;
+                    errorStatusCode >= 400 &&
+                    errorStatusCode < 500 &&
+                    !isUncertainProviderFailure(errorStatusCode, message);
                 metaProvider.creationStatus = definitiveProviderFailure ? "partial" : "needs_attention";
                 metaProvider.lastError = "Meta Ad retry failed during Ad: " + message;
                 metaProvider.lastErrorStatusCode = errorStatusCode;
@@ -8933,15 +9533,13 @@ router.post(
             console.error("[META AD RETRY FAILED]", {
                 campaignId: String(req.params.campaignId ?? ""),
                 message,
-                providerErrorDetails: error instanceof MetaAdsCampaignCreationError ? error.details ?? null : null,
+                errorName: error instanceof Error ? error.name : typeof error,
             });
             return res.status(errorStatusCode).json({
                 success: false,
                 message,
                 creationStatus: campaign?.providers?.metaAds?.creationStatus ?? null,
-                providerErrorDetails: error instanceof MetaAdsCampaignCreationError || error instanceof MetaPagePostLookupError
-                    ? error.details ?? null
-                    : null,
+                errorName: error instanceof Error ? error.name : typeof error,
             });
         }
     },
@@ -9006,7 +9604,17 @@ router.get("/", async (req: Request, res: Response) => {
                 campaigns: mergeGoogleCampaigns(
                     googleResult.data[`campaigns`],
                     savedCampaigns,
-                    googleResult.accountId!
+                    googleResult.accountId!,
+                ),
+            };
+        }
+        if (metaResult.success && metaResult.data) {
+            metaResult.data = {
+                ...metaResult.data,
+                campaigns: mergeMetaCampaigns(
+                    Array.isArray(metaResult.data.campaigns) ? metaResult.data.campaigns : [],
+                    savedCampaigns,
+                    metaResult.accountId!,
                 ),
             };
         }
@@ -9018,7 +9626,7 @@ router.get("/", async (req: Request, res: Response) => {
 
         const hasSuccess = googleResult.success || metaResult.success;
 
-        if (!hasSuccess) {
+        if (!hasSuccess && savedCampaigns.length === 0) {
             const providerRateLimited =
                 googleResult.statusCode === 429 || metaResult.statusCode === 429;
             return res.status(providerRateLimited ? 429 : 502).json({
@@ -9034,11 +9642,14 @@ router.get("/", async (req: Request, res: Response) => {
 
         return res.status(200).json({
             success: true,
+            ...(hasSuccess ? {} : {
+                message: "Provider campaign lists could not be refreshed. Showing saved AdSyntra campaign records so you can review creation status and recovery.",
+            }),
             providers,
-            savedCampaigns
+            savedCampaigns,
         });
     } catch (error) {
-        console.error("Get campaigns error:", error);
+        console.error("Get campaigns request failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -9808,7 +10419,6 @@ router.post(
                 ...(retryClaimed && claimedCampaign?.providers?.metaAds
                     ? { creationStatus: claimedCampaign.providers.metaAds.creationStatus }
                     : {}),
-                ...(providerErrorDetails !== null ? { providerErrorDetails } : {}),
             });
         }
     },
@@ -9901,7 +10511,7 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
         if (!validateOnly) {
             const currentStatus = resultProvider === "googleAds"
                 ? await getGoogleAdsCampaignStatus(userId, providerData.providerCampaignId, providerData.accountId)
-                : await getMetaAdsCampaignStatus(providerData.providerCampaignId, userId);
+                : await getMetaAdsCampaignStatus(providerData.providerCampaignId, userId, providerData.accountId);
             if (String(currentStatus ?? "").toUpperCase() !== "PAUSED") {
                 return res.status(409).json({
                     success: false,
@@ -9976,6 +10586,7 @@ router.post("/edit-configuration", async (req: Request, res: Response) => {
         const result = await updateMetaAdsCampaignConfiguration(
             providerData.providerCampaignId,
             userId,
+            providerData.accountId,
             {
                 ...(name ? { name } : {}),
                 ...(typeof body.dailyBudgetMinor === "number" ? { dailyBudgetMinor: body.dailyBudgetMinor } : {}),
@@ -10158,15 +10769,13 @@ router.post("/rename", async (req: Request, res: Response) => {
                     normalizedCampaignId,
                     newName,
                     userId,
+                    accountId,
                 );
             }
         } catch (providerError) {
-            console.error(
-                `${provider} campaign rename failed:`,
-                providerError,
-            );
+            console.error(`${provider} campaign rename failed.`, safeCampaignErrorMetadata(providerError));
 
-            return res.status(502).json({
+            return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                 success: false,
                 message: getErrorMessage(providerError),
                 provider,
@@ -10247,10 +10856,7 @@ router.post("/rename", async (req: Request, res: Response) => {
                 }
             }
         } catch (databaseError) {
-            console.error(
-                "Campaign renamed on provider, but MongoDB update failed:",
-                databaseError,
-            );
+            console.error("Campaign renamed on provider, but local synchronization failed.", safeCampaignErrorMetadata(databaseError));
 
             return res.status(500).json({
                 success: false,
@@ -10276,7 +10882,7 @@ router.post("/rename", async (req: Request, res: Response) => {
             providerResponse,
         });
     } catch (error) {
-        console.error("Global campaign rename error:", error);
+        console.error("Global campaign rename failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -10413,15 +11019,13 @@ router.post("/status", async (req: Request, res: Response) => {
                     normalizedCampaignId,
                     newStatus,
                     userId,
+                    accountId,
                 );
             }
         } catch (providerError) {
-            console.error(
-                `${providerKey} campaign status update failed:`,
-                providerError,
-            );
+            console.error(`${providerKey} campaign status update failed.`, safeCampaignErrorMetadata(providerError));
 
-            return res.status(502).json({
+            return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                 success: false,
                 message: getErrorMessage(providerError),
                 provider: providerKey,
@@ -10508,10 +11112,7 @@ router.post("/status", async (req: Request, res: Response) => {
                 }
             }
         } catch (databaseError) {
-            console.error(
-                "Campaign status updated on provider, but MongoDB update failed:",
-                databaseError,
-            );
+            console.error("Campaign status updated on provider, but local synchronization failed.", safeCampaignErrorMetadata(databaseError));
 
             return res.status(500).json({
                 success: false,
@@ -10538,7 +11139,7 @@ router.post("/status", async (req: Request, res: Response) => {
             providerResponse,
         });
     } catch (error) {
-        console.error("Global campaign status update error:", error);
+        console.error("Global campaign status update failed.", safeCampaignErrorMetadata(error));
 
         return res.status(500).json({
             success: false,
@@ -10627,15 +11228,13 @@ router.delete(
                     providerResponse = await deleteMetaAdsCampaign(
                         normalizedCampaignId,
                         userId,
+                        accountId,
                     );
                 }
             } catch (providerError) {
-                console.error(
-                    `${providerKey} campaign deletion failed:`,
-                    providerError,
-                );
+                console.error(`${providerKey} campaign deletion failed.`, safeCampaignErrorMetadata(providerError));
 
-                return res.status(502).json({
+                return res.status(providerError instanceof MetaCampaignAccountOwnershipError ? providerError.statusCode : 502).json({
                     success: false,
                     message: getErrorMessage(providerError),
                     provider: providerKey,
@@ -10712,10 +11311,7 @@ router.delete(
                     }
                 }
             } catch (databaseError) {
-                console.error(
-                    "Provider campaign deleted, but MongoDB update failed:",
-                    databaseError,
-                );
+                console.error("Provider campaign deleted, but local synchronization failed.", safeCampaignErrorMetadata(databaseError));
 
                 return res.status(500).json({
                     success: false,
@@ -10742,7 +11338,7 @@ router.delete(
                 providerResponse,
             });
         } catch (error) {
-            console.error("Global campaign deletion error:", error);
+            console.error("Global campaign deletion failed.", safeCampaignErrorMetadata(error));
 
             return res.status(500).json({
                 success: false,
@@ -10809,7 +11405,7 @@ async function withGoogleAdsLookup(
             data,
         });
     } catch (error) {
-        console.error("Google Ads lookup route failed:", error);
+        console.error("Google Ads lookup route failed.", safeCampaignErrorMetadata(error));
 
         const lookupStatusCode =
             error && typeof error === "object" &&
@@ -10821,17 +11417,9 @@ async function withGoogleAdsLookup(
             error instanceof GoogleAdsLookupError
                 ? error.statusCode
                 : lookupStatusCode ?? 500;
-        const lookupDetails =
-            error && typeof error === "object" && "details" in error
-                ? (error as { details?: unknown }).details
-                : undefined;
-
         return res.status(statusCode).json({
             success: false,
             message: getErrorMessage(error),
-
-            ...(lookupDetails !== undefined && { details: lookupDetails }),
-
         })
     }
 }
@@ -10913,7 +11501,7 @@ function sendMetaPixelLookupError(
     if (error instanceof MetaPixelLookupError) {
         return res.status(error.statusCode).json({
             success: false,
-            message: error.message,
+            message: getErrorMessage(error),
             metaError: error.metaError
                 ? {
                     type: error.metaError.type ?? null,
@@ -10925,10 +11513,7 @@ function sendMetaPixelLookupError(
         });
     }
 
-    console.error(
-        fallbackMessage,
-        error instanceof Error ? error.message : "Unknown error",
-    );
+    console.error(fallbackMessage, safeCampaignErrorMetadata(error));
 
     return res.status(502).json({
         success: false,
@@ -11229,10 +11814,7 @@ router.get(
                 ...result,
             });
         } catch (error) {
-            console.error(
-                "Meta Custom Conversion lookup failed:",
-                error,
-            );
+            console.error("Meta Custom Conversion lookup failed.", safeCampaignErrorMetadata(error));
 
             const statusCode =
                 error instanceof MetaCustomConversionLookupError
@@ -11241,14 +11823,7 @@ router.get(
 
             return res.status(statusCode).json({
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to retrieve Meta Custom Conversions.",
-                ...(error instanceof MetaCustomConversionLookupError &&
-                    error.details !== undefined && {
-                    details: error.details,
-                }),
+                message: getErrorMessage(error),
             });
         }
     },
@@ -11286,12 +11861,7 @@ router.get(
       console.error("Meta Page post lookup failed:", getErrorMessage(error));
       return res.status(statusCode).json({
         success: false,
-        message: error instanceof Error
-          ? error.message
-          : "Unable to retrieve Facebook Page posts.",
-        ...(error instanceof MetaPagePostLookupError && error.details !== undefined
-          ? { details: error.details }
-          : {}),
+        message: getErrorMessage(error),
       });
     }
   },
@@ -11360,10 +11930,7 @@ router.get(
         ...result,
       });
     } catch (error) {
-      console.error(
-        "Meta Instant Form lookup failed:",
-        error,
-      );
+      console.error("Meta Instant Form lookup failed.", safeCampaignErrorMetadata(error));
 
       const statusCode =
         error instanceof MetaInstantFormLookupError
@@ -11372,14 +11939,7 @@ router.get(
 
       return res.status(statusCode).json({
         success: false,
-        message:
-          error instanceof Error
-            ? error.message
-            : "Failed to retrieve Meta Instant Forms.",
-        ...(error instanceof MetaInstantFormLookupError &&
-          error.details !== undefined && {
-            details: error.details,
-          }),
+        message: getErrorMessage(error),
       });
     }
   },
@@ -11441,10 +12001,7 @@ router.get(
                 ...result,
             });
         } catch (error) {
-            console.error(
-                "Meta messaging destination lookup failed:",
-                error,
-            );
+            console.error("Meta messaging destination lookup failed.", safeCampaignErrorMetadata(error));
 
             const statusCode =
                 error instanceof MetaMessagingDestinationLookupError
@@ -11453,14 +12010,7 @@ router.get(
 
             return res.status(statusCode).json({
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to retrieve Meta messaging destinations.",
-                ...(error instanceof MetaMessagingDestinationLookupError &&
-                    error.details !== undefined && {
-                        details: error.details,
-                    }),
+                message: getErrorMessage(error),
             });
         }
     },
@@ -11561,10 +12111,7 @@ router.get(
                 ...result,
             });
         } catch (error) {
-            console.error(
-                "Meta advertisable application lookup failed:",
-                error,
-            );
+            console.error("Meta advertisable application lookup failed.", safeCampaignErrorMetadata(error));
 
             const statusCode =
                 error instanceof MetaAdvertisableApplicationLookupError
@@ -11573,14 +12120,7 @@ router.get(
 
             return res.status(statusCode).json({
                 success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Failed to retrieve advertisable Meta applications.",
-                ...(error instanceof MetaAdvertisableApplicationLookupError &&
-                    error.details !== undefined && {
-                        details: error.details,
-                    }),
+                message: getErrorMessage(error),
             });
         }
     },
@@ -11666,9 +12206,7 @@ async function requestMetaCommerceGraph<T extends MetaCommerceGraphResponse = Me
         });
     } catch (error) {
         throw new MetaCommerceLookupError(
-            error instanceof Error
-                ? error.message
-                : "Unable to reach the Meta Graph API.",
+            getErrorMessage(error),
             502,
         );
     }
@@ -12094,15 +12632,11 @@ function sendMetaCommerceLookupError(
         return res.status(error.statusCode).json({
             success: false,
             provider: "metaAds",
-            message: error.message,
-            ...(error.details !== undefined && { details: error.details }),
+            message: getErrorMessage(error),
         });
     }
 
-    console.error(
-        fallbackMessage,
-        error instanceof Error ? error.message : "Unknown error",
-    );
+    console.error(fallbackMessage, safeCampaignErrorMetadata(error));
 
     return res.status(502).json({
         success: false,

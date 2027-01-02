@@ -48,6 +48,8 @@ export interface MetaGeoLocationInput {
   zipKeys: string | readonly string[];
   cityRadius: string;
   cityDistanceUnit: MetaCityDistanceUnit;
+  /** Country codes returned by Meta's location search for the selected child locations. */
+  countryContexts?: readonly { countryCode: string; countryName?: string; locationKeys?: readonly string[] }[];
 }
 
 const PLACEHOLDER_META_GEO_KEYS = new Set([
@@ -80,6 +82,20 @@ export function isValidMetaZipLocationKey(value: string): boolean {
   return key.length > 0 && key.length <= 100 && /^[A-Za-z0-9:_-]+$/.test(key);
 }
 
+function getActiveCountryContexts(input: MetaGeoLocationInput) {
+  const selectedChildKeys = new Set([
+    ...splitMetaLocationValues(input.regionKeys).map((key) => `region:${key}`),
+    ...splitMetaLocationValues(input.cityKeys).map((key) => `city:${key}`),
+    ...splitMetaLocationValues(input.zipKeys).map((key) => `zip:${key}`),
+  ]);
+  return (input.countryContexts ?? []).filter((context) => {
+    // Older saved context without location references is retained for backwards
+    // compatibility. New lookup results are scoped to the selected provider keys.
+    if (!context.locationKeys?.length) return true;
+    return context.locationKeys.some((key) => selectedChildKeys.has(key));
+  });
+}
+
 function getGeoBucketError(input: MetaGeoLocationInput, label: string): string | null {
   const countries = splitMetaLocationValues(input.countries);
   const invalidCountries = countries.filter((country) => !/^[A-Za-z]{2}$/.test(country));
@@ -103,6 +119,19 @@ function getGeoBucketError(input: MetaGeoLocationInput, label: string): string |
   if (cityKeys.length) {
     const radiusError = getMetaCityRadiusError(input.cityRadius, input.cityDistanceUnit, "City radius");
     if (radiusError) return label + ": " + radiusError;
+  }
+
+  const selectedCountryCodes = new Set(countries.map((country) => country.toUpperCase()));
+  const granularLocationCount = regionKeys.length + cityKeys.length + zipKeys.length;
+  const overlappingCountries = getActiveCountryContexts(input)
+    .map((context) => ({
+      code: String(context.countryCode ?? "").trim().toUpperCase(),
+      name: String(context.countryName ?? context.countryCode ?? "").trim(),
+    }))
+    .filter((context) => /^[A-Z]{2}$/.test(context.code) && selectedCountryCodes.has(context.code));
+  if (granularLocationCount > 0 && overlappingCountries.length > 0) {
+    const countryLabels = [...new Map(overlappingCountries.map((item) => [item.code, item.name || item.code])).values()];
+    return `${label}: country-wide targeting (${countryLabels.join(", ")}) overlaps with one or more selected regions, cities or postal locations in the same country. Meta rejects overlapping geo targets. Keep the country-wide target or the narrower locations, not both.`;
   }
   return null;
 }
@@ -153,5 +182,18 @@ export function buildMetaGeoLocationPayload(input: MetaGeoLocationInput): Record
     }));
   }
   if (zips.length) normalized.zips = zips.map((key) => ({ key: key.toUpperCase() }));
+  const countryContexts = [...new Map(
+    getActiveCountryContexts(input)
+      .filter((context) => /^[A-Z]{2}$/.test(String(context.countryCode ?? "").trim().toUpperCase()))
+      .map((context) => [
+        String(context.countryCode).trim().toUpperCase(),
+        {
+          countryCode: String(context.countryCode).trim().toUpperCase(),
+          countryName: String(context.countryName ?? context.countryCode).trim(),
+          ...(context.locationKeys?.length ? { locationKeys: [...context.locationKeys] } : {}),
+        },
+      ]),
+  ).values()];
+  if (countryContexts.length) normalized._adSyntraCountryContexts = countryContexts;
   return normalized;
 }

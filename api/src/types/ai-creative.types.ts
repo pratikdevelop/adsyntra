@@ -62,12 +62,26 @@ export const POLLINATIONS_BASE_URL = (
 export const POLLINATIONS_MODEL =
   process.env.POLLINATIONS_MODEL || "black-forest-labs/flux.1-schnell";
 
+/**
+ * FLUX.1 Schnell is text-only. Use an image-input model whenever an advertiser
+ * has selected reference images. FLUX.2 Klein accepts up to ten references and
+ * supports the 1K creative aspect ratios used by AdSyntra.
+ */
+export const POLLINATIONS_REFERENCE_IMAGE_MODEL = (
+  process.env.POLLINATIONS_REFERENCE_IMAGE_MODEL ||
+  "black-forest-labs/flux.2-klein-4b"
+).trim();
+
 export const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
+export const POLLINATIONS_TTS_MODEL = (
+  process.env.POLLINATIONS_TTS_MODEL || "openai/tts-1"
+).trim();
+export const POLLINATIONS_MUSIC_MODEL = (
+  process.env.POLLINATIONS_MUSIC_MODEL || "elevenlabs/music-v2.5"
+).trim();
 
-export const POLLINATIONS_NOLOGO =
-  (process.env.POLLINATIONS_NOLOGO ?? "true").toLowerCase() === "true";
-
-export const IMAGE_REQUEST_TIMEOUT = 120_000;
+// Bound the provider wait; timeout recovery performs one shorter identical-request replay.
+export const IMAGE_REQUEST_TIMEOUT = 75_000;
 
 export const GROQ_REQUEST_TIMEOUT = 45_000;
 
@@ -198,8 +212,11 @@ export interface CreativeBrandContext {
   /** Operational service areas are descriptive context, never campaign targeting. */
   serviceAreas?: string[];
 
-  /** Public HTTPS image references explicitly selected by the advertiser. */
+  /** Public HTTPS website image references explicitly selected by the advertiser. */
   referenceImageUrls?: string[];
+
+  /** Owner-scoped private AdSyntra image/logo asset IDs selected as visual references. */
+  referenceAssetIds?: string[];
 
   /** Optional brand palette explicitly accepted by the advertiser. */
   brandColors?: string[];
@@ -499,6 +516,9 @@ export interface GenerateCreativeBody {
   /** Individual image-generation requirements. */
 
   assetRequests?: CreativeAssetGenerationRequest[];
+
+  /** Internal Studio action: regenerate one indexed requirement asset without requiring sibling groups. */
+  targetedAssetRegeneration?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -605,6 +625,9 @@ export interface CreativeAssetGenerationRequest {
 
   requestedCount: number;
 
+  /** One-based asset slot to regenerate; used only with targetedAssetRegeneration. */
+  assetIndexStart?: number;
+
   /** VIDEO assets are rendered locally from AI-generated storyboard frames. */
 
   mediaType: "IMAGE" | "VIDEO";
@@ -638,6 +661,9 @@ export interface GeneratedCreativeAsset {
   /** Ordered AI-generated still frames for a locally rendered video asset. */
   motionSceneMedia?: GeneratedMedia[];
 
+  /** Original storyboard positions for each compact frame entry; supports failed scene slots. */
+  motionSceneIndexes?: number[];
+
   /** Non-fatal local render failure; the still storyboard remains reviewable. */
   mediaGenerationError?: string;
 
@@ -660,6 +686,8 @@ export interface CreativeAssetGenerationError {
   provider?: string;
 
   code?: string;
+
+  statusCode?: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -818,6 +846,15 @@ export interface GeneratedCopy {
   descriptions: string[];
 
   primaryTexts: string[];
+
+  /** Optional RSA display paths; each is limited to 15 characters. */
+  displayPath1?: string;
+  displayPath2?: string;
+
+  /** Ordered copy for provider carousel cards. */
+  cardHeadlines?: string[];
+  cardDescriptions?: string[];
+  cardCallToActions?: AllowedCallToAction[];
 
   callToAction: AllowedCallToAction;
 }

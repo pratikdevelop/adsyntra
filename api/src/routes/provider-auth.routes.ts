@@ -12,7 +12,6 @@ import {
 } from "../config/meta.js";
 
 import {
-  getUserConnection,
   saveProviderTokens,
   saveProviderAccounts,
 } from "../utils/connection-storage.utils.js";
@@ -30,6 +29,10 @@ import {
   consumeProviderOAuthState,
 } from "../services/oauth/provider-oauth-state.service.js";
 import {
+  setProviderOAuthBrowserBindingCookie,
+  consumeProviderOAuthBrowserBindingCookie,
+} from "../services/oauth/provider-oauth-browser-binding.js";
+import {
   assertOnboardingProviderCanConnect,
   markOnboardingProviderConnected,
 } from "../services/onboarding/onboarding-oauth.service.js";
@@ -38,6 +41,12 @@ import {
 } from "../services/onboarding/onboarding-account-discovery.service.js";
 
 const router = express.Router();
+
+function safeOAuthErrorMetadata(error: unknown): { errorName: string } {
+  return {
+    errorName: error instanceof Error ? error.name : typeof error,
+  };
+}
 
 const FRONTEND_URL =
   process.env.FRONTEND_URL || "http://localhost:3000";
@@ -263,7 +272,6 @@ async function discoverGoogleAdsAccounts(
         apiCode: error.apiCode,
         apiStatus: error.apiStatus,
         requestId: error.requestId,
-        message: error.message,
       });
       throw error;
     }
@@ -498,7 +506,7 @@ function getAuthenticatedUserId(req: Request): string | null {
 
 function getFrontendProviderUrl(
   provider: FrontendProvider,
-  status: "connected" | "error",
+  status: "connected" | "error" | "reauthorization_required",
   accountSync?: "success" | "error",
   onboardingRunId?: string | null,
 ): string {
@@ -600,6 +608,7 @@ router.get("/google", async (req, res) => {
     }
 
     const state = await createOAuthState(userId, "googleAds", onboardingRunId);
+    setProviderOAuthBrowserBindingCookie(res, "googleAds", state);
     const oauthClient = createGoogleOAuthClient();
 
     const authUrl = oauthClient.generateAuthUrl({
@@ -613,7 +622,7 @@ router.get("/google", async (req, res) => {
 
     return res.json({ authUrl });
   } catch (error) {
-    console.error("Google OAuth initiation error:", error);
+    console.error("Google OAuth initiation failed.", safeOAuthErrorMetadata(error));
 
     return res.status(500).json({
       message: "Unable to start Google authorization.",
@@ -630,6 +639,10 @@ router.get("/google/callback", async (req: Request, res: Response) => {
     const code = req.query[`code`];
 
     if (typeof state !== "string") {
+      return res.redirect(getFrontendProviderUrl("google", "error"));
+    }
+
+    if (!consumeProviderOAuthBrowserBindingCookie(req, res, "googleAds", state)) {
       return res.redirect(getFrontendProviderUrl("google", "error"));
     }
 
@@ -656,36 +669,37 @@ router.get("/google/callback", async (req: Request, res: Response) => {
       return res.redirect(getFrontendProviderUrl("google", "error", undefined, onboardingRunId));
     }
 
-    // Google may omit refresh_token when the user has already
-    // authorized this application. Preserve the existing one.
-    const existingConnection = await getUserConnection(userId);
+    // Never pair a newly authorized access token with a refresh token
+    // from a previously connected Google identity. Google may omit a
+    // refresh token when the user has already granted this OAuth client.
+    // In that case preserve the existing connection and ask for a fresh
+    // grant instead of silently mixing credentials across identities.
+    const grantedScopes = typeof tokens.scope === "string"
+      ? [...new Set(tokens.scope.split(/\s+/).filter(Boolean))]
+      : [];
 
-    const existingRefreshToken =
-      existingConnection?.providers.googleAds.tokens?.refreshToken ??
-      null;
-
-    const refreshToken =
-      tokens.refresh_token ?? existingRefreshToken;
-
-    // A Google Ads connection needs a refresh token for persistent
-    // backend access.
-    if (!refreshToken) {
-      console.error(
-        "Google authorization did not return a refresh token."
-      );
-
+    if (!grantedScopes.includes(GOOGLE_ADS_SCOPE)) {
+      console.error("Google authorization did not grant the Google Ads API scope.");
       return res.redirect(
         getFrontendProviderUrl("google", "error", undefined, onboardingRunId)
       );
     }
 
+    if (!tokens.refresh_token) {
+      console.warn("Google authorization did not return a new refresh token; existing credentials were left unchanged.");
+      return res.redirect(
+        getFrontendProviderUrl("google", "reauthorization_required", undefined, onboardingRunId)
+      );
+    }
+
     await saveProviderTokens(userId, "googleAds", {
       accessToken: tokens.access_token,
-      refreshToken,
+      refreshToken: tokens.refresh_token,
       expiryDate:
         typeof tokens.expiry_date === "number"
           ? tokens.expiry_date
           : null,
+      scopes: grantedScopes,
     });
 
     if (onboardingRunId) {
@@ -699,8 +713,8 @@ router.get("/google/callback", async (req: Request, res: Response) => {
         // OAuth credentials are already stored. A progress-sync failure must
         // not turn a successful provider connection into an OAuth failure.
         console.error(
-          "Unable to update Google onboarding connection progress:",
-          progressError,
+          "Google onboarding connection progress update failed.",
+          safeOAuthErrorMetadata(progressError),
         );
       }
     }
@@ -709,7 +723,7 @@ router.get("/google/callback", async (req: Request, res: Response) => {
       getFrontendProviderUrl("google", "connected", undefined, onboardingRunId)
     );
   } catch (error) {
-    console.error("Google OAuth callback error:", error);
+    console.error("Google OAuth callback failed.", safeOAuthErrorMetadata(error));
 
     return res.redirect(
       getFrontendProviderUrl("google", "error", undefined, onboardingRunId)
@@ -841,7 +855,7 @@ router.get("/google/accounts", async (req, res) => {
       warnings: discovery.warnings,
     });
   } catch (error) {
-    console.error("Google Ads account discovery error:", error);
+    console.error("Google Ads account discovery failed.", safeOAuthErrorMetadata(error));
 
     const authenticationRejected =
       error instanceof GoogleAdsApiRequestError && error.httpStatus === 401;
@@ -903,11 +917,12 @@ router.get("/meta", async (req, res) => {
     }
 
     const state = await createOAuthState(userId, "metaAds", onboardingRunId);
+    setProviderOAuthBrowserBindingCookie(res, "metaAds", state);
     const authUrl = createMetaAuthorizationUrl(state);
 
     return res.json({ authUrl });
   } catch (error) {
-    console.error("Meta OAuth initiation error:", error);
+    console.error("Meta OAuth initiation failed.", safeOAuthErrorMetadata(error));
 
     return res.status(500).json({
       message: "Unable to start Meta authorization.",
@@ -1102,6 +1117,10 @@ router.get("/meta/callback", async (req: any, res: any) => {
       return res.redirect(getFrontendProviderUrl("meta", "error"));
     }
 
+    if (!consumeProviderOAuthBrowserBindingCookie(req, res, "metaAds", state)) {
+      return res.redirect(getFrontendProviderUrl("meta", "error"));
+    }
+
     const stateData = await consumeOAuthState(state, "metaAds");
 
     if (!stateData) {
@@ -1133,7 +1152,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
     } catch (error) {
       console.warn(
         "Meta long-lived token exchange failed; retaining the token returned by the initial exchange.",
-        error
+        safeOAuthErrorMetadata(error),
       );
     }
 
@@ -1150,7 +1169,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
     } catch (permissionError) {
       console.warn(
         "Meta connected, but granted permissions could not be loaded.",
-        permissionError,
+        safeOAuthErrorMetadata(permissionError),
       );
     }
 
@@ -1173,8 +1192,8 @@ router.get("/meta/callback", async (req: any, res: any) => {
       } catch (progressError) {
         // Token persistence succeeded; preserve the successful OAuth result.
         console.error(
-          "Unable to update Meta onboarding connection progress:",
-          progressError,
+          "Meta onboarding connection progress update failed.",
+          safeOAuthErrorMetadata(progressError),
         );
       }
     }
@@ -1195,8 +1214,8 @@ router.get("/meta/callback", async (req: any, res: any) => {
           await markOnboardingProviderDiscovered(userId, onboardingRunId, "meta");
         } catch (progressError) {
           console.error(
-            "Meta ad accounts saved, but onboarding discovery state update failed:",
-            progressError,
+            "Meta ad accounts were saved, but onboarding discovery state update failed.",
+            safeOAuthErrorMetadata(progressError),
           );
         }
       }
@@ -1206,8 +1225,8 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
     } catch (accountError) {
       console.error(
-        "Meta connected, but ad account discovery failed:",
-        accountError
+        "Meta connected, but ad account discovery failed.",
+        safeOAuthErrorMetadata(accountError),
       );
 
       return res.redirect(
@@ -1215,7 +1234,7 @@ router.get("/meta/callback", async (req: any, res: any) => {
       );
     }
   } catch (error) {
-    console.error("Meta OAuth callback error:", error);
+    console.error("Meta OAuth callback failed.", safeOAuthErrorMetadata(error));
 
     return res.redirect(
       getFrontendProviderUrl("meta", "error", undefined, onboardingRunId)
@@ -1274,7 +1293,7 @@ router.get("/meta/accounts", async (req, res) => {
       accounts,
     });
   } catch (error) {
-    console.error("Meta ad account discovery error:", error);
+    console.error("Meta ad account discovery failed.", safeOAuthErrorMetadata(error));
 
     return res.status(500).json({
       message: "Meta ad account discovery failed.",

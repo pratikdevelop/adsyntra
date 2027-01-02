@@ -241,3 +241,20 @@ test("shared Meta live-create policy accepts only the guarded Auction Single Ima
   }), false);
 });
 
+test("Meta snake-case ad_set configuration cannot bypass optimization-goal validation", () => {
+  const result = getCapabilityConfigurationError(
+    "metaAds",
+    "CAMPAIGN",
+    "OUTCOME_SALES",
+    {
+      campaign: {
+        objective: "OUTCOME_SALES",
+        buyingType: "AUCTION",
+      },
+      ad_set: {
+        optimization_goal: "REACH",
+      },
+    },
+  );
+  assert.match(result ?? "", /optimization goal/i);
+});

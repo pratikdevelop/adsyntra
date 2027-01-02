@@ -47,6 +47,35 @@ test("retries one Groq 429 after the bounded provider delay", async () => {
   assert.deepEqual(waits, [8_168]);
 });
 
+test("recognizes normalized AI Gateway 429 errors and retries after Retry-After", async () => {
+  const normalized = {
+    name: "AiModelError",
+    code: "RATE_LIMITED",
+    statusCode: 429,
+    providerStatus: 429,
+    retryAfterSeconds: 14.7,
+    providerMessage: "Groq TPM limit reached. Please try again in 14.7s.",
+    message: "AI generation is temporarily rate-limited.",
+  };
+  const parsed = getGroqRateLimitError(normalized);
+  assert.equal(parsed?.retryAfterSeconds, 14.7);
+
+  let attempts = 0;
+  const waits: number[] = [];
+  const result = await executeGroqRequestWithRetry(
+    async () => {
+      attempts += 1;
+      if (attempts === 1) throw normalized;
+      return "generated after cooldown";
+    },
+    async (milliseconds) => { waits.push(milliseconds); },
+  );
+
+  assert.equal(result, "generated after cooldown");
+  assert.equal(attempts, 2);
+  assert.deepEqual(waits, [14_700]);
+});
+
 test("does not automatically retry when the provider delay exceeds the bound", async () => {
   let attempts = 0;
 

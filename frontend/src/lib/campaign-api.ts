@@ -62,24 +62,8 @@ export async function getCampaigns() {
 
         return { data: response.data };
     } catch (error) {
-        if (axios.isAxiosError(error)) {
-            console.error(
-                "Backend campaigns API error:",
-                error.response?.data || error.message
-            );
+        throw toApiError(error);
 
-            return toApiError(error);
-        }
-
-        if (error instanceof Error) {
-            return error;
-        }
-
-        console.error("Campaign route error:", error);
-
-        return toApiError(
-            { success: false, message: "Internal server error", status: 500 },
-        );
     }
 }
 

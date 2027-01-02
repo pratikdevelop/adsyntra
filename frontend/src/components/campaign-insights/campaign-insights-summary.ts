@@ -80,6 +80,10 @@ export interface InsightsSummary {
 export interface ActionCandidate {
   title: string;
   priority: "low" | "medium" | "high";
+  /** Why this matters, in one or two sentences (shown under the title when present). */
+  detail?: string;
+  /** What the advertiser should check or do first (shown under the title when present). */
+  action?: string;
 }
 
 export type DemoReviewScenario = "performance" | "zeroDelivery";
@@ -380,6 +384,117 @@ export function buildInsightsSummary(input: SummaryInput): InsightsSummary {
     kpiKeys,
     efficiencyWithheld,
   };
+}
+
+export type ChangeTone = "good" | "bad" | "neutral";
+type MetricDirection = "higher_better" | "lower_better" | "neutral";
+
+const CHANGE_METRIC_LABELS: Record<string, string> = {
+  spend: "Spend",
+  clicks: "Clicks",
+  ctr: "Click-through rate",
+  cpc: "Cost per click",
+  conversions: "Conversions",
+  conversionValue: "Conversion value",
+  cpa: "Cost per conversion",
+  roas: "ROAS",
+};
+
+const CHANGE_METRIC_DIRECTION: Record<string, MetricDirection> = {
+  spend: "neutral",
+  clicks: "higher_better",
+  ctr: "higher_better",
+  cpc: "lower_better",
+  conversions: "higher_better",
+  conversionValue: "higher_better",
+  cpa: "lower_better",
+  roas: "higher_better",
+};
+
+export interface ChangeEvidence {
+  metric: string;
+  currentValue: number | null;
+  previousValue: number | null;
+  changePercent: number | null;
+}
+
+export interface ChangeEntry extends ChangeEvidence {
+  label: string;
+  tone: ChangeTone;
+}
+
+/** Whether a move in `metric` is good or bad for the advertiser. Tiny moves and neutral metrics stay neutral. */
+export function changeTone(metric: string, changePercent: number | null | undefined): ChangeTone {
+  if (typeof changePercent !== "number" || !Number.isFinite(changePercent) || Math.abs(changePercent) < 1) return "neutral";
+  const direction = CHANGE_METRIC_DIRECTION[metric];
+  if (!direction || direction === "neutral") return "neutral";
+  return (direction === "higher_better") === (changePercent > 0) ? "good" : "bad";
+}
+
+/** One row per metric that a finding measured, in finding order. Metrics without a known label are skipped. */
+export function buildChangeEntries(findings: Array<{ evidence?: ChangeEvidence[] }>, limit = 5): ChangeEntry[] {
+  const entries: ChangeEntry[] = [];
+  const seen = new Set<string>();
+  for (const finding of findings) {
+    for (const evidence of finding.evidence ?? []) {
+      const label = CHANGE_METRIC_LABELS[evidence.metric];
+      if (!label || seen.has(evidence.metric)) continue;
+      seen.add(evidence.metric);
+      entries.push({
+        metric: evidence.metric,
+        label,
+        currentValue: evidence.currentValue,
+        previousValue: evidence.previousValue,
+        changePercent: evidence.changePercent,
+        tone: changeTone(evidence.metric, evidence.changePercent),
+      });
+    }
+  }
+  return entries.slice(0, Math.max(0, limit));
+}
+
+function percentChange(current: number | null | undefined, previous: number | null | undefined): number | null {
+  if (typeof current !== "number" || typeof previous !== "number" || !Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) return null;
+  return ((current - previous) / previous) * 100;
+}
+
+/**
+ * Plain-language readings of how the headline numbers moved together. They restate measured changes only
+ * and never name a cause, because the data cannot show why a metric moved.
+ */
+export function explainChanges(current: SummaryMetrics, previous: SummaryMetrics): string[] {
+  const spend = percentChange(current.spend, previous.spend);
+  const conversions = percentChange(current.conversions, previous.conversions);
+  const ctr = percentChange(current.ctr, previous.ctr);
+  const cpc = percentChange(current.cpc, previous.cpc);
+  const roas = percentChange(current.roas, previous.roas);
+  const pct = (value: number) => `${Math.round(Math.abs(value))}%`;
+  const notes: string[] = [];
+
+  if (spend !== null && conversions !== null) {
+    if (spend >= 10 && Math.abs(conversions) <= 5) {
+      notes.push(`Spend rose ${pct(spend)} while conversions stayed about the same, so each conversion cost more.`);
+    } else if (spend >= 10 && conversions <= -5) {
+      notes.push(`Spend rose ${pct(spend)} while conversions fell ${pct(conversions)}.`);
+    } else if (spend <= -10 && conversions >= 5) {
+      notes.push(`Spend fell ${pct(spend)} while conversions rose ${pct(conversions)}.`);
+    }
+  }
+  if (ctr !== null && cpc !== null && ctr <= -10 && cpc >= 10) {
+    notes.push(`Click-through rate fell ${pct(ctr)} and cost per click rose ${pct(cpc)}.`);
+  }
+  if (roas !== null && roas <= -10) {
+    notes.push(`ROAS fell ${pct(roas)}: each unit of spend returned less conversion value than in the previous period.`);
+  }
+  return notes.slice(0, 3);
+}
+
+/** Highest priority first. Items of equal priority keep their original order. */
+export function sortByPriority<T extends { priority: "low" | "medium" | "high" }>(items: T[]): T[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => PRIORITY_RANK[a.item.priority] - PRIORITY_RANK[b.item.priority] || a.index - b.index)
+    .map((entry) => entry.item);
 }
 
 /** Highest priority first, duplicates (by title) removed, at most `limit` items. */

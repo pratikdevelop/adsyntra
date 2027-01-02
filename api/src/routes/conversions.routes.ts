@@ -7,8 +7,9 @@ import { getAuth } from "@clerk/express";
 import AdAccountModel from "../models/ad-account.model.js";
 import { getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
-import type { GoogleAdsCreationContext } from "../../interfaces/campaign-creation.js";
+import type { GoogleAdsCreationContext } from "../interfaces/campaign-creation.js";
 import type { MetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
+import { mapProviderHttpStatus } from "../utils/provider-http-status.js";
 
 const router = Router();
 
@@ -26,6 +27,10 @@ class ConversionRouteError extends Error {
     this.details = details;
   }
 }
+
+// Google conversion actions returned per request (GAQL LIMIT). When the account has
+// this many, the response flags `actionsTruncated` so the UI can tell the user.
+const GOOGLE_CONVERSION_ACTION_LIMIT = 200;
 
 const RANGE_FILTERS: Record<string, string> = {
   "7d": "LAST_7_DAYS",
@@ -129,6 +134,25 @@ function googleAdsFailureMessages(payload: JsonRecord): string[] {
   return [...new Set(messages)];
 }
 
+/** Only these fields may leave the server; never forward a raw provider payload. */
+function safeGoogleDetails(payload: JsonRecord) {
+  return {
+    provider: "googleAds",
+    requestId: payload.requestId ?? asRecord(payload.error).requestId ?? null,
+    errors: googleAdsFailureMessages(payload),
+  };
+}
+
+function safeMetaDetails(payload: JsonRecord) {
+  const error = asRecord(payload.error);
+  return {
+    provider: "metaAds",
+    code: error.code ?? null,
+    subcode: error.error_subcode ?? null,
+    traceId: error.fbtrace_id ?? null,
+  };
+}
+
 async function googleSearch<T = JsonRecord>(
   context: GoogleAdsCreationContext,
   query: string,
@@ -160,21 +184,16 @@ async function googleSearch<T = JsonRecord>(
     const message = specificMessages.length
       ? specificMessages.join(" | ")
       : (asRecord(payload.error).message ?? `Google Ads API returned HTTP ${response.status}.`);
-    console.error("Google Ads conversion GAQL request failed:", {
-      customerId: context.customerId,
+    console.error("Google Ads conversion reporting request failed.", {
       apiVersion: context.apiVersion,
-      query,
       requestId: payload.requestId ?? asRecord(payload.error).requestId ?? null,
-      error: payload.error ?? payload,
+      httpStatus: response.status,
+      errorCount: specificMessages.length,
     });
     throw new ConversionRouteError(
       message,
-      response.status >= 400 && response.status < 500 ? response.status : 502,
-      {
-        provider: "googleAds",
-        requestId: payload.requestId ?? asRecord(payload.error).requestId ?? null,
-        errors: specificMessages,
-      },
+      mapProviderHttpStatus(response.status),
+      safeGoogleDetails(payload),
     );
   }
   return Array.isArray(payload.results) ? payload.results as T[] : [];
@@ -186,21 +205,33 @@ async function googleMutate(
   body: JsonRecord,
 ): Promise<JsonRecord> {
   const url = `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/${resource}`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${context.accessToken}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
-  });
+  let response: globalThis.Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${context.accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (error) {
+    throw new ConversionRouteError(
+      error instanceof Error ? `Unable to connect to Google Ads: ${error.message}` : "Unable to connect to Google Ads.",
+      502,
+    );
+  }
   const payload = await response.json().catch(() => ({})) as JsonRecord;
   if (!response.ok) {
+    const specificMessages = googleAdsFailureMessages(payload);
+    const message = specificMessages.length
+      ? specificMessages.join(" | ")
+      : (asRecord(payload.error).message ?? `Google Ads mutation failed with HTTP ${response.status}.`);
     throw new ConversionRouteError(
-      payload.error?.message ?? `Google Ads mutation failed with HTTP ${response.status}.`,
-      response.status >= 400 && response.status < 500 ? response.status : 502,
-      payload,
+      message,
+      mapProviderHttpStatus(response.status),
+      safeGoogleDetails(payload),
     );
   }
   return payload;
@@ -210,7 +241,7 @@ function conversionCustomerIdFromSettings(settings: JsonRecord, fallback: string
   const resourceName = settings.googleAdsConversionCustomer ?? settings.google_ads_conversion_customer;
   if (typeof resourceName === "string") {
     const match = resourceName.match(/^customers\/(\d+)$/);
-    if (match) return match[1];
+    if (match?.[1]) return match[1];
   }
   return fallback.replace(/-/g, "");
 }
@@ -283,7 +314,7 @@ async function getGoogleConversionData(userId: string, accountId: string, rangeF
     FROM conversion_action
     WHERE conversion_action.status != 'REMOVED'
     ORDER BY conversion_action.name
-    LIMIT 200
+    LIMIT ${GOOGLE_CONVERSION_ACTION_LIMIT}
   `.trim());
 
   // ConversionAction is a resource without the primary `metrics.conversions`
@@ -309,8 +340,10 @@ async function getGoogleConversionData(userId: string, accountId: string, rangeF
   } catch (error) {
     // Keep the conversion-action inventory visible even when a reporting
     // query is temporarily unavailable or rejected for field compatibility.
-    metricsError = error instanceof Error ? error.message : "Google conversion metrics could not be loaded.";
-    console.warn("Google conversion metrics query failed:", metricsError);
+    metricsError = "Google Ads conversion metrics are temporarily unavailable. The conversion-action inventory remains available.";
+    console.warn("Google conversion metrics query failed.", {
+      errorName: error instanceof Error ? error.name : typeof error,
+    });
   }
 
   const metricMap = new Map<string, JsonRecord>();
@@ -319,9 +352,8 @@ async function getGoogleConversionData(userId: string, accountId: string, rangeF
     const segments = asRecord(row.segments);
     const actionResourceName = String(segments.conversionAction ?? "");
     const match = actionResourceName.match(/\/conversionActions\/(\d+)$/);
-    if (!match) continue;
-
-    const id = match[1];
+    const id = match?.[1];
+    if (!id) continue;
     const rowMetrics = asRecord(row.metrics);
     const totalsForAction = metricMap.get(id) ?? {
       conversions: 0,
@@ -381,6 +413,7 @@ async function getGoogleConversionData(userId: string, accountId: string, rangeF
     customer: state.customer,
     tracking: state.tracking,
     actions,
+    actionsTruncated: actionRows.length >= GOOGLE_CONVERSION_ACTION_LIMIT,
     totals,
     metricsError,
     rangeFilter,
@@ -403,8 +436,8 @@ async function metaGet<T = JsonRecord>(
   if (!response.ok || payload.error) {
     throw new ConversionRouteError(
       asRecord(payload.error).message ?? `Meta Graph API returned HTTP ${response.status}.`,
-      response.status >= 400 && response.status < 500 ? response.status : 502,
-      payload,
+      mapProviderHttpStatus(response.ok ? 502 : response.status),
+      safeMetaDetails(payload),
     );
   }
   return payload as JsonRecord & { data?: T[]; paging?: JsonRecord; id?: string };
@@ -440,8 +473,8 @@ async function metaMutate(
   if (!response.ok || payload.error) {
     throw new ConversionRouteError(
       asRecord(payload.error).message ?? `Meta Graph API mutation failed with HTTP ${response.status}.`,
-      response.status >= 400 && response.status < 500 ? response.status : 502,
-      payload,
+      mapProviderHttpStatus(response.ok ? 502 : response.status),
+      safeMetaDetails(payload),
     );
   }
   return payload;
@@ -454,7 +487,7 @@ async function getMetaConversionDataWithContext(context: MetaAdsCreationContext,
   // separate browser/server event totals from a timestamp.
   const pixelParams = new URLSearchParams({
     fields: "id,name,last_fired_time,creation_time",
-    limit: "25",
+    limit: "100",
   });
   const customConversionParams = new URLSearchParams({
     fields: "id,name,description,account_id,custom_event_type,event_source_id,event_source_type,rule,creation_time,first_fired_time,last_fired_time,is_archived,is_unavailable,default_conversion_value,pixel{id,name}",
@@ -517,16 +550,28 @@ function sendError(res: Response, error: unknown) {
   const statusCode = typeof candidate.statusCode === "number" && candidate.statusCode >= 400 && candidate.statusCode <= 599
     ? candidate.statusCode
     : 500;
-  if (statusCode >= 500) console.error("Conversion tracking route error:", error);
+  if (statusCode >= 500) {
+    console.error("Conversion tracking route failed.", {
+      errorName: error instanceof Error ? error.name : typeof error,
+      statusCode,
+    });
+  }
+
+  // Provider payloads can contain account/resource identifiers and verbose
+  // request diagnostics. Preserve our own validation messages, but never
+  // forward a raw provider response body to the browser.
+  const hasProviderDetails = candidate.details !== undefined;
+  const message = statusCode >= 500
+    ? "Conversion tracking request failed."
+    : hasProviderDetails
+      ? "The advertising provider rejected this conversion request. Review the selected account and conversion details, then try again."
+      : typeof candidate.message === "string" && candidate.message.length <= 300
+        ? candidate.message
+        : "Conversion tracking request failed.";
+
   return res.status(statusCode).json({
     success: false,
-    message:
-      statusCode >= 500
-        ? "Conversion tracking request failed."
-        : typeof candidate.message === "string"
-          ? candidate.message
-          : "Conversion tracking request failed.",
-    ...(statusCode < 500 && candidate.details ? { details: candidate.details } : {}),
+    message,
   });
 }
 
@@ -537,7 +582,8 @@ function sendError(res: Response, error: unknown) {
 function isPublicIpv4(address: string): boolean {
   const parts = address.split(".").map(Number);
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-  const [a, b, c] = parts;
+  // Length is validated above; defaults only satisfy noUncheckedIndexedAccess.
+  const [a = 0, b = 0, c = 0] = parts;
 
   // Exclude private, loopback, link-local, shared, documentation, benchmark,
   // multicast and reserved address blocks.
@@ -561,8 +607,9 @@ function isPublicIpv6(address: string): boolean {
     const lastColon = value.lastIndexOf(":");
     const ipv4 = value.slice(lastColon + 1).split(".").map(Number);
     if (ipv4.length !== 4 || ipv4.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-    const high = ((ipv4[0] << 8) | ipv4[1]).toString(16);
-    const low = ((ipv4[2] << 8) | ipv4[3]).toString(16);
+    const [o1 = 0, o2 = 0, o3 = 0, o4 = 0] = ipv4;
+    const high = ((o1 << 8) | o2).toString(16);
+    const low = ((o3 << 8) | o4).toString(16);
     value = `${value.slice(0, lastColon + 1)}${high}:${low}`;
   }
 
@@ -577,10 +624,10 @@ function isPublicIpv6(address: string): boolean {
 
   // Accept only globally routable unicast space (2000::/3), excluding
   // documentation, benchmarking, transition and special-purpose ranges.
-  const first = words[0];
+  const first = words[0] ?? 0;
   if (first < 0x2000 || first > 0x3fff) return false;
   if (first === 0x2002) return false; // 6to4 transition space
-  if (first === 0x2001 && [0x0000, 0x0001, 0x0002, 0x0010, 0x0020, 0x0db8].includes(words[1])) return false;
+  if (first === 0x2001 && [0x0000, 0x0001, 0x0002, 0x0010, 0x0020, 0x0db8].includes(words[1] ?? 0)) return false;
   return true;
 }
 
@@ -794,6 +841,49 @@ router.get("/", async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Finds a Pixel/Dataset in the ad account, following Meta pagination (up to
+ * 5 pages of 100). A single un-paginated page produced false "not attached"
+ * results for accounts with many Pixels.
+ */
+async function findMetaPixelInAccount(
+  context: MetaAdsCreationContext,
+  pixelId: string,
+  fields = "id,name,last_fired_time",
+): Promise<JsonRecord | null> {
+  let after: string | undefined;
+  for (let page = 0; page < 5; page += 1) {
+    const params = new URLSearchParams({ fields, limit: "100" });
+    if (after) params.set("after", after);
+    const result = await metaGet(context, `${context.adAccountId}/adspixels`, params);
+    const pixel = (result.data ?? []).find((item) => String(asRecord(item).id ?? "") === pixelId);
+    if (pixel) return asRecord(pixel);
+
+    const paging = asRecord(result.paging);
+    const nextCursor = asRecord(paging.cursors).after;
+    if (!paging.next || typeof nextCursor !== "string" || !nextCursor) break;
+    after = nextCursor;
+  }
+  return null;
+}
+
+/**
+ * Looks for a Meta Pixel in a page's initial HTML. Code-presence only.
+ * Accepts `fbq('init', 'ID')` and the advanced-matching form
+ * `fbq('init', 'ID', {em: ...})`, plus the noscript image tag (with `&` or `&amp;`).
+ */
+export function detectMetaPixelInHtml(html: string, pixelId: string) {
+  const initPattern = new RegExp(`fbq\\s*\\(\\s*['"]init['"]\\s*,\\s*['"]?${pixelId}['"]?\\s*[,)]`, "i");
+  const noscriptPattern = new RegExp(
+    `facebook\\.com/tr/?\\?(?:[^"'<>]*(?:&amp;|&))?id=${pixelId}(?:&amp;|&|["'<>\\s]|$)`,
+    "i",
+  );
+  const pixelInitDetected = initPattern.test(html);
+  const noscriptPixelDetected = noscriptPattern.test(html);
+  const libraryDetected = /fbevents\.js/i.test(html);
+  return { pixelInitDetected, noscriptPixelDetected, libraryDetected };
+}
+
 // Verify that a selected Meta Pixel ID is referenced by a public website's
 // initial HTML. This is a code-presence check, not an event-delivery guarantee.
 router.post("/meta/pixels/:pixelId/verify-website", async (req: Request, res: Response) => {
@@ -812,23 +902,14 @@ router.post("/meta/pixels/:pixelId/verify-website", async (req: Request, res: Re
     }
 
     const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
-    const pixelResult = await metaGet(context, `${context.adAccountId}/adspixels`, new URLSearchParams({
-      fields: "id,name,last_fired_time",
-      limit: "100",
-    }));
-    const pixel = (pixelResult.data ?? []).find((item) => String(asRecord(item).id ?? "") === pixelId);
+    const pixel = await findMetaPixelInAccount(context, pixelId);
     if (!pixel) {
       throw new ConversionRouteError("This Pixel/Dataset is not attached to the currently selected Meta ad account.", 403);
     }
 
     const website = await fetchPublicWebsiteHtml(websiteUrl);
     const html = website.html;
-    const initPattern = new RegExp(`fbq\\s*\\(\\s*['\"]init['\"]\\s*,\\s*['\"]?${pixelId}['\"]?\\s*\\)`, "i");
-    const noscriptPattern = new RegExp(`facebook\\.com/tr/?\\?(?:[^\\"\'<>]*&)?id=${pixelId}(?:&|[\\"\'<>]|$)`, "i");
-    const pixelInitDetected = initPattern.test(html);
-    const noscriptPixelDetected = noscriptPattern.test(html);
-    const libraryDetected = /connect\.facebook\.net\/[^"'<>]*fbevents\.js/i.test(html)
-      || /fbevents\.js/i.test(html);
+    const { pixelInitDetected, noscriptPixelDetected, libraryDetected } = detectMetaPixelInHtml(html, pixelId);
     const codeDetected = pixelInitDetected || noscriptPixelDetected;
     const status = codeDetected ? "detected" : libraryDetected ? "library_only" : "not_detected";
     const message = status === "detected"
@@ -841,7 +922,7 @@ router.post("/meta/pixels/:pixelId/verify-website", async (req: Request, res: Re
       success: true,
       verification: {
         pixelId,
-        pixelName: asRecord(pixel).name ?? null,
+        pixelName: pixel.name ?? null,
         requestedUrl: website.requestedUrl,
         finalUrl: website.finalUrl,
         checkedAt: new Date().toISOString(),
@@ -852,7 +933,7 @@ router.post("/meta/pixels/:pixelId/verify-website", async (req: Request, res: Re
           pixelLibraryDetected: libraryDetected,
           noscriptPixelDetected,
         },
-        metaLastFiredTime: asRecord(pixel).last_fired_time ?? null,
+        metaLastFiredTime: pixel.last_fired_time ?? null,
         limitations: [
           "This scan reads the initial HTML response only; it does not execute JavaScript or consent-management rules.",
           "Pixels injected by a tag manager, CMS plugin, or client-side app after page load may not appear in the initial HTML.",
@@ -866,7 +947,7 @@ router.post("/meta/pixels/:pixelId/verify-website", async (req: Request, res: Re
   }
 });
 
-// Create a Google website conversion action. Tag snippets are returned on the next GET refresh.
+// Create a Google website conversion action. Tag snippets are returned by the next GET.
 router.post("/google/actions", async (req: Request, res: Response) => {
   const userId = requireUser(req, res);
   if (!userId) return;
@@ -898,7 +979,9 @@ router.post("/google/actions", async (req: Request, res: Response) => {
           valueSettings: {
             defaultValue,
             ...(currency ? { defaultCurrencyCode: currency } : {}),
-            alwaysUseDefaultValue: true,
+            // Only force a fixed value when the user actually entered one. With the
+            // default of 0, forcing it would overwrite the purchase value sent by the tag.
+            alwaysUseDefaultValue: defaultValue > 0,
           },
         },
       }],
@@ -950,9 +1033,8 @@ router.post("/meta/custom-conversions", async (req: Request, res: Response) => {
     const pixelId = requireNumericId(String(req.body?.pixelId ?? ""), "Pixel/Dataset ID");
     // Do not trust a Pixel ID sent by the browser. Confirm it is attached to
     // the authenticated user's currently selected ad account first.
-    const accountPixels = await metaGet(context, `${context.adAccountId}/adspixels`, new URLSearchParams({ fields: "id", limit: "100" }));
-    const ownsPixel = (accountPixels.data ?? []).some((pixel) => String(asRecord(pixel).id ?? "") === pixelId);
-    if (!ownsPixel) throw new ConversionRouteError("The selected Pixel/Dataset is not attached to this Meta ad account.", 403);
+    const ownedPixel = await findMetaPixelInAccount(context, pixelId, "id");
+    if (!ownedPixel) throw new ConversionRouteError("The selected Pixel/Dataset is not attached to this Meta ad account.", 403);
     const eventType = String(req.body?.eventType ?? "PURCHASE").toUpperCase();
     if (!META_CUSTOM_EVENT_TYPES.has(eventType)) throw new ConversionRouteError("Unsupported Meta custom conversion event type.");
     const rule = asRecord(req.body?.rule);
@@ -1026,3 +1108,4 @@ router.delete("/meta/custom-conversions/:conversionId", async (req: Request, res
 });
 
 export default router;
+

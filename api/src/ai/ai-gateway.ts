@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   AiModelError,
   generateChatCompletion,
@@ -8,7 +8,13 @@ import {
   type AiModelUsage,
   type AiModelTransport,
 } from "./ai-model.adapter.js";
-import { getAiTaskDefinition, type AiTaskId } from "./ai-task-registry.js";
+import {
+  getAiTaskDefinition,
+  getExternalAiTaskDefinition,
+  type AiGatewayTaskId,
+  type AiTaskId,
+  type ExternalAiTaskId,
+} from "./ai-task-registry.js";
 import {
   assertAiTaskInputCompliant,
   assertAiTaskOutputCompliant,
@@ -139,7 +145,7 @@ export class AiTaskBurstLimiter {
 
   consume(
     userId: string,
-    taskId: AiTaskId,
+    taskId: AiGatewayTaskId,
     limit: number,
     windowMs: number,
     nowMs = this.now(),
@@ -239,7 +245,7 @@ export class AiProviderCircuitBreaker {
 }
 
 export interface AiTaskUsageRecord {
-  taskId: AiTaskId;
+  taskId: AiGatewayTaskId;
   userIdHash: string;
   date: string;
   requestCount: number;
@@ -277,9 +283,13 @@ export class InMemoryAiTaskUsageLedger {
       promptTokens: (existing?.promptTokens ?? 0) + record.promptTokens,
       completionTokens: (existing?.completionTokens ?? 0) + record.completionTokens,
       totalTokens: (existing?.totalTokens ?? 0) + record.totalTokens,
-      estimatedCostUsd: existing?.estimatedCostUsd === null || record.estimatedCostUsd === null
+      // A cache hit has no new provider spend. Preserve the previously
+      // accumulated estimate instead of turning it unknown/null.
+      estimatedCostUsd: existing?.estimatedCostUsd === null
         ? null
-        : (existing?.estimatedCostUsd ?? 0) + record.estimatedCostUsd,
+        : record.estimatedCostUsd === null
+          ? existing?.estimatedCostUsd ?? null
+          : (existing?.estimatedCostUsd ?? 0) + record.estimatedCostUsd,
       latencyMs: (existing?.latencyMs ?? 0) + record.latencyMs,
       lastOutcome: record.lastOutcome,
       expiresAt: this.now() + 30 * 24 * 60 * 60 * 1_000,
@@ -289,7 +299,7 @@ export class InMemoryAiTaskUsageLedger {
     this.prune();
   }
 
-  snapshot(userId: string, taskId?: AiTaskId): AiTaskUsageRecord[] {
+  snapshot(userId: string, taskId?: AiGatewayTaskId): AiTaskUsageRecord[] {
     const userIdHash = hashUserId(userId);
     this.prune();
     return [...this.records.values()]
@@ -329,10 +339,31 @@ export class InMemoryAiTaskUsageLedger {
 const sharedCache = new InMemoryAiTaskCache();
 const sharedBurstLimiter = new AiTaskBurstLimiter();
 const sharedCircuitBreaker = new AiProviderCircuitBreaker();
+const sharedExternalCircuitBreakers = new Map<ExternalAiTaskId, AiProviderCircuitBreaker>();
 export const aiTaskUsageLedger = new InMemoryAiTaskUsageLedger();
 
+function getExternalCircuitBreaker(taskId: ExternalAiTaskId): AiProviderCircuitBreaker {
+  const existing = sharedExternalCircuitBreakers.get(taskId);
+  if (existing) return existing;
+  const created = new AiProviderCircuitBreaker();
+  sharedExternalCircuitBreakers.set(taskId, created);
+  return created;
+}
+
+// Usage logs and cache keys need a stable pseudonymous owner key, not a
+// dictionary-reversible plain SHA-256 hash of the Clerk user ID. In normal
+// production deployments the Clerk secret is available; an explicit
+// AI_USAGE_HASH_SECRET can decouple rotation from Clerk credentials. The
+// process-local random fallback is for isolated development/test processes.
+const usageHashSecret = process.env.AI_USAGE_HASH_SECRET?.trim()
+  || process.env.CLERK_SECRET_KEY?.trim()
+  || randomBytes(32);
+
 function hashUserId(userId: string): string {
-  return createHash("sha256").update(userId).digest("hex").slice(0, 16);
+  return createHmac("sha256", usageHashSecret)
+    .update(userId)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 function costRate(name: string): number | null {
@@ -455,9 +486,12 @@ export async function checkAiTaskQuota(
   task: { allowed: boolean; used: number; limit: number };
 }> {
   const definition = getAiTaskDefinition(taskId);
+  // AI provider calls must never bypass daily limits when the backing
+  // quota store is unavailable or cannot perform reads.
   const sharedOptions = {
     ...(options.usageStore ? { store: options.usageStore } : {}),
     ...(options.now ? { now: options.now } : {}),
+    failClosed: true,
   };
   const [global, task] = await Promise.all([
     checkDailyAiQuota(userId, {
@@ -510,6 +544,7 @@ async function enforceTaskQuotas(
     defaultLimit: 100,
     ...(usageStore ? { store: usageStore } : {}),
     ...(now ? { now } : {}),
+    failClosed: true,
   });
   if (!global.allowed) {
     throw new AiModelError(
@@ -526,6 +561,7 @@ async function enforceTaskQuotas(
     defaultLimit: task.dailyLimit,
     ...(usageStore ? { store: usageStore } : {}),
     ...(now ? { now } : {}),
+    failClosed: true,
   });
   if (!result.allowed) {
     throw new AiModelError(
@@ -709,6 +745,13 @@ export async function executeAiTask<T = unknown>(
   try {
     await enforceTaskQuotas(userId, input.taskId, input.usageStore, input.now);
   } catch (error) {
+    const quotaError = error instanceof AiModelError
+      ? error
+      : new AiModelError(
+          "PROVIDER_ERROR",
+          "AI generation is temporarily unavailable while usage limits are checked. Please retry shortly.",
+          { statusCode: 503, cause: error },
+        );
     logTaskOutcome({
       taskId: input.taskId,
       promptId: definition.promptId,
@@ -721,10 +764,10 @@ export async function executeAiTask<T = unknown>(
       startedAt,
       attempts: 0,
       cacheHit: false,
-      outcome: "daily_quota_limited",
-      errorCode: error instanceof AiModelError ? error.code : "QUOTA_CHECK_FAILED",
+      outcome: quotaError.statusCode === 503 ? "quota_store_unavailable" : "daily_quota_limited",
+      errorCode: quotaError.code,
     });
-    throw error;
+    throw quotaError;
   }
 
   let attempts = 0;
@@ -898,6 +941,202 @@ export async function executeAiTask<T = unknown>(
   }
 }
 
+export interface ExternalAiTaskExecutionInput<T> {
+  taskId: ExternalAiTaskId;
+  userId: string;
+  requestId?: string;
+  model: string;
+  /** Minimized provider input, checked for secrets and raw contact data before execution. */
+  input: unknown;
+  /** Only non-sensitive, allowlisted technical metadata may be logged. */
+  metadata?: {
+    aspectRatio?: string;
+    width?: number;
+    height?: number;
+    referenceImageCount?: number;
+  };
+  run: () => Promise<T>;
+  usageStore?: AiUsageStore;
+  now?: () => Date;
+  circuitBreaker?: AiProviderCircuitBreaker;
+  burstLimiter?: AiTaskBurstLimiter;
+}
+
+/**
+ * Executes a non-text AI provider request using owner-scoped quota, burst,
+ * circuit-breaker and 30-day metadata ledger controls. Prompts, provider URLs,
+ * API keys and generated bytes are never logged.
+ */
+export async function executeExternalAiTask<T>(input: ExternalAiTaskExecutionInput<T>): Promise<T> {
+  const userId = input.userId.trim();
+  if (!userId) {
+    throw new AiModelError("PROVIDER_ERROR", "Authenticated user ID is required for AI generation.", { statusCode: 401 });
+  }
+
+  const definition = getExternalAiTaskDefinition(input.taskId);
+  const userIdHash = hashUserId(userId);
+  const requestId = input.requestId?.trim() || randomUUID();
+  const startedAt = Date.now();
+  const currentDate = () => (input.now ?? (() => new Date()))();
+  const width = input.metadata?.width;
+  const height = input.metadata?.height;
+  const referenceImageCount = input.metadata?.referenceImageCount;
+  const metadata = {
+    ...(input.metadata?.aspectRatio ? { aspectRatio: input.metadata.aspectRatio } : {}),
+    ...(typeof width === "number" && Number.isFinite(width) ? { width } : {}),
+    ...(typeof height === "number" && Number.isFinite(height) ? { height } : {}),
+    ...(typeof referenceImageCount === "number" && Number.isFinite(referenceImageCount)
+      ? { referenceImageCount }
+      : {}),
+  };
+
+  const recordOutcome = (outcome: string, providerAttempted = false, errorCode?: string) => {
+    aiTaskUsageLedger.record({
+      taskId: input.taskId,
+      userIdHash,
+      date: currentDate().toISOString().slice(0, 10),
+      requestCount: providerAttempted ? 1 : 0,
+      successfulRequests: outcome === "success" ? 1 : 0,
+      failedRequests: providerAttempted && outcome !== "success" ? 1 : 0,
+      retries: 0,
+      cacheHits: 0,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      estimatedCostUsd: null,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+      lastOutcome: outcome,
+    });
+    console.info(JSON.stringify({
+      event: "ai_external_task_outcome",
+      taskId: input.taskId,
+      promptId: definition.promptId,
+      promptVersion: definition.promptVersion,
+      inputSchemaId: definition.inputSchemaId,
+      userIdHash,
+      requestId,
+      model: input.model,
+      ...metadata,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+      outcome,
+      errorCode: errorCode ?? null,
+    }));
+  };
+
+  try {
+    assertAiTaskInputCompliant(input.taskId, input.input);
+  } catch (error) {
+    recordOutcome("input_policy_blocked", false, "INPUT_POLICY_BLOCKED");
+    if (error instanceof AiInputPolicyViolation) {
+      throw new AiModelError("PROVIDER_ERROR", error.message, { statusCode: 400, cause: error });
+    }
+    throw error;
+  }
+
+  const breaker = input.circuitBreaker ?? getExternalCircuitBreaker(input.taskId);
+  if (!breaker.canRequest()) {
+    recordOutcome("circuit_open", false, "PROVIDER_CIRCUIT_OPEN");
+    throw new AiModelError(
+      "PROVIDER_ERROR",
+      "AI image generation is temporarily unavailable while the provider recovers. Please retry shortly.",
+      { statusCode: 503 },
+    );
+  }
+
+  const burstLimiter = input.burstLimiter ?? sharedBurstLimiter;
+  const burst = burstLimiter.consume(
+    userId,
+    input.taskId,
+    definition.burstLimit,
+    definition.burstWindowMs,
+    currentDate().getTime(),
+  );
+  if (!burst.allowed) {
+    recordOutcome("burst_limited", false, "RATE_LIMITED");
+    throw new AiModelError(
+      "RATE_LIMITED",
+      "Too many image-generation requests. Please wait before trying again.",
+      { statusCode: 429, retryAfterSeconds: burst.retryAfterSeconds },
+    );
+  }
+
+  const quotaOverrides = {
+    ...(input.usageStore ? { store: input.usageStore } : {}),
+    ...(input.now ? { now: input.now } : {}),
+    failClosed: true,
+  } as const;
+
+  try {
+    const globalQuota = await checkDailyAiQuota(userId, {
+      scope: "ai-global",
+      envVar: "AI_GLOBAL_DAILY_LIMIT",
+      defaultLimit: 100,
+      ...quotaOverrides,
+    });
+    const taskQuota = await checkDailyAiQuota(userId, {
+      scope: `ai-task:${input.taskId}`,
+      envVar: definition.dailyLimitEnvVar,
+      defaultLimit: definition.dailyLimit,
+      ...quotaOverrides,
+    });
+    if (!globalQuota.allowed || !taskQuota.allowed) {
+      recordOutcome("daily_quota_limited", false, "RATE_LIMITED");
+      throw new AiModelError(
+        "RATE_LIMITED",
+        !globalQuota.allowed
+          ? "You have reached today's shared AI usage limit. Try again tomorrow or continue manually."
+          : "You have reached today's image-generation limit. Try again tomorrow or continue manually.",
+        { statusCode: 429 },
+      );
+    }
+
+    const globalCharge = await consumeDailyAiQuota(userId, {
+      scope: "ai-global",
+      envVar: "AI_GLOBAL_DAILY_LIMIT",
+      defaultLimit: 100,
+      ...quotaOverrides,
+    });
+    if (!globalCharge.allowed) {
+      recordOutcome("daily_quota_limited", false, "RATE_LIMITED");
+      throw new AiModelError("RATE_LIMITED", "You have reached today's shared AI usage limit. Try again tomorrow.", { statusCode: 429 });
+    }
+    const taskCharge = await consumeDailyAiQuota(userId, {
+      scope: `ai-task:${input.taskId}`,
+      envVar: definition.dailyLimitEnvVar,
+      defaultLimit: definition.dailyLimit,
+      ...quotaOverrides,
+    });
+    if (!taskCharge.allowed) {
+      recordOutcome("daily_quota_limited", false, "RATE_LIMITED");
+      throw new AiModelError("RATE_LIMITED", "You have reached today's image-generation limit. Try again tomorrow.", { statusCode: 429 });
+    }
+  } catch (error) {
+    if (error instanceof AiModelError && error.statusCode === 429) throw error;
+    recordOutcome("quota_store_unavailable", false, "QUOTA_STORE_UNAVAILABLE");
+    throw new AiModelError(
+      "PROVIDER_ERROR",
+      "AI generation is temporarily unavailable while usage limits are checked. Please retry shortly.",
+      { statusCode: 503, cause: error },
+    );
+  }
+
+  try {
+    const result = await input.run();
+    breaker.recordSuccess();
+    recordOutcome("success", true);
+    return result;
+  } catch (error) {
+    breaker.recordFailure();
+    const errorCode = error instanceof AiModelError
+      ? error.code
+      : error && typeof error === "object" && "code" in error && typeof error.code === "string"
+        ? error.code
+        : "EXTERNAL_PROVIDER_FAILED";
+    recordOutcome("failed", true, errorCode);
+    throw error;
+  }
+}
+
 /**
  * Purges temporary gateway metadata and cache entries for one account owner.
  * Persistent drafts, reports and generated assets belong to their caller-owned feature stores.
@@ -929,5 +1168,7 @@ export function clearAiGatewayStateForTests(): void {
   clearAiTaskCacheForTests();
   clearAiTaskBurstLimiterForTests();
   resetAiProviderCircuitBreakerForTests();
+  for (const breaker of sharedExternalCircuitBreakers.values()) breaker.reset();
+  sharedExternalCircuitBreakers.clear();
   aiTaskUsageLedger.clear();
 }

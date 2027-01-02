@@ -23,7 +23,6 @@ import {
   Tab,
   Tabs,
   TextField,
-  Typography,
 } from "@mui/material";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
@@ -31,15 +30,19 @@ import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import AiProcessingDisclosure from "@/components/ai-processing-disclosure";
 import {
   buildDemoReviewRecommendations,
+  buildChangeEntries,
   buildInsightsSummary,
   evaluateTargets,
+  explainChanges,
   parseTargetField,
   pickTopActions,
+  sortByPriority,
   type AdvertiserTargets,
   type SummaryMetricKey,
   type SummaryVerdict,
   type TargetCheckItem,
 } from "./campaign-insights-summary";
+import Typography from "./InsightTypography";
 import { loadAiDecisionEvents, recordAiDecisionEvent } from "@/lib/ai-decision-events";
 
 type ProviderKey = "googleAds" | "metaAds";
@@ -120,6 +123,7 @@ interface Period {
   fetchedAt: string;
 }
 interface Finding {
+  evidence?: Array<{ id?: string; metric: string; currentValue: number | null; previousValue: number | null; changePercent: number | null }>;
   id: string;
   category: string;
   title: string;
@@ -1569,12 +1573,37 @@ export default function CampaignInsightsPanel({
       })
     : null;
   const topActions = pickTopActions([
-    ...uniqueNarrativeRecommendations.map((item) => ({ title: item.title, priority: item.priority })),
-    ...uniqueCampaignRecommendations.map((item) => ({ title: item.title, priority: item.priority })),
-    ...uniqueHierarchyRecommendations.map((item) => ({ title: `${item.entityName}: ${item.title}`, priority: item.priority })),
-    ...uniqueSegmentOutliers.map((item) => ({ title: item.title, priority: item.priority })),
-    ...providerNativeRecommendations.map((item) => ({ title: item.title, priority: "medium" as const })),
+    ...uniqueNarrativeRecommendations.map((item) => ({ title: item.title, priority: item.priority, detail: item.rationale, action: item.actionSteps?.[0] })),
+    ...uniqueCampaignRecommendations.map((item) => ({ title: item.title, priority: item.priority, detail: item.rationale, action: item.proposedAction.description })),
+    ...uniqueHierarchyRecommendations.map((item) => ({ title: `${item.entityName}: ${item.title}`, priority: item.priority, detail: item.rationale, action: item.proposedAction.description })),
+    ...uniqueSegmentOutliers.map((item) => ({ title: item.title, priority: item.priority, detail: item.rationale, action: item.proposedAction.description })),
+    ...providerNativeRecommendations.map((item) => ({ title: item.title, priority: "medium" as const, detail: undefined, action: undefined })),
   ], 3);
+  const changeEntries = report ? buildChangeEntries(report.findings) : [];
+  const changeNotes = report ? explainChanges(report.current.metrics, report.previous.metrics) : [];
+  // One readable line for an evidence id that a finding measured, e.g. "Cost per conversion: ₹121.49 → ₹155.76 (+28.2%)".
+  const describeEvidenceLine = (evidenceId: string): string | null => {
+    for (const finding of report?.findings ?? []) {
+      for (const evidence of finding.evidence ?? []) {
+        if (evidence.id !== evidenceId) continue;
+        const key = evidence.metric as keyof Metrics;
+        const label = metrics.find((metric) => metric.key === key)?.label ?? evidence.metric;
+        const change = typeof evidence.changePercent === "number" ? ` (${evidence.changePercent > 0 ? "+" : ""}${evidence.changePercent.toFixed(1)}%)` : "";
+        return `${label}: ${formatMetricAmount(key, evidence.previousValue, currency)} → ${formatMetricAmount(key, evidence.currentValue, currency)}${change}`;
+      }
+    }
+    return null;
+  };
+  const renderKeepInMind = (limitations: string[]) => limitations.length > 0 && (
+    <Box sx={{ mt: 1 }}>
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", fontWeight: 700 }}>Keep in mind</Typography>
+      <Box component="ul" sx={{ m: 0, pl: 2.25 }}>
+        {limitations.map((limitation) => (
+          <li key={limitation}><Typography variant="caption" color="text.secondary">{limitation}</Typography></li>
+        ))}
+      </Box>
+    </Box>
+  );
   const adSetLabel = provider === "googleAds" ? "Ad groups" : "Ad sets";
   const googleHasNoDelivery = provider === "googleAds"
     && report?.current.metrics.spend === 0
@@ -1841,6 +1870,31 @@ export default function CampaignInsightsPanel({
                   <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{summary.headline}</Typography>
                   <Typography variant="body2">{summary.detail}</Typography>
                 </Alert>
+                {changeEntries.length > 0 && (
+                  <Box sx={{ mt: 1.5 }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>What changed vs the previous period</Typography>
+                    <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                      {changeEntries.map((entry) => {
+                        const key = entry.metric as keyof Metrics;
+                        const change = entry.changePercent === null ? "n/a" : `${entry.changePercent > 0 ? "+" : ""}${entry.changePercent.toFixed(1)}%`;
+                        return (
+                          <Stack key={entry.metric} direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                            <Chip size="small" variant="outlined" label={change} color={entry.tone === "good" ? "success" : entry.tone === "bad" ? "error" : "default"} sx={{ minWidth: 72 }} />
+                            <Typography variant="body2">
+                              <strong>{entry.label}:</strong> {formatMetricAmount(key, entry.previousValue, currency)} → {formatMetricAmount(key, entry.currentValue, currency)}
+                            </Typography>
+                          </Stack>
+                        );
+                      })}
+                    </Stack>
+                    {changeNotes.map((note) => (
+                      <Typography key={note} variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>{note}</Typography>
+                    ))}
+                    <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
+                      These are measured changes between two periods, not proof of what caused them.
+                    </Typography>
+                  </Box>
+                )}
                 <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 170px), 1fr))", gap: 1.25, mt: 1.5 }}>
                   {summary.kpiKeys.map((key: SummaryMetricKey) => (
                     <Box key={key} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5, minWidth: 0 }}>
@@ -1939,12 +1993,20 @@ export default function CampaignInsightsPanel({
                   <Box sx={{ mt: 1.5 }}>
                     <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>Top next steps</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Advisory only — nothing is changed in your ad account.</Typography>
-                    <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+                    <Stack spacing={1} sx={{ mt: 0.75 }}>
                       {topActions.map((action) => (
-                        <Stack key={action.title} direction="row" spacing={1} sx={{ alignItems: "center" }}>
-                          <Chip size="small" label={action.priority} color={action.priority === "high" ? "error" : action.priority === "medium" ? "warning" : "default"} />
-                          <Typography variant="body2">{action.title}</Typography>
-                        </Stack>
+                        <Box key={action.title} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25 }}>
+                          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                            <Chip size="small" label={action.priority} color={action.priority === "high" ? "error" : action.priority === "medium" ? "warning" : "default"} />
+                            <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{action.title}</Typography>
+                          </Stack>
+                          {action.detail && (
+                            <Typography variant="body2" sx={{ mt: 0.5 }}><strong>Why it matters:</strong> {action.detail}</Typography>
+                          )}
+                          {action.action && (
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}><strong>What to check first:</strong> {action.action}</Typography>
+                          )}
+                        </Box>
                       ))}
                     </Stack>
                     <Button size="small" onClick={() => setActiveReportTab("recommendations")} sx={{ textTransform: "none", mt: 0.5 }}>
@@ -2216,7 +2278,7 @@ export default function CampaignInsightsPanel({
                           <Chip size="small" variant="outlined" label={driver.confidence + " confidence"} />
                         </Stack>
                         <Typography variant="body2" sx={{ mt: 0.75 }}>{driver.interpretation}</Typography>
-                        {driver.evidence.map((item) => <Typography key={item.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{item.label}: {item.detail} · {item.source}</Typography>)}
+                        {driver.evidence.map((item) => <Typography key={item.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{item.label}: {item.detail} · {provider === "googleAds" ? "Google Ads reporting" : "Meta Ads reporting"}</Typography>)}
                       </Box>
                     ))}
                     {narrative.deepAnalysis.hypotheses.length > 0 && (
@@ -2358,7 +2420,7 @@ export default function CampaignInsightsPanel({
                             <Typography variant="body2" sx={{ mt: 0.75 }}><strong>How to validate:</strong> {recommendation.validationPlan.join(" · ")}</Typography>
                             {recommendation.prerequisites.length > 0 && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}><strong>Prerequisites:</strong> {recommendation.prerequisites.join(" · ")}</Typography>}
                             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>Evidence references</Typography>
-                            {recommendation.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{evidence.label}: {evidence.detail} · {evidence.source}</Typography>)}
+                            {recommendation.evidence.map((evidence) => <Typography key={evidence.id} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.35 }}>{evidence.label}: {evidence.detail} · {provider === "googleAds" ? "Google Ads reporting" : "Meta Ads reporting"}</Typography>)}
                             {renderRecommendationDecisionControls(recommendation.id, recommendation.evidence.map((evidence) => evidence.id))}
                           </Box>
                         ))}
@@ -2367,15 +2429,19 @@ export default function CampaignInsightsPanel({
                     {uniqueCampaignRecommendations.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>Campaign-level recommendations</Typography>
-                        {uniqueCampaignRecommendations.map((item) => (
+                        {sortByPriority(uniqueCampaignRecommendations).map((item) => (
                           <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
                             <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                              <Typography variant="subtitle2" fontWeight={800}>{item.title}</Typography>
+                              <Chip size="small" label={`${item.priority} priority`} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
+                              <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{item.title}</Typography>
                               {item.demoOnly && <Chip size="small" color="info" variant="outlined" label="Illustrative demo sample" />}
                             </Stack>
-                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {item.proposedAction.description}</Typography>
-                            {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Why this matters:</strong> {item.rationale}</Typography>
+                            {item.evidenceIds.map(describeEvidenceLine).filter((line): line is string => line !== null).map((line) => (
+                              <Typography key={line} variant="body2" color="text.secondary" sx={{ mt: 0.5 }}><strong>Evidence:</strong> {line}</Typography>
+                            ))}
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>What to check:</strong> {item.proposedAction.description}</Typography>
+                            {renderKeepInMind(item.limitations)}
                             {renderRecommendationDecisionControls(item.id, item.evidenceIds)}
                           </Box>
                         ))}
@@ -2384,13 +2450,21 @@ export default function CampaignInsightsPanel({
                     {uniqueHierarchyRecommendations.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>Ad and {provider === "googleAds" ? "ad-group" : "ad-set"} recommendations</Typography>
-                        {uniqueHierarchyRecommendations.map((item) => (
+                        {sortByPriority(uniqueHierarchyRecommendations).map((item) => (
                           <Box key={item.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.5 }}>
-                            <Typography variant="subtitle2" fontWeight={800}>{item.entityName}: {item.title}</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.75 }}>{item.rationale}</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Next step:</strong> {item.proposedAction.description}</Typography>
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {item.metric} {formatMetricAmount(item.metric, item.currentValue, currency)}</Typography>
-                            {item.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Chip size="small" label={`${item.priority} priority`} color={item.priority === "high" ? "error" : item.priority === "medium" ? "warning" : "default"} />
+                              <Chip size="small" variant="outlined" label={item.level === "ad" ? "Ad" : adSetLabel.replace(/s$/, "")} />
+                              <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{item.entityName}: {item.title}</Typography>
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Why this matters:</strong> {item.rationale}</Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                              <strong>Evidence:</strong> {metrics.find((metric) => metric.key === item.metric)?.label ?? item.metric} {formatMetricAmount(item.metric, item.currentValue, currency)}
+                              {item.comparisonValue !== null ? ` vs ${formatMetricAmount(item.metric, item.comparisonValue, currency)}` : ""}
+                              {typeof item.evidence?.[0]?.changePercent === "number" ? ` (${item.evidence[0].changePercent > 0 ? "+" : ""}${item.evidence[0].changePercent.toFixed(1)}%)` : ""}
+                            </Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>What to check:</strong> {item.proposedAction.description}</Typography>
+                            {renderKeepInMind(item.limitations)}
                             {renderRecommendationDecisionControls(item.id)}
                           </Box>
                         ))}
@@ -2399,13 +2473,18 @@ export default function CampaignInsightsPanel({
                     {uniqueSegmentOutliers.length > 0 && (
                       <>
                         <Typography variant="subtitle2" fontWeight={800}>Segment-level opportunities and outliers</Typography>
-                        {uniqueSegmentOutliers.map((outlier) => (
+                        {sortByPriority(uniqueSegmentOutliers).map((outlier) => (
                           <Box key={outlier.id} sx={{ border: 1, borderColor: "divider", borderRadius: 2, p: 1.25 }}>
-                            <Typography variant="subtitle2" fontWeight={800}>{outlier.segmentLabel}: {outlier.title}</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.75 }}>{outlier.rationale}</Typography>
-                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Suggested review:</strong> {outlier.proposedAction.description}</Typography>
-                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Evidence: {outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)} vs campaign {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}</Typography>
-                            {outlier.limitations.map((limitation) => <Typography key={limitation} variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>{limitation}</Typography>)}
+                            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+                              <Chip size="small" label={`${outlier.priority} priority`} color={outlier.priority === "high" ? "error" : outlier.priority === "medium" ? "warning" : "default"} />
+                              <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{outlier.segmentLabel}: {outlier.title}</Typography>
+                            </Stack>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>Why this matters:</strong> {outlier.rationale}</Typography>
+                            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                              <strong>Evidence:</strong> {metrics.find((metric) => metric.key === outlier.metric)?.label ?? outlier.metric} {formatMetricAmount(outlier.metric, outlier.currentValue, currency)} vs campaign {formatMetricAmount(outlier.metric, outlier.campaignValue, currency)}
+                            </Typography>
+                            <Typography variant="body2" sx={{ mt: 0.75 }}><strong>What to check:</strong> {outlier.proposedAction.description}</Typography>
+                            {renderKeepInMind(outlier.limitations)}
                             {renderRecommendationDecisionControls(outlier.id, [outlier.segmentId])}
                           </Box>
                         ))}

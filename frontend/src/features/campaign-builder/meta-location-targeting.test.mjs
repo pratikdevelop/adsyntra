@@ -83,6 +83,63 @@ test("validates Meta city radii using the provider's unit-specific bounds", () =
   );
 });
 
+test("rejects country-wide targeting that overlaps verified child locations", () => {
+  const overlapping = {
+    ...included,
+    countries: "IN",
+    regionKeys: "",
+    cityKeys: "1019761",
+    zipKeys: "",
+    countryContexts: [{ countryCode: "IN", countryName: "India" }],
+  };
+  assert.match(
+    getMetaLocationTargetingError(overlapping, { ...excluded, countries: "", regionKeys: "", cityKeys: "", zipKeys: "" }) ?? "",
+    /country-wide targeting \(India\).*overlaps.*Meta rejects overlapping geo targets/i,
+  );
+
+  const nonOverlapping = {
+    ...overlapping,
+    countryContexts: [{ countryCode: "AU", countryName: "Australia" }],
+  };
+  assert.equal(
+    getMetaLocationTargetingError(nonOverlapping, { ...excluded, countries: "", regionKeys: "", cityKeys: "", zipKeys: "" }),
+    null,
+  );
+});
+
+test("ignores stale country context after its city key is removed from the draft", () => {
+  const edited = {
+    ...included,
+    countries: "IN",
+    regionKeys: "",
+    cityKeys: "",
+    zipKeys: "",
+    countryContexts: [{
+      countryCode: "IN",
+      countryName: "India",
+      locationKeys: ["city:1019761"],
+    }],
+  };
+  assert.equal(
+    getMetaLocationTargetingError(edited, { ...excluded, countries: "", regionKeys: "", cityKeys: "", zipKeys: "" }),
+    null,
+  );
+  assert.equal(
+    buildMetaGeoLocationPayload(edited)._adSyntraCountryContexts,
+    undefined,
+  );
+});
+
+test("passes verified country context as internal metadata for API-side Meta validation", () => {
+  const payload = buildMetaGeoLocationPayload({
+    ...included,
+    countryContexts: [{ countryCode: "IN", countryName: "India" }],
+  });
+  assert.deepEqual(payload._adSyntraCountryContexts, [
+    { countryCode: "IN", countryName: "India" },
+  ]);
+});
+
 test("builds payload from the same validated values, including exclusions", () => {
   assert.deepEqual(buildMetaGeoLocationPayload(included), {
     countries: ["IN"],

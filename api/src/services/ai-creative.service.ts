@@ -1,8 +1,14 @@
 import sharp from "sharp";
+import {
+    findCreativeCapability,
+    getCreativeGenerationCapability,
+} from "../creative-capabilities/creative-capability.registry.js";
 import { fitAdText } from "../utils/ad-text.js";
 
 import axios from "axios";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { getAssetContent } from "./asset-library.service.js";
 import { normalizeResearchUrl, resolvePublicIpv4 } from "../ai-campaign-setup/website-research/safe-url.js";
 
 import {
@@ -21,7 +27,7 @@ import {
     POLLINATIONS_API_KEY,
     POLLINATIONS_BASE_URL,
     POLLINATIONS_MODEL,
-    POLLINATIONS_NOLOGO,
+    POLLINATIONS_REFERENCE_IMAGE_MODEL,
 } from "../types/ai-creative.types.js";
 
 
@@ -50,7 +56,6 @@ import type {
     CreativeGenerationTarget,
     CreativeTemplateAdContext,
     GeneratedCreativeAsset,
-    CreativeAssetRole,
     CreativePlatform,
     GeneratedCapabilityCopy,
     GeneratedCapabilityCopyText,
@@ -62,13 +67,14 @@ import {
 } from "./ai-creative-instruction.service.js";
 import {
     GroqRateLimitError,
+    executeGroqRequestWithRetry,
+    queueGroqRequest,
 } from "./groq-rate-limit.js";
 import {
     AiModelError,
     getAiTextModel,
 } from "../ai/ai-model.adapter.js";
-import { executeAiTask } from "../ai/ai-gateway.js";
-import { assertAiTaskInputCompliant } from "../ai/ai-data-governance.js";
+import { executeAiTask, executeExternalAiTask } from "../ai/ai-gateway.js";
 // LEGACY VIDEO PROVIDERS (Gemini / NVIDIA Cosmos) are intentionally not imported.
 // See ai-video-creation.ts to reactivate them in a future provider milestone.
 const MOTION_VIDEO_PROVIDER = "motion-video-builder";
@@ -87,6 +93,7 @@ class AiCreativeDependencyError extends Error {
         message: string,
         readonly statusCode: number,
         readonly code: string,
+        readonly retryAfterSeconds?: number,
     ) {
         super(message);
         this.name = "AiCreativeDependencyError";
@@ -117,241 +124,7 @@ function isAllowedValue<T extends readonly string[]>(
     );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Backend campaign asset-generation allowlist                               */
-/* -------------------------------------------------------------------------- */
 
-interface BackendAssetRequirement {
-    role: CreativeAssetRole;
-    mediaType?: "IMAGE" | "VIDEO";
-    allowedAspectRatios: readonly CreativeAspectRatio[];
-    minCount: number;
-    maxCount: number;
-}
-
-interface BackendCampaignCapability {
-    platform: CreativePlatform;
-    campaignType: string;
-    adFormat: string;
-    requirements: Record<string, BackendAssetRequirement>;
-}
-
-/**
- * This is an AI-generation allowlist, not permission to publish campaigns.
- * Campaign creation still has its own provider validation and execution rules.
- */
-const BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES: Record<
-    string,
-    BackendCampaignCapability
-> = {
-    "google-search-responsive-search": {
-        platform: "googleAds",
-        campaignType: "SEARCH",
-        adFormat: "RESPONSIVE_SEARCH",
-        requirements: {},
-    },
-
-    "google-display-responsive-display": {
-        platform: "googleAds",
-        campaignType: "DISPLAY",
-        adFormat: "RESPONSIVE_DISPLAY",
-        requirements: {
-            "google-display-landscape-images": {
-                role: "LANDSCAPE_IMAGE",
-                allowedAspectRatios: ["1.91:1"],
-                minCount: 1,
-                maxCount: 15,
-            },
-            "google-display-square-images": {
-                role: "SQUARE_IMAGE",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 15,
-            },
-        },
-    },
-
-    "google-performance-max-asset-group": {
-        platform: "googleAds",
-        campaignType: "PERFORMANCE_MAX",
-        adFormat: "ASSET_GROUP",
-        requirements: {
-            "google-pmax-landscape-images": {
-                role: "LANDSCAPE_IMAGE",
-                allowedAspectRatios: ["1.91:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-pmax-square-images": {
-                role: "SQUARE_IMAGE",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-pmax-portrait-images": {
-                role: "PORTRAIT_IMAGE",
-                allowedAspectRatios: ["4:5"],
-                minCount: 0,
-                maxCount: 20,
-            },
-            "google-pmax-square-logo": {
-                role: "SQUARE_LOGO",
-                allowedAspectRatios: ["1:1"],
-                minCount: 0,
-                maxCount: 1,
-            },
-            "google-pmax-landscape-logo": {
-                role: "LANDSCAPE_LOGO",
-                allowedAspectRatios: ["4:1"],
-                minCount: 0,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "google-demand-gen-single-image": {
-        platform: "googleAds",
-        campaignType: "DEMAND_GEN",
-        adFormat: "SINGLE_IMAGE",
-        requirements: {
-            "google-demand-gen-landscape-images": {
-                role: "LANDSCAPE_IMAGE",
-                allowedAspectRatios: ["1.91:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-demand-gen-square-images": {
-                role: "SQUARE_IMAGE",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 20,
-            },
-            "google-demand-gen-portrait-images": {
-                role: "PORTRAIT_IMAGE",
-                allowedAspectRatios: ["4:5"],
-                minCount: 1,
-                maxCount: 20,
-            },
-        },
-    },
-
-    "google-demand-gen-carousel": {
-        platform: "googleAds",
-        campaignType: "DEMAND_GEN",
-        adFormat: "CAROUSEL",
-        requirements: {
-            "google-demand-gen-carousel-card-images": {
-                role: "CAROUSEL_CARD_IMAGE",
-                allowedAspectRatios: ["1.91:1", "1:1", "4:5"],
-                minCount: 2,
-                maxCount: 10,
-            },
-        },
-    },
-
-    "meta-single-image": {
-        platform: "metaAds",
-        campaignType: "OBJECTIVE_BASED",
-        adFormat: "SINGLE_IMAGE",
-        requirements: {
-            "meta-single-primary-image": {
-                role: "PRIMARY_IMAGE",
-                allowedAspectRatios: ["1:1", "4:5", "1.91:1", "9:16"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "meta-single-video": {
-        platform: "metaAds",
-        campaignType: "OBJECTIVE_BASED",
-        adFormat: "SINGLE_VIDEO",
-        requirements: {
-            "meta-single-video-asset": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["1:1", "4:5", "9:16", "16:9"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "google-performance-max-video-assets": {
-        platform: "googleAds",
-        campaignType: "PERFORMANCE_MAX",
-        adFormat: "VIDEO_ASSETS",
-        requirements: {
-            "google-pmax-horizontal-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["16:9"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-pmax-square-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-pmax-vertical-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["9:16"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "google-demand-gen-video-responsive": {
-        platform: "googleAds",
-        campaignType: "DEMAND_GEN",
-        adFormat: "VIDEO_RESPONSIVE",
-        requirements: {
-            "google-demand-gen-horizontal-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["16:9"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-demand-gen-square-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["1:1"],
-                minCount: 1,
-                maxCount: 1,
-            },
-            "google-demand-gen-vertical-video": {
-                role: "VIDEO",
-                mediaType: "VIDEO",
-                allowedAspectRatios: ["4:5"],
-                minCount: 1,
-                maxCount: 1,
-            },
-        },
-    },
-
-    "meta-carousel": {
-        platform: "metaAds",
-        campaignType: "OBJECTIVE_BASED",
-        adFormat: "CAROUSEL",
-        requirements: {
-            "meta-carousel-card-images": {
-                role: "CAROUSEL_CARD_IMAGE",
-                allowedAspectRatios: ["1:1", "4:5"],
-                minCount: 2,
-                maxCount: 10,
-            },
-        },
-    },
-};
-
-/** Prevents an unexpectedly large and expensive generation request. */
 const MAX_GENERATED_ASSETS_PER_REQUEST = 30;
 /* -------------------------------------------------------------------------- */
 /* Validation helpers                                                         */
@@ -376,6 +149,20 @@ function validateCampaignAssetRequests(
 } {
     const rawTargets: unknown = body.creativeTargets ?? [];
     const rawRequests: unknown = body.assetRequests ?? [];
+    if (
+        body.targetedAssetRegeneration !== undefined &&
+        typeof body.targetedAssetRegeneration !== "boolean"
+    ) {
+        throw new Error("targetedAssetRegeneration must be a boolean value.");
+    }
+    const targetedAssetRegeneration = body.targetedAssetRegeneration === true;
+    if (
+        targetedAssetRegeneration &&
+        (Array.isArray(rawTargets) && rawTargets.length !== 1 ||
+            Array.isArray(rawRequests) && rawRequests.length !== 1)
+    ) {
+        throw new Error("A targeted asset regeneration request must contain exactly one selected target and one asset requirement.");
+    }
 
     if (!Array.isArray(rawTargets)) {
         throw new Error("creativeTargets must be an array.");
@@ -467,7 +254,7 @@ function validateCampaignAssetRequests(
 
         const uniqueTargetId = targetId ?? capabilityId;
         const capability =
-            BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[capabilityId];
+            getCreativeGenerationCapability(capabilityId);
 
         if (!capability) {
             throw new Error(
@@ -582,7 +369,8 @@ function validateCampaignAssetRequests(
             typeof candidate.requestedCount !== "number" ||
             typeof candidate.mediaType !== "string" ||
             typeof candidate.aspectRatio !== "string" ||
-            (candidate.targetId !== undefined && typeof candidate.targetId !== "string")
+            (candidate.targetId !== undefined && typeof candidate.targetId !== "string") ||
+            (candidate.assetIndexStart !== undefined && typeof candidate.assetIndexStart !== "number")
         ) {
             throw new Error("One or more asset generation requests are invalid.");
         }
@@ -604,7 +392,10 @@ function validateCampaignAssetRequests(
         }
 
         const capability =
-            BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[capabilityId];
+            getCreativeGenerationCapability(capabilityId);
+        if (!capability) {
+            throw new Error(`Unsupported AI creative capability: ${capabilityId}.`);
+        }
 
         const requirement = capability.requirements[requirementId];
 
@@ -643,14 +434,52 @@ function validateCampaignAssetRequests(
         }
 
         const requestedCount = candidate.requestedCount;
+        const assetIndexStart = candidate.assetIndexStart as number | undefined;
 
         if (
+            assetIndexStart !== undefined &&
+            (
+                !Number.isInteger(assetIndexStart) ||
+                assetIndexStart < 1 ||
+                assetIndexStart > requirement.maxCount ||
+                assetIndexStart + requestedCount - 1 > requirement.maxCount
+            )
+        ) {
+            throw new Error(`${requirementId} has an invalid one-based asset index.`);
+        }
+        if (
+            targetedAssetRegeneration &&
+            (requestedCount !== 1 || assetIndexStart === undefined)
+        ) {
+            throw new Error("A targeted asset regeneration must request exactly one asset index.");
+        }
+        if (!targetedAssetRegeneration && assetIndexStart !== undefined) {
+            throw new Error("assetIndexStart is only supported for targeted asset regeneration.");
+        }
+
+        const minimumRequestedCount = targetedAssetRegeneration
+            ? 1
+            : Math.max(1, requirement.minCount);
+        if (
             !Number.isInteger(requestedCount) ||
-            requestedCount < Math.max(1, requirement.minCount) ||
+            requestedCount < minimumRequestedCount ||
             requestedCount > requirement.maxCount
         ) {
             throw new Error(
-                `${requirementId} requires between ${Math.max(1, requirement.minCount)} and ${requirement.maxCount} generated ${expectedMediaType.toLowerCase()} asset(s).`,
+                `${requirementId} requires between ${minimumRequestedCount} and ${requirement.maxCount} generated ${expectedMediaType.toLowerCase()} asset(s).`,
+            );
+        }
+
+        if (
+            (requirement.role === "SQUARE_LOGO" ||
+                requirement.role === "LANDSCAPE_LOGO" ||
+                requirement.role === "LOGO") &&
+            (!isObjectRecord(body.brandContext) ||
+                typeof body.brandContext.businessName !== "string" ||
+                !body.brandContext.businessName.trim())
+        ) {
+            throw new Error(
+                "Supply a business name before generating an AI logo concept.",
             );
         }
 
@@ -670,6 +499,7 @@ function validateCampaignAssetRequests(
             ...(targetId ? { targetId } : {}),
             requirementId,
             requestedCount,
+            ...(assetIndexStart !== undefined ? { assetIndexStart } : {}),
             mediaType: expectedMediaType,
             aspectRatio: candidate.aspectRatio,
         });
@@ -685,12 +515,13 @@ function validateCampaignAssetRequests(
      * Once a target requests media, all mandatory media groups for that
      * target must be included. Optional requirements can be omitted.
      */
-    if (assetRequests.length > 0) {
+    if (assetRequests.length > 0 && !targetedAssetRegeneration) {
         for (const target of creativeTargets) {
             const capability =
-                BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[
-                target.capabilityId
-                ];
+                getCreativeGenerationCapability(target.capabilityId);
+            if (!capability) {
+                throw new Error(`Unsupported AI creative capability: ${target.capabilityId}.`);
+            }
 
             for (const [requirementId, requirement] of Object.entries(
                 capability.requirements,
@@ -721,7 +552,7 @@ function validateCampaignAssetRequests(
     };
 }
 
-function validateCreativeRequest(
+export function validateCreativeRequest(
     body: GenerateCreativeBody,
 ): {
     prompt: string;
@@ -868,6 +699,15 @@ function validateCreativeRequest(
         uniquePlatforms,
     );
 
+    if (mediaOnly && creativeTargets.length > 0) {
+        if (creativeKind !== "VIDEO") {
+            throw new Error("Media-only campaign-targeted generation supports VIDEO assets only.");
+        }
+        if (assetRequests.length === 0 || assetRequests.some((request) => request.mediaType !== "VIDEO")) {
+            throw new Error("Media-only campaign-targeted generation requires at least one registered VIDEO asset request.");
+        }
+    }
+
     const websiteUrl = brandContext?.websiteUrl?.trim();
 
     if (websiteUrl) {
@@ -893,7 +733,7 @@ function validateCreativeRequest(
     };
 }
 
-function validateCreativeBrandContext(value: unknown): CreativeBrandContext | undefined {
+export function validateCreativeBrandContext(value: unknown): CreativeBrandContext | undefined {
     if (value === undefined || value === null) return undefined;
     if (!isObjectRecord(value)) {
         throw new Error("brandContext must be an object.");
@@ -930,6 +770,21 @@ function validateCreativeBrandContext(value: unknown): CreativeBrandContext | un
 
     if (normalized.websiteUrl) validateWebsiteUrl(normalized.websiteUrl);
 
+    if (value.referenceAssetIds !== undefined && value.referenceAssetIds !== null) {
+        if (!Array.isArray(value.referenceAssetIds) || value.referenceAssetIds.length > 3) {
+            throw new Error("brandContext.referenceAssetIds must contain no more than 3 saved image asset IDs.");
+        }
+        const referenceAssetIds: string[] = [];
+        for (const rawId of value.referenceAssetIds) {
+            if (typeof rawId !== "string" || !/^[a-f0-9]{24}$/i.test(rawId.trim())) {
+                throw new Error("Each saved reference asset ID must be a valid Asset Library ID.");
+            }
+            const normalizedId = rawId.trim().toLowerCase();
+            if (!referenceAssetIds.includes(normalizedId)) referenceAssetIds.push(normalizedId);
+        }
+        normalized.referenceAssetIds = referenceAssetIds;
+    }
+
     if (value.referenceImageUrls !== undefined && value.referenceImageUrls !== null) {
         if (!Array.isArray(value.referenceImageUrls) || value.referenceImageUrls.length > 3) {
             throw new Error("brandContext.referenceImageUrls must contain no more than 3 image URLs.");
@@ -964,8 +819,12 @@ function validateCreativeBrandContext(value: unknown): CreativeBrandContext | un
         normalized.brandColors = colors;
     }
 
+    if ((normalized.referenceImageUrls?.length ?? 0) + (normalized.referenceAssetIds?.length ?? 0) > 3) {
+        throw new Error("Select up to 3 total website and saved Asset Library reference images.");
+    }
+
     if (normalized.referenceImageUrls?.length && !normalized.websiteUrl) {
-        throw new Error("Add the business website before using its selected reference images.");
+        throw new Error("Add the business website before using its selected website reference images.");
     }
 
     if (value.serviceAreas !== undefined && value.serviceAreas !== null) {
@@ -983,6 +842,147 @@ function validateCreativeBrandContext(value: unknown): CreativeBrandContext | un
     return normalized;
 }
 
+const MAX_PRIVATE_REFERENCE_IMAGE_BYTES = 20 * 1024 * 1024;
+const POLLINATIONS_MEDIA_UPLOAD_URL = "https://media.pollinations.ai/upload";
+
+async function uploadOwnedReferenceImageToPollinations(
+    userId: string,
+    assetId: string,
+): Promise<string> {
+    const stored = await getAssetContent(userId, assetId);
+    if (stored.asset.kind !== "IMAGE" && stored.asset.kind !== "LOGO") {
+        throw new Error("Only saved image and logo assets can be used as AI visual references.");
+    }
+    if (stored.asset.reviewStatus === "DRAFT" || stored.asset.reviewStatus === "REJECTED") {
+        throw new Error("Review and approve this saved image asset before using it as an AI reference.");
+    }
+    const supportedMimeTypes = new Set([
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "image/gif",
+    ]);
+    if (!supportedMimeTypes.has(stored.mimeType.toLowerCase())) {
+        throw new Error("Saved visual references must be JPEG, PNG, WebP or GIF images.");
+    }
+    if (stored.sizeBytes <= 0 || stored.sizeBytes > MAX_PRIVATE_REFERENCE_IMAGE_BYTES) {
+        throw new Error("Saved reference images must be 20 MB or smaller.");
+    }
+
+    const fileBuffer = await readFile(stored.absolutePath);
+    if (!fileBuffer.length || fileBuffer.length > MAX_PRIVATE_REFERENCE_IMAGE_BYTES) {
+        throw new Error("The saved reference image file is empty or exceeds 20 MB.");
+    }
+
+    const extensionByMimeType: Record<string, string> = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+        "image/gif": "gif",
+    };
+    const safeBytes = new Uint8Array(fileBuffer.length);
+    safeBytes.set(fileBuffer);
+    const form = new FormData();
+    form.append(
+        "file",
+        new Blob([safeBytes.buffer], { type: stored.mimeType }),
+        `adsyntra-reference-${assetId}.${extensionByMimeType[stored.mimeType.toLowerCase()]}`,
+    );
+
+    const apiKey = requirePollinationsKey();
+    let response: Response;
+    try {
+        response = await fetch(POLLINATIONS_MEDIA_UPLOAD_URL, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${apiKey}`,
+                "Pollinations-Safe": "privacy",
+            },
+            body: form,
+            signal: AbortSignal.timeout(45_000),
+        });
+    } catch {
+        throw new AiCreativeDependencyError(
+            "A selected private reference image could not be prepared for the image provider. Retry or remove that reference.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_FAILED",
+        );
+    }
+
+    const payload: unknown = await response.json().catch(() => null);
+    const uploadResult = isObjectRecord(payload) ? payload : {};
+    const linkHeader = response.headers.get("link") ?? "";
+    const enclosureUrl = linkHeader.match(/<([^>]+)>;\s*rel=["']?enclosure["']?/i)?.[1];
+    const returnedUrl = typeof uploadResult.url === "string"
+        ? uploadResult.url
+        : enclosureUrl;
+    if (!response.ok) {
+        const code = response.status === 429
+            ? "AI_REFERENCE_IMAGE_RATE_LIMITED"
+            : "AI_REFERENCE_IMAGE_UPLOAD_FAILED";
+        throw new AiCreativeDependencyError(
+            response.status === 429
+                ? "The image provider is temporarily rate-limited while preparing saved references."
+                : "The image provider could not prepare one of the selected saved reference images.",
+            response.status === 429 ? 429 : 502,
+            code,
+        );
+    }
+    if (!returnedUrl) {
+        throw new AiCreativeDependencyError(
+            "The image provider did not return a temporary reference URL.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_INVALID_RESPONSE",
+        );
+    }
+
+    let parsedUrl: URL;
+    try {
+        parsedUrl = new URL(returnedUrl);
+    } catch {
+        throw new AiCreativeDependencyError(
+            "The image provider returned an invalid temporary reference URL.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_INVALID_RESPONSE",
+        );
+    }
+    if (
+        parsedUrl.protocol !== "https:" ||
+        parsedUrl.hostname !== "media.pollinations.ai" ||
+        parsedUrl.username ||
+        parsedUrl.password
+    ) {
+        throw new AiCreativeDependencyError(
+            "The image provider returned an unexpected reference host.",
+            502,
+            "AI_REFERENCE_IMAGE_UPLOAD_INVALID_RESPONSE",
+        );
+    }
+
+    return parsedUrl.toString();
+}
+
+async function resolveOwnedReferenceImages(
+    userId: string,
+    brandContext?: CreativeBrandContext,
+): Promise<CreativeBrandContext | undefined> {
+    const assetIds = brandContext?.referenceAssetIds ?? [];
+    if (!assetIds.length) return brandContext;
+
+    const uploadedUrls = await Promise.all(
+        assetIds.map((assetId) => uploadOwnedReferenceImageToPollinations(userId, assetId)),
+    );
+    return {
+        ...brandContext,
+        // These are temporary, unlisted provider URLs used only for this generation.
+        // The original IDs remain in referenceAssetIds for provenance.
+        referenceImageUrls: [
+            ...(brandContext?.referenceImageUrls ?? []),
+            ...uploadedUrls,
+        ],
+    };
+}
+
 async function validateCreativeReferenceImageHosts(brandContext?: CreativeBrandContext): Promise<void> {
     const urls = brandContext?.referenceImageUrls ?? [];
     if (!urls.length) return;
@@ -990,7 +990,7 @@ async function validateCreativeReferenceImageHosts(brandContext?: CreativeBrandC
     try {
         await Promise.all(hosts.map((hostname) => resolvePublicIpv4(hostname)));
     } catch {
-        throw new Error("One or more selected website images do not resolve to a safe public HTTPS host. Re-analyze the website and select different images.");
+        throw new Error("One or more selected visual references do not resolve to a safe public HTTPS host. Check the reference selection and retry.");
     }
 }
 
@@ -1177,7 +1177,7 @@ function buildCreativeImagePrompt(input: {
         ...(context?.keyMessage ? [`KEY CAMPAIGN MESSAGE: ${context.keyMessage}.`] : []),
         ...(context?.offer ? [`ADVERTISER-SUPPLIED OFFER: ${context.offer}.`] : []),
         ...(context?.brandColors?.length ? [`ACCEPTED BRAND COLOR PALETTE: ${context.brandColors.join(", ")}. Use these colors as restrained brand cues without replacing product-accurate details.`] : []),
-        ...(context?.referenceImageUrls?.length ? ["SELECTED WEBSITE IMAGE REFERENCES: The attached references show the advertiser's real product or brand. Preserve the product's recognizable shape, finish, packaging, materials and distinctive details. Do not replace it with a generic lookalike or invent product variants."] : []),
+        ...(context?.referenceImageUrls?.length ? ["SELECTED VISUAL REFERENCES: The attached website and saved Asset Library images show the advertiser's real product or brand. Preserve the product's recognizable shape, finish, packaging, materials and distinctive details. Do not replace it with a generic lookalike or invent product variants."] : []),
         `CAMPAIGN BRIEF: ${input.creativeBrief}.`,
         `VISUAL STYLE: ${input.style}.`,
         `PLATFORMS: ${platformNames}.`,
@@ -1224,6 +1224,7 @@ interface CampaignAssetGenerationResult {
 }
 
 export async function generateOnboardingCampaignAssets(input: {
+    userId: string;
     prompt: string;
     productHint?: string;
     businessName: string;
@@ -1279,6 +1280,7 @@ export async function generateOnboardingCampaignAssets(input: {
 
     return generateCampaignAssets({
         generationId: makeGenerationId(),
+        userId: input.userId,
         prompt: request.prompt,
         productHint: input.productHint,
         businessName: input.businessName,
@@ -1291,6 +1293,7 @@ export async function generateOnboardingCampaignAssets(input: {
 
 async function generateCampaignAssets(input: {
     generationId: string;
+    userId: string;
     prompt: string;
     productHint?: string;
     brandContext?: CreativeBrandContext;
@@ -1329,9 +1332,7 @@ async function generateCampaignAssets(input: {
         );
 
         const capability =
-            BACKEND_CAMPAIGN_CREATIVE_CAPABILITIES[
-            request.capabilityId
-            ];
+            getCreativeGenerationCapability(request.capabilityId);
 
         const requirement = capability?.requirements[
             request.requirementId
@@ -1345,9 +1346,10 @@ async function generateCampaignAssets(input: {
             );
         }
 
+        const firstAssetIndex = request.assetIndexStart ?? 1;
         for (
-            let assetIndex = 1;
-            assetIndex <= request.requestedCount;
+            let assetIndex = firstAssetIndex;
+            assetIndex < firstAssetIndex + request.requestedCount;
             assetIndex += 1
         ) {
             tasks.push({
@@ -1356,6 +1358,8 @@ async function generateCampaignAssets(input: {
 
                 run: async () => {
                     const instructionBundle = input.instructionBundlesByRequirement.get(
+                        `${request.targetId ?? request.capabilityId}:${request.requirementId}`,
+                    ) ?? input.instructionBundlesByRequirement.get(
                         `${request.capabilityId}:${request.requirementId}`,
                     );
                     if (!instructionBundle) {
@@ -1390,7 +1394,9 @@ async function generateCampaignAssets(input: {
                         basePrompt,
                         `ASSET REQUIREMENT: ${request.requirementId}.`,
                         `ASSET ROLE: ${roleDescription}.`,
-                        `This is item ${assetIndex} of ${request.requestedCount} for this exact requirement.`,
+                        ...(request.assetIndexStart !== undefined
+                            ? [`Regenerate the existing asset slot ${assetIndex} for this exact requirement. Preserve sibling asset slots and their approved versions.`]
+                            : [`This is item ${assetIndex} of ${request.requestedCount} for this exact requirement.`]),
                         ...(target.templateAd ? [
                             `Assign this output to ${target.templateAd.groupName} → ${target.templateAd.adName}.`,
                         ] : []),
@@ -1409,6 +1415,7 @@ async function generateCampaignAssets(input: {
 
                     let media: GeneratedMedia;
                     let motionSceneMedia: GeneratedMedia[] = [];
+                    let motionSceneIndexes: number[] = [];
                     let mediaGenerationError: string | undefined;
 
                     if (request.mediaType === "VIDEO") {
@@ -1426,34 +1433,46 @@ async function generateCampaignAssets(input: {
                                 direction: "Closing frame: show a distinct final hero composition of the same offering, composed for a clean ending. Keep space for platform copy outside the video; do not invent text or badges.",
                             },
                         ];
-                        const frameResults = await Promise.allSettled(
-                            storyboard.map((scene, sceneIndex) => generateImageQueued(
-                                [
-                                    composedPrompt,
-                                    `VIDEO STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.title}.`,
-                                    scene.direction,
-                                    "Maintain the same product identity, packaging, materials, color palette and brand cues across all storyboard frames.",
-                                    "Do not render words, captions, logos, prices, promotions, testimonials, ratings, certifications, UI or unsupported claims into the image.",
-                                ].join("\n\n"),
-                                request.aspectRatio,
-                                (seed + sceneIndex * 1_000_033) % 2_147_483_647,
-                                input.brandContext?.referenceImageUrls,
-                            )),
+                        const frameResults = await generateStoryboardFramesSequentially(
+                            storyboard,
+                            async (scene, sceneIndex) => {
+                                const frame = await generateImageQueued(
+                                    [
+                                        composedPrompt,
+                                        `VIDEO STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.title}.`,
+                                        scene.direction,
+                                        "Maintain the same product identity, packaging, materials, color palette and brand cues across all storyboard frames.",
+                                        "Do not render words, captions, logos, prices, promotions, testimonials, ratings, certifications, UI or unsupported claims into the image.",
+                                    ].join("\n\n"),
+                                    request.aspectRatio,
+                                    (seed + sceneIndex * 1_000_033) % 2_147_483_647,
+                                    input.brandContext?.referenceImageUrls,
+                                    input.userId,
+                                    `${input.generationId}:${request.capabilityId}:${request.requirementId}:${assetIndex}:storyboard:${sceneIndex + 1}`,
+                                );
+                                if (frame.isPlaceholder) {
+                                    throw new Error("The image provider returned a placeholder instead of a generated image.");
+                                }
+                                return frame;
+                            },
                         );
                         const frameErrors: string[] = [];
-                        for (const frameResult of frameResults) {
+                        frameResults.forEach((frameResult) => {
                             if (frameResult.status === "fulfilled") {
-                                if (!frameResult.value.isPlaceholder) motionSceneMedia.push(frameResult.value);
+                                motionSceneIndexes.push(frameResult.sceneIndex);
+                                motionSceneMedia.push(frameResult.value);
                             } else {
-                                frameErrors.push(getErrorMessage(frameResult.reason));
+                                frameErrors.push(
+                                    `Frame ${frameResult.sceneIndex + 1}: ${getErrorMessage(frameResult.reason)}`,
+                                );
                             }
-                        }
+                        });
                         if (motionSceneMedia.length === 0) {
                             throw new Error(frameErrors[0] || "No production storyboard frames were generated.");
                         }
                         media = motionSceneMedia[0];
                         if (frameErrors.length > 0 || motionSceneMedia.length < storyboard.length) {
-                            mediaGenerationError = `Generated ${motionSceneMedia.length} of 3 storyboard frames. The available frames can still be rendered into a draft video.`;
+                            mediaGenerationError = `Generated ${motionSceneMedia.length} of 3 storyboard frames. ${frameErrors.join(" ")} Regenerate the missing frame(s) before rendering.`;
                         }
                     } else {
                         media = await generateImageQueued(
@@ -1461,6 +1480,8 @@ async function generateCampaignAssets(input: {
                             request.aspectRatio,
                             seed,
                             input.brandContext?.referenceImageUrls,
+                            input.userId,
+                            `${input.generationId}:${request.capabilityId}:${request.requirementId}:${assetIndex}:image`,
                         );
                     }
 
@@ -1476,7 +1497,7 @@ async function generateCampaignAssets(input: {
                             : `${target.campaignType} ${roleDescription} ${assetIndex}`,
                         media,
                         mediaType: request.mediaType,
-                        ...(motionSceneMedia.length ? { motionSceneMedia } : {}),
+                        ...(motionSceneMedia.length ? { motionSceneMedia, motionSceneIndexes } : {}),
                         ...(mediaGenerationError ? { mediaGenerationError } : {}),
                         prompt: composedPrompt,
                         ...(target.targetId ? { targetId: target.targetId } : {}),
@@ -1504,14 +1525,24 @@ async function generateCampaignAssets(input: {
         }
 
         const message = getErrorMessage(result.reason);
+        const providerCode = result.reason && typeof result.reason === "object" &&
+            "code" in result.reason && typeof result.reason.code === "string" &&
+            result.reason.code.startsWith("AI_IMAGE_PROVIDER_")
+            ? result.reason.code
+            : undefined;
+        const providerStatusCode = result.reason && typeof result.reason === "object" &&
+            "statusCode" in result.reason && typeof result.reason.statusCode === "number"
+            ? result.reason.statusCode
+            : undefined;
 
         assetErrors.push({
             capabilityId: task.request.capabilityId,
             requirementId: task.request.requirementId,
             assetIndex: task.assetIndex,
-            message: "Media generation failed for this campaign asset. Please retry.",
+            message: providerCode ? message.slice(0, 450) : "Media generation failed for this campaign asset. Please retry.",
             provider: IMAGE_PROVIDER,
-            code: "CAMPAIGN_ASSET_GENERATION_FAILED",
+            code: providerCode ?? "CAMPAIGN_ASSET_GENERATION_FAILED",
+            ...(providerStatusCode ? { statusCode: providerStatusCode } : {}),
         });
 
         console.error(
@@ -1573,7 +1604,43 @@ type GeneratedCopyLimits = {
     longHeadlines: number;
     descriptions: number;
     primaryTexts: number;
+    cardHeadlines: number;
+    cardDescriptions: number;
+    cardCallToActions: number;
+    headlineMaxCharacters: number;
+    descriptionMaxCharacters: number;
+    cardHeadlineMaxCharacters: number;
+    cardDescriptionMaxCharacters: number;
 };
+
+function getCarouselCardCount(
+    brief: GenerateCreativeBody,
+    target: CreativeGenerationTarget | undefined,
+): number {
+    if (target?.adFormat !== "CAROUSEL") return 0;
+    const request = brief.assetRequests?.find((item) =>
+        item.capabilityId === target.capabilityId &&
+        (target.targetId ? item.targetId === target.targetId : !item.targetId) &&
+        item.requirementId.toLowerCase().includes("carousel"),
+    );
+    return Math.max(2, Math.min(10, Math.trunc(request?.requestedCount ?? 2)));
+}
+
+function emptyCopyLimits(): GeneratedCopyLimits {
+    return {
+        headlines: 0,
+        longHeadlines: 0,
+        descriptions: 0,
+        primaryTexts: 0,
+        cardHeadlines: 0,
+        cardDescriptions: 0,
+        cardCallToActions: 0,
+        headlineMaxCharacters: 30,
+        descriptionMaxCharacters: 90,
+        cardHeadlineMaxCharacters: 40,
+        cardDescriptionMaxCharacters: 90,
+    };
+}
 
 function getGoogleCopyLimits(
     campaignType: GoogleCampaignType | string,
@@ -1581,156 +1648,152 @@ function getGoogleCopyLimits(
     adFormat?: string,
     creativeKind: CreativeKind = "IMAGE",
 ): GeneratedCopyLimits {
+    const empty = emptyCopyLimits();
     if (adFormat === "RESPONSIVE_SEARCH" || campaignType === "SEARCH") {
-        return {
-            headlines: Math.min(optionCount, 15),
-            longHeadlines: 0,
-            descriptions: Math.min(optionCount, 4),
-            primaryTexts: 0,
-        };
+        return { ...empty, headlines: Math.min(optionCount, 15), descriptions: Math.min(optionCount, 4) };
     }
-
+    if (adFormat === "CAROUSEL" && campaignType === "DEMAND_GEN") {
+        return { ...empty, primaryTexts: 1, cardHeadlines: 10, cardCallToActions: 10 };
+    }
     if (campaignType === "PERFORMANCE_MAX") {
         return {
+            ...empty,
             headlines: Math.min(optionCount, 15),
             longHeadlines: Math.min(optionCount, 5),
             descriptions: Math.min(optionCount, 5),
-            primaryTexts: 0,
         };
     }
-
     if (adFormat === "RESPONSIVE_DISPLAY" || campaignType === "DISPLAY") {
         return {
+            ...empty,
             headlines: Math.min(optionCount, 5),
-            longHeadlines: Math.min(optionCount, 1),
+            longHeadlines: 1,
             descriptions: Math.min(optionCount, 5),
-            primaryTexts: 0,
         };
     }
-
     if (campaignType === "DEMAND_GEN") {
-        const needsVideoLongHeadline = adFormat === "VIDEO_RESPONSIVE"
-            || (!adFormat && creativeKind === "VIDEO");
+        const isVideo = adFormat === "VIDEO_RESPONSIVE" || (!adFormat && creativeKind === "VIDEO");
         return {
+            ...empty,
             headlines: Math.min(optionCount, 5),
-            longHeadlines: needsVideoLongHeadline ? 1 : 0,
+            longHeadlines: isVideo ? 1 : Math.min(optionCount, 5),
             descriptions: Math.min(optionCount, 5),
-            primaryTexts: 0,
+            headlineMaxCharacters: 40,
         };
     }
-
-    return {
-        headlines: Math.min(optionCount, 5),
-        longHeadlines: Math.min(optionCount, 5),
-        descriptions: Math.min(optionCount, 5),
-        primaryTexts: 0,
-    };
+    return { ...empty, headlines: Math.min(optionCount, 5), longHeadlines: Math.min(optionCount, 5), descriptions: Math.min(optionCount, 5) };
 }
 
-function getGeneratedCopyLimits(
+export function getGeneratedCopyLimits(
     brief: GenerateCreativeBody,
     target: CreativeGenerationTarget | undefined,
     campaignType: GoogleCampaignType,
 ): GeneratedCopyLimits {
     const optionCount = brief.copyOptionCount ?? 5;
-
+    const cardCount = getCarouselCardCount(brief, target);
     if (target?.platform === "googleAds") {
-        return getGoogleCopyLimits(
-            target.campaignType,
-            optionCount,
-            target.adFormat,
-            brief.creativeKind ?? "IMAGE",
-        );
-    }
-
-    if (target?.platform === "metaAds") {
         return {
-            headlines: Math.min(optionCount, 5),
-            longHeadlines: 0,
-            descriptions: Math.min(optionCount, 5),
+            ...getGoogleCopyLimits(target.campaignType, optionCount, target.adFormat, brief.creativeKind ?? "IMAGE"),
+            cardHeadlines: target.adFormat === "CAROUSEL" ? cardCount : 0,
+            cardDescriptions: 0,
+            cardCallToActions: target.adFormat === "CAROUSEL" ? cardCount : 0,
+            cardHeadlineMaxCharacters: 40,
+        };
+    }
+    if (target?.platform === "metaAds") {
+        const isCarousel = target.adFormat === "CAROUSEL";
+        return {
+            ...emptyCopyLimits(),
+            headlines: isCarousel ? 0 : Math.min(optionCount, 5),
+            descriptions: isCarousel ? 0 : Math.min(optionCount, 5),
             primaryTexts: Math.min(optionCount, 5),
+            headlineMaxCharacters: 40,
+            descriptionMaxCharacters: 30,
+            cardHeadlineMaxCharacters: 40,
+            cardDescriptionMaxCharacters: 30,
+            cardHeadlines: isCarousel ? cardCount : 0,
+            cardDescriptions: isCarousel ? cardCount : 0,
+            cardCallToActions: isCarousel ? cardCount : 0,
         };
     }
 
     const platforms = brief.platforms ?? ["googleAds"];
     const hasGoogle = platforms.includes("googleAds");
     const hasMeta = platforms.includes("metaAds");
-    const googleLimits = hasGoogle
-        ? getGoogleCopyLimits(campaignType, optionCount, undefined, brief.creativeKind ?? "IMAGE")
-        : undefined;
-    const metaLimit = hasMeta ? Math.min(optionCount, 5) : 0;
-
+    const google = hasGoogle ? getGoogleCopyLimits(campaignType, optionCount, undefined, brief.creativeKind ?? "IMAGE") : undefined;
+    const meta = hasMeta ? Math.min(optionCount, 5) : 0;
     return {
-        headlines: googleLimits?.headlines ?? metaLimit,
-        longHeadlines: googleLimits?.longHeadlines ?? 0,
-        descriptions: Math.max(googleLimits?.descriptions ?? 0, metaLimit),
-        primaryTexts: metaLimit,
+        ...emptyCopyLimits(),
+        headlines: google?.headlines ?? meta,
+        longHeadlines: google?.longHeadlines ?? 0,
+        descriptions: Math.max(google?.descriptions ?? 0, meta),
+        primaryTexts: meta,
     };
 }
 
-function hasRequestedCopyOptions(
-    copy: GeneratedCopy,
-    limits: GeneratedCopyLimits,
-): boolean {
-    return (
-        copy.headlines.length >= limits.headlines &&
+function hasRequestedCopyOptions(copy: GeneratedCopy, limits: GeneratedCopyLimits): boolean {
+    return copy.headlines.length >= limits.headlines &&
         copy.longHeadlines.length >= limits.longHeadlines &&
         copy.descriptions.length >= limits.descriptions &&
-        copy.primaryTexts.length >= limits.primaryTexts
-    );
+        copy.primaryTexts.length >= limits.primaryTexts &&
+        (copy.cardHeadlines?.length ?? 0) >= limits.cardHeadlines &&
+        (copy.cardCallToActions?.length ?? 0) >= limits.cardCallToActions;
 }
 
-function normalizeGeneratedCopy(
+function normalizeAllowedCallToActions(value: unknown, maxItems: number): AllowedCallToAction[] {
+    if (!Array.isArray(value)) return [];
+    return value
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim().toUpperCase())
+        .filter((item): item is AllowedCallToAction => ALLOWED_CALL_TO_ACTIONS.includes(item as AllowedCallToAction))
+        .slice(0, maxItems);
+}
+
+function normalizeDisplayPathSegment(value: unknown): string | undefined {
+    const cleaned = String(value ?? "")
+        .trim()
+        .replace(/^https?:\/\/[^/]+/i, "")
+        .replace(/^\/+|\/+$/g, "")
+        .replace(/[/\s]+/g, "-");
+    const fitted = fitAdText(cleaned, 15).replace(/^-+|-+$/g, "");
+    return fitted || undefined;
+}
+
+export function normalizeGeneratedCopy(
     parsed: Record<string, unknown>,
     strictCampaignCopy = false,
     limits: GeneratedCopyLimits = {
+        ...emptyCopyLimits(),
         headlines: 15,
         longHeadlines: 5,
         descriptions: 5,
         primaryTexts: 5,
     },
 ): GeneratedCopy {
-    const headlineFallback = String(parsed.headline ?? "").trim().slice(0, 30);
+    const headlineFallback = String(parsed.headline ?? "").trim().slice(0, limits.headlineMaxCharacters);
     const primaryTextFallback = String(parsed.primaryText ?? "").trim().slice(0, 500);
     const longHeadlineFallback = String(parsed.longHeadline ?? "").trim().slice(0, 90);
 
-    const headlines = normalizeStringArray(parsed.headlines, 30, limits.headlines);
-    if (headlines.length === 0 && headlineFallback && limits.headlines > 0) {
-        headlines.push(headlineFallback);
-    }
-
+    const headlines = normalizeStringArray(parsed.headlines, limits.headlineMaxCharacters, limits.headlines);
+    if (!headlines.length && headlineFallback && limits.headlines > 0) headlines.push(headlineFallback);
     const longHeadlines = normalizeStringArray(parsed.longHeadlines, 90, limits.longHeadlines);
-    if (longHeadlines.length === 0 && longHeadlineFallback && limits.longHeadlines > 0) {
-        longHeadlines.push(longHeadlineFallback);
-    }
-
-    const descriptions = normalizeStringArray(parsed.descriptions, 90, limits.descriptions);
-    const singleDescription = String(parsed.description ?? "").trim().slice(0, 90);
-    if (descriptions.length === 0 && singleDescription && limits.descriptions > 0) {
-        descriptions.push(singleDescription);
-    }
-
+    if (!longHeadlines.length && longHeadlineFallback && limits.longHeadlines > 0) longHeadlines.push(longHeadlineFallback);
+    const descriptions = normalizeStringArray(parsed.descriptions, limits.descriptionMaxCharacters, limits.descriptions);
+    const singleDescription = String(parsed.description ?? "").trim().slice(0, limits.descriptionMaxCharacters);
+    if (!descriptions.length && singleDescription && limits.descriptions > 0) descriptions.push(singleDescription);
     const primaryTexts = normalizeStringArray(parsed.primaryTexts, 500, limits.primaryTexts);
-    if (primaryTexts.length === 0 && primaryTextFallback && limits.primaryTexts > 0) {
-        primaryTexts.push(primaryTextFallback);
-    }
+    if (!primaryTexts.length && primaryTextFallback && limits.primaryTexts > 0) primaryTexts.push(primaryTextFallback);
 
-    const requestedCta = String(
-        parsed.callToAction ?? (strictCampaignCopy ? "LEARN_MORE" : "SHOP_NOW"),
-    ).trim().toUpperCase();
-    const callToAction = ALLOWED_CALL_TO_ACTIONS.includes(
-        requestedCta as AllowedCallToAction,
-    )
-        ? (requestedCta as AllowedCallToAction)
+    const requestedCta = String(parsed.callToAction ?? (strictCampaignCopy ? "LEARN_MORE" : "SHOP_NOW")).trim().toUpperCase();
+    const callToAction = ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)
+        ? requestedCta as AllowedCallToAction
         : "SHOP_NOW";
-
-    const googleCallouts = [
-        ...new Set(
-            normalizeStringArray(parsed.googleCallouts, 25, 10)
-                .map((item) => item.trim())
-                .filter(Boolean),
-        ),
-    ].slice(0, 10);
+    const googleCallouts = [...new Set(normalizeStringArray(parsed.googleCallouts, 25, 10))].slice(0, 10);
+    const displayPath1 = normalizeDisplayPathSegment(parsed.displayPath1);
+    const displayPath2 = displayPath1 ? normalizeDisplayPathSegment(parsed.displayPath2) : undefined;
+    const cardHeadlines = normalizeStringArray(parsed.cardHeadlines, limits.cardHeadlineMaxCharacters, limits.cardHeadlines);
+    const cardDescriptions = normalizeStringArray(parsed.cardDescriptions, limits.cardDescriptionMaxCharacters, limits.cardDescriptions);
+    const cardCallToActions = normalizeAllowedCallToActions(parsed.cardCallToActions, limits.cardCallToActions);
 
     return {
         googleCallouts,
@@ -1741,6 +1804,11 @@ function normalizeGeneratedCopy(
         longHeadlines,
         descriptions,
         primaryTexts,
+        ...(displayPath1 ? { displayPath1 } : {}),
+        ...(displayPath2 ? { displayPath2 } : {}),
+        ...(limits.cardHeadlines > 0 ? { cardHeadlines } : {}),
+        ...(limits.cardDescriptions > 0 ? { cardDescriptions } : {}),
+        ...(limits.cardCallToActions > 0 ? { cardCallToActions } : {}),
         callToAction,
     };
 }
@@ -1787,33 +1855,30 @@ async function generateCopyVariation(
             `You are generating copy exclusively for ${platformName}. Do not produce copy for another platform.`,
             `Selected campaign type: ${target.campaignType}. Selected objective: ${objective}. Selected ad format: ${target.adFormat}.`,
             target.platform === "googleAds"
-                ? "Use Google Ads asset conventions. Headline text must fit 30 characters and description text must fit 90 characters. Keep each asset independently useful."
+                ? `Use Google Ads asset conventions. Headline text must fit ${copyLimits.headlineMaxCharacters} characters and description text must fit ${copyLimits.descriptionMaxCharacters} characters. Keep each asset independently useful.`
                 : "Use Facebook and Instagram ad conventions. Primary text should be natural and mobile-scannable; headlines and descriptions must be concise and specific to the supplied offer.",
             "The following active instruction-library content is authoritative campaign guidance. Apply only guidance relevant to the selected platform, campaign, objective and format:",
             dynamicInstructions?.trim() || "No additional instruction text was returned.",
         ].join("\n\n");
 
-        const fieldInstructions = target.platform === "googleAds"
-            ? [
-                `Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options (each max 30 characters).`,
-                `Return descriptions as exactly ${copyLimits.descriptions} distinct options (each max 90 characters).`,
-                ...(copyLimits.longHeadlines > 0
-                    ? [`Return longHeadline as the first example and longHeadlines as exactly ${copyLimits.longHeadlines} distinct options (each max 90 characters).`]
-                    : ["This format does not use long headlines; set longHeadline to an empty string and longHeadlines to an empty array."]),
-                "Set primaryText to an empty string and primaryTexts to an empty array. Set callToAction to LEARN_MORE.",
-                ...(brief.includeGoogleExtensions
-                    ? [
-                        "Also return up to 6 distinct factual Google Callouts in googleCallouts, each no longer than 25 characters. Use only facts explicitly supplied in the creative brief or product description. Do not invent product features, offers, discounts, prices, guarantees, certifications, availability, policies or measurable results. Return [] when the brief does not support a safe callout.",
-                    ]
-                    : []),
-            ].join("\n")
-            : [
-                `Return primaryText as the first example and primaryTexts as exactly ${copyLimits.primaryTexts} distinct options (each max 500 characters).`,
-                `Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options (each max 30 characters).`,
-                `Return descriptions as exactly ${copyLimits.descriptions} distinct short options (each max 90 characters).`,
-                "Return callToAction as exactly one of SHOP_NOW, LEARN_MORE, SIGN_UP, CONTACT_US, DOWNLOAD.",
-                "Do not create Google long-headline assets; set longHeadline to an empty string and longHeadlines to an empty array.",
-            ].join("\n");
+        const capability = findCreativeCapability(target.capabilityId);
+        const generatedFieldIds = new Set(
+            capability?.textFields.filter((field) => field.source === "AI_GENERATED").map((field) => field.id) ?? [],
+        );
+        const fieldInstructions = [
+            ...(generatedFieldIds.has("headlines") ? [`Return headline as the first example and headlines as exactly ${copyLimits.headlines} distinct options, each max ${copyLimits.headlineMaxCharacters} characters.`] : []),
+            ...(generatedFieldIds.has("long_headline") || generatedFieldIds.has("long_headlines") ? [`Return longHeadline as the first example and longHeadlines as exactly ${copyLimits.longHeadlines} distinct options, each max 90 characters.`] : []),
+            ...(generatedFieldIds.has("descriptions") ? [`Return descriptions as exactly ${copyLimits.descriptions} distinct options, each max ${copyLimits.descriptionMaxCharacters} characters.`] : []),
+            ...(generatedFieldIds.has("primary_texts") ? [`Return primaryText as the first example and primaryTexts as exactly ${copyLimits.primaryTexts} distinct options, each max 500 characters.`] : []),
+            ...(generatedFieldIds.has("root_primary_text") ? ["Return one root primary text in primaryTexts, maximum 500 characters."] : []),
+            ...(generatedFieldIds.has("call_to_action") ? ["Return callToAction as exactly one of SHOP_NOW, LEARN_MORE, SIGN_UP, CONTACT_US, DOWNLOAD."] : []),
+            ...(generatedFieldIds.has("display_path_1") ? ["Return an optional displayPath1 of at most 15 characters. Use only a short path segment without slash or domain."] : []),
+            ...(generatedFieldIds.has("display_path_2") ? ["Return an optional displayPath2 of at most 15 characters, only when displayPath1 is also provided; otherwise leave both empty."] : []),
+            ...(generatedFieldIds.has("card_headlines") ? [`Return exactly ${copyLimits.cardHeadlines} cardHeadlines in card order, each max ${copyLimits.cardHeadlineMaxCharacters} characters.`] : []),
+            ...(generatedFieldIds.has("card_descriptions") ? [`Return exactly ${copyLimits.cardDescriptions} cardDescriptions in the same card order, each max ${copyLimits.cardDescriptionMaxCharacters} characters. If omitted by the provider format, return an empty array.`] : []),
+            ...(generatedFieldIds.has("card_call_to_action") || generatedFieldIds.has("card_call_to_actions") ? [`Return exactly ${copyLimits.cardCallToActions} cardCallToActions, one per card in card order. Each must be one of SHOP_NOW, LEARN_MORE, SIGN_UP, CONTACT_US, DOWNLOAD; repeated CTA values across cards are allowed.`] : []),
+            ...(brief.includeGoogleExtensions && target.platform === "googleAds" ? ["Also return up to 6 factual Google Callouts in googleCallouts, each max 25 characters and based only on verified brief facts; otherwise return []."] : []),
+        ].join("\n");
 
         userPrompt = `
 BUSINESS CONTEXT
@@ -1861,6 +1926,11 @@ Return exactly this JSON shape. Always include every key; use an empty googleCal
   "longHeadlines": [],
   "descriptions": [],
   "primaryTexts": [],
+  "displayPath1": "",
+  "displayPath2": "",
+  "cardHeadlines": [],
+  "cardDescriptions": [],
+  "cardCallToActions": [],
   "callToAction": "LEARN_MORE"
 }
 `.trim();
@@ -1917,6 +1987,11 @@ Generate original options that are meaningfully different in angle and wording. 
   "longHeadlines": [],
   "descriptions": [],
   "primaryTexts": [],
+  "displayPath1": "",
+  "displayPath2": "",
+  "cardHeadlines": [],
+  "cardDescriptions": [],
+  "cardCallToActions": [],
   "callToAction": "LEARN_MORE"
 }
 `.trim();
@@ -1925,52 +2000,59 @@ Generate original options that are meaningfully different in angle and wording. 
     try {
         let completion;
         try {
-            const taskResult = await executeAiTask({
-                taskId: "ai-creative.copy",
-                userId: modelUserId,
-                request: {
-                    system: systemPrompt,
-                    user: userPrompt,
-                    maxTokens: 1_600, // Must not exceed the ai-creative.copy task registry contract.
-                    maxTokenField: "max_completion_tokens",
-                    timeoutMs: GROQ_REQUEST_TIMEOUT,
-                    responseFormat: { type: "json_object" },
-                    reasoning: { effort: "low", include: false },
-                    feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
+            const taskResult = await queueGroqRequest(() =>
+                executeGroqRequestWithRetry(() => executeAiTask({
+                    taskId: "ai-creative.copy",
                     userId: modelUserId,
-                    requestId: modelRequestId,
-                },
-                validate: (content) => {
-                    let parsed: Record<string, unknown>;
-                    try {
-                        parsed = parseGroqJson(content);
-                    } catch {
-                        return { valid: false, reason: "The creative response was not valid JSON." };
-                    }
-
-                    if (target?.platform === "metaAds") {
-                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
-                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
-                            return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                    request: {
+                        system: systemPrompt,
+                        user: userPrompt,
+                        maxTokens: 1_600, // Must not exceed the ai-creative.copy task registry contract.
+                        maxTokenField: "max_completion_tokens",
+                        timeoutMs: GROQ_REQUEST_TIMEOUT,
+                        responseFormat: { type: "json_object" },
+                        reasoning: { effort: "low", include: false },
+                        feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
+                        userId: modelUserId,
+                        requestId: modelRequestId,
+                    },
+                    validate: (content) => {
+                        let parsed: Record<string, unknown>;
+                        try {
+                            parsed = parseGroqJson(content);
+                        } catch {
+                            return { valid: false, reason: "The creative response was not valid JSON." };
                         }
-                    }
 
-                    const normalized = normalizeGeneratedCopy(parsed, Boolean(target), copyLimits);
-                    if (!hasRequestedCopyOptions(normalized, copyLimits)) {
-                        return {
-                            valid: false,
-                            reason: "The creative response did not include all requested distinct copy options for this ad format.",
-                        };
-                    }
-                    if (brief.platforms?.includes("metaAds") && !target) {
-                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
-                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
-                            return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                        const requiresCta = target
+                            ? findCreativeCapability(target.capabilityId)?.textFields.some(
+                                (field) => field.id === "call_to_action" && field.source === "AI_GENERATED",
+                            ) ?? false
+                            : false;
+                        if (requiresCta) {
+                            const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                            if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                                return { valid: false, reason: "This creative format requires a supported call to action." };
+                            }
                         }
-                    }
-                    return { valid: true, value: parsed };
-                },
-            });
+
+                        const normalized = normalizeGeneratedCopy(parsed, Boolean(target), copyLimits);
+                        if (!hasRequestedCopyOptions(normalized, copyLimits)) {
+                            return {
+                                valid: false,
+                                reason: "The creative response did not include all requested distinct copy options for this ad format.",
+                            };
+                        }
+                        if (brief.platforms?.includes("metaAds") && !target) {
+                            const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                            if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                                return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                            }
+                        }
+                        return { valid: true, value: parsed };
+                    },
+                })),
+            );
             completion = taskResult.completion;
         } catch (error) {
             if (error instanceof AiModelBusyError) {
@@ -1993,7 +2075,12 @@ Generate original options that are meaningfully different in angle and wording. 
 
         const parsed = parseGroqJson(raw);
 
-        if (target?.platform === "metaAds") {
+        const requiresCta = target
+            ? findCreativeCapability(target.capabilityId)?.textFields.some(
+                (field) => field.id === "call_to_action" && field.source === "AI_GENERATED",
+            ) ?? false
+            : false;
+        if (requiresCta) {
             const requestedCta = String(parsed.callToAction ?? "")
                 .trim()
                 .toUpperCase();
@@ -2073,7 +2160,7 @@ async function generateCapabilitySpecificCopies(input: {
     const requestedCopyVariations = input.targets.length * input.variationCount;
 
     for (const target of input.targets) {
-        const instructionBundle = input.instructionsByCapability.get(target.capabilityId);
+        const instructionBundle = input.instructionsByCapability.get(target.targetId ?? target.capabilityId);
         if (!instructionBundle) {
             throw new Error(
                 `Dynamic instructions were not resolved for ${target.capabilityId}.`,
@@ -2105,26 +2192,18 @@ async function generateCapabilitySpecificCopies(input: {
         const fieldIndexes = new Map<string, number>();
         const texts: GeneratedCapabilityCopyText[] = [];
         const googleExtensions: GeneratedGoogleExtension[] = [];
-        const copyLimits = getGeneratedCopyLimits(input.brief, target, input.campaignType);
-        const fieldLimits: Record<string, number> = {
-            HEADLINE: copyLimits.headlines,
-            LONG_HEADLINE: copyLimits.longHeadlines,
-            DESCRIPTION: copyLimits.descriptions,
-            PRIMARY_TEXT: copyLimits.primaryTexts,
-            CALL_TO_ACTION: 1,
-        };
+        const capability = findCreativeCapability(target.capabilityId);
         const seenByField = new Map<string, Set<string>>();
 
-        const appendTexts = (field: string, values: string[]) => {
-            const requirementId = `${target.capabilityId}:${field.toLowerCase()}`;
-            const maxItems = fieldLimits[field] ?? 0;
+        const appendTexts = (fieldId: string, values: string[], maxItems: number, allowDuplicates = false) => {
+            const field = fieldId.toUpperCase();
+            const requirementId = `${target.capabilityId}:${fieldId}`;
             const seen = seenByField.get(field) ?? new Set<string>();
             seenByField.set(field, seen);
-
             for (const value of values) {
                 const text = value.trim();
                 const normalized = text.toLowerCase();
-                if (!text || seen.has(normalized)) continue;
+                if (!text || (!allowDuplicates && seen.has(normalized))) continue;
                 if ((fieldIndexes.get(requirementId) ?? 0) >= maxItems) break;
                 seen.add(normalized);
                 const nextIndex = (fieldIndexes.get(requirementId) ?? 0) + 1;
@@ -2132,6 +2211,8 @@ async function generateCapabilitySpecificCopies(input: {
                 texts.push({ requirementId, field, textIndex: nextIndex, text });
             }
         };
+
+
 
         results.forEach((result, index) => {
             if (result.status === "rejected") {
@@ -2165,34 +2246,49 @@ async function generateCapabilitySpecificCopies(input: {
 
             successfulCopyVariations += 1;
             const copy = result.value;
+        const copyValues: Record<string, string[]> = {
+            headlines: copy.headlines,
+            long_headline: copy.longHeadlines,
+            long_headlines: copy.longHeadlines,
+            descriptions: copy.descriptions,
+            primary_texts: copy.primaryTexts,
+            root_primary_text: copy.primaryTexts.slice(0, 1),
+            call_to_action: [copy.callToAction],
+            display_path_1: copy.displayPath1 ? [copy.displayPath1] : [],
+            display_path_2: copy.displayPath2 ? [copy.displayPath2] : [],
+            card_headlines: copy.cardHeadlines ?? [],
+            card_descriptions: copy.cardDescriptions ?? [],
+            card_call_to_action: copy.cardCallToActions ?? [],
+            card_call_to_actions: copy.cardCallToActions ?? [],
+        };
 
-            if (target.platform === "googleAds") {
-                appendTexts("HEADLINE", copy.headlines);
-                if (input.brief.includeGoogleExtensions) {
-                    copy.googleCallouts.forEach((text, calloutIndex) => {
-                        const normalizedText = text.trim();
-                        const alreadyIncluded = googleExtensions.some(
-                            (extension) =>
-                                extension.text.toLowerCase() === normalizedText.toLowerCase(),
-                        );
-                        if (!normalizedText || alreadyIncluded) return;
+        for (const fieldDefinition of capability?.textFields ?? []) {
+            if (fieldDefinition.source !== "AI_GENERATED") continue;
+            const values = copyValues[fieldDefinition.id] ?? [];
+            const maxItems = Math.min(fieldDefinition.maxCount ?? values.length, values.length);
+            if (maxItems > 0) {
+                appendTexts(
+                    fieldDefinition.id,
+                    values,
+                    maxItems,
+                    fieldDefinition.id === "card_call_to_action" || fieldDefinition.id === "card_call_to_actions",
+                );
+            }
+        }
 
-                        googleExtensions.push({
-                            id: `${input.generationId}-${target.capabilityId}-${index + 1}-callout-${calloutIndex + 1}`,
-                            extensionType: "CALLOUT",
-                            text: normalizedText,
-                        });
+            if (target.platform === "googleAds" && input.brief.includeGoogleExtensions) {
+                copy.googleCallouts.forEach((text, calloutIndex) => {
+                    const normalizedText = text.trim();
+                    const alreadyIncluded = googleExtensions.some(
+                        (extension) => extension.text.toLowerCase() === normalizedText.toLowerCase(),
+                    );
+                    if (!normalizedText || alreadyIncluded) return;
+                    googleExtensions.push({
+                        id: `${input.generationId}-${target.capabilityId}-${index + 1}-callout-${calloutIndex + 1}`,
+                        extensionType: "CALLOUT",
+                        text: normalizedText,
                     });
-                }
-                if (target.adFormat !== "RESPONSIVE_SEARCH") {
-                    appendTexts("LONG_HEADLINE", copy.longHeadlines);
-                }
-                appendTexts("DESCRIPTION", copy.descriptions);
-            } else {
-                appendTexts("PRIMARY_TEXT", copy.primaryTexts);
-                appendTexts("HEADLINE", copy.headlines);
-                appendTexts("DESCRIPTION", copy.descriptions);
-                appendTexts("CALL_TO_ACTION", [copy.callToAction]);
+                });
             }
         });
 
@@ -2228,11 +2324,12 @@ function buildInstructionSummary(input: {
 }): CreativeInstructionSummary[] {
     return input.targets.map((target) => {
         const documents = new Map<string, ResolvedAiCreativeInstructionBundle["documents"][number]>();
-        const capabilityBundle = input.targetBundles.get(target.capabilityId);
+        const capabilityBundle = input.targetBundles.get(target.targetId ?? target.capabilityId);
         capabilityBundle?.documents.forEach((document) => documents.set(document.key, document));
 
+        const targetPrefix = `${target.targetId ?? target.capabilityId}:`;
         for (const [key, bundle] of input.requirementBundles.entries()) {
-            if (!key.startsWith(`${target.capabilityId}:`)) continue;
+            if (!key.startsWith(targetPrefix)) continue;
             bundle.documents.forEach((document) => documents.set(document.key, document));
         }
 
@@ -2269,16 +2366,192 @@ function buildInstructionSummary(input: {
 
 // Keep generation requests sequential inside this backend process.
 let pollinationsQueue: Promise<void> = Promise.resolve();
+const POLLINATIONS_TIMEOUT_REPLAY_TIMEOUT_MS = 30_000;
+const POLLINATIONS_TIMEOUT_COOLDOWN_MS = 30_000;
+let pollinationsTimeoutCooldownUntil = 0;
+
+export type SequentialStoryboardFrameResult<TResult> =
+    | { sceneIndex: number; status: "fulfilled"; value: TResult }
+    | { sceneIndex: number; status: "rejected"; reason: unknown };
+
+/**
+ * Generate storyboard frames in order and stop at the first failure.
+ * This prevents a slow/failed first frame from leaving more billable requests
+ * queued behind it.
+ */
+export async function generateStoryboardFramesSequentially<TScene, TResult>(
+    scenes: readonly TScene[],
+    generateFrame: (scene: TScene, sceneIndex: number) => Promise<TResult>,
+): Promise<SequentialStoryboardFrameResult<TResult>[]> {
+    const results: SequentialStoryboardFrameResult<TResult>[] = [];
+    for (let sceneIndex = 0; sceneIndex < scenes.length; sceneIndex += 1) {
+        try {
+            results.push({
+                sceneIndex,
+                status: "fulfilled",
+                value: await generateFrame(scenes[sceneIndex], sceneIndex),
+            });
+        } catch (reason) {
+            results.push({ sceneIndex, status: "rejected", reason });
+            break;
+        }
+    }
+    return results;
+}
+
+function isPollinationsTimeout(error: unknown): boolean {
+    return axios.isAxiosError(error) &&
+        (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT");
+}
+
+/**
+ * Pollinations retains a timed-out generation. Replaying the identical URL,
+ * model and seed can attach to the running job or return its cached result.
+ * Never change the request parameters during this single replay.
+ */
+export async function requestPollinationsImageWithTimeoutReplay<TResult>(
+    request: (timeoutMs: number) => Promise<TResult>,
+    initialTimeoutMs: number,
+    replayTimeoutMs = POLLINATIONS_TIMEOUT_REPLAY_TIMEOUT_MS,
+): Promise<TResult> {
+    try {
+        return await request(initialTimeoutMs);
+    } catch (error) {
+        if (!isPollinationsTimeout(error)) throw error;
+        console.warn(
+            "POLLINATIONS IMAGE TIMEOUT: replaying the identical request once to recover the in-progress or cached generation.",
+        );
+        return request(replayTimeoutMs);
+    }
+}
+
+/**
+ * Resolve a model that actually accepts the selected input modalities.
+ * FLUX.1 Schnell is text-only; reference-image edits use FLUX.2 Klein by default.
+ */
+export function resolvePollinationsImageModel(
+    referenceImageUrls: readonly string[] | undefined,
+    textToImageModel = POLLINATIONS_MODEL,
+    imageInputModel = POLLINATIONS_REFERENCE_IMAGE_MODEL,
+): string {
+    return referenceImageUrls?.length ? imageInputModel : textToImageModel;
+}
+
+/** Build only parameters supported by Pollinations' current GET image endpoint. */
+export function buildPollinationsImageParams(input: {
+    model: string;
+    width: number;
+    height: number;
+    seed: number;
+    referenceImageUrls?: readonly string[];
+}): URLSearchParams {
+    const params = new URLSearchParams({
+        model: input.model,
+        width: String(input.width),
+        height: String(input.height),
+        seed: String(input.seed),
+    });
+    const references = input.referenceImageUrls?.filter(Boolean).slice(0, 3) ?? [];
+    if (references.length) {
+        params.set("image", references.join("|"));
+    }
+    return params;
+}
+
+function getPollinationsErrorDiagnostics(data: unknown): {
+    providerErrorCode?: string;
+    invalidParameterPaths?: string[];
+} {
+    let payload: unknown = data;
+    if (Buffer.isBuffer(payload)) {
+        payload = payload.toString("utf8");
+    }
+    if (typeof payload === "string") {
+        try {
+            payload = JSON.parse(payload);
+        } catch {
+            return {};
+        }
+    }
+    if (!isObjectRecord(payload)) return {};
+
+    const nestedError = isObjectRecord(payload.error) ? payload.error : {};
+    const providerErrorCode =
+        (typeof payload.code === "string" && payload.code) ||
+        (typeof nestedError.code === "string" && nestedError.code) ||
+        undefined;
+    const details = Array.isArray(payload.details)
+        ? payload.details
+        : Array.isArray(nestedError.details)
+            ? nestedError.details
+            : [];
+    const invalidParameterPaths = details
+        .filter(isObjectRecord)
+        .map((detail) => detail.path)
+        .filter((path): path is Array<string | number> =>
+            Array.isArray(path) &&
+            path.every((segment) => typeof segment === "string" || typeof segment === "number"),
+        )
+        .map((path) => path.join("."))
+        .filter(Boolean);
+
+    return {
+        ...(providerErrorCode ? { providerErrorCode } : {}),
+        ...(invalidParameterPaths.length ? { invalidParameterPaths } : {}),
+    };
+}
 
 function generateImageQueued(
     prompt: string,
     aspectRatio: CreativeAspectRatio,
     seed: number,
-    referenceImageUrls?: string[],
+    referenceImageUrls: string[] | undefined,
+    userId: string,
+    requestId: string,
 ): Promise<GeneratedMedia> {
     const task = pollinationsQueue.then(async () => {
         try {
-            return await generateImage(prompt, aspectRatio, seed, referenceImageUrls);
+            // Development placeholders and unsupported providers do not call an external AI service.
+            if (IMAGE_PROVIDER !== "pollinations") {
+                return await generateImage(prompt, aspectRatio, seed, referenceImageUrls);
+            }
+            if (Date.now() < pollinationsTimeoutCooldownUntil) {
+                const retryAfterSeconds = Math.max(
+                    1,
+                    Math.ceil((pollinationsTimeoutCooldownUntil - Date.now()) / 1000),
+                );
+                throw new AiCreativeDependencyError(
+                    `Image generation is paused after a provider timeout. Try again in about ${retryAfterSeconds} seconds.`,
+                    503,
+                    "AI_IMAGE_PROVIDER_COOLDOWN",
+                    retryAfterSeconds,
+                );
+            }
+            // Fail before charging quota if the external provider is not configured.
+            requirePollinationsKey();
+            const { width, height } = toImageDimensions(aspectRatio);
+            const selectedModel = resolvePollinationsImageModel(referenceImageUrls);
+            return await executeExternalAiTask({
+                taskId: "ai-creative.image",
+                userId,
+                requestId,
+                model: selectedModel,
+                input: {
+                    prompt,
+                    model: selectedModel,
+                    aspectRatio,
+                    width,
+                    height,
+                    referenceImageUrls: referenceImageUrls?.slice(0, 3) ?? [],
+                },
+                metadata: {
+                    aspectRatio,
+                    width,
+                    height,
+                    referenceImageCount: Math.min(referenceImageUrls?.length ?? 0, 3),
+                },
+                run: () => generateImage(prompt, aspectRatio, seed, referenceImageUrls, selectedModel),
+            });
         } finally {
             await new Promise<void>((resolve) => {
                 setTimeout(resolve, IMAGE_REQUEST_DELAY);
@@ -2304,6 +2577,7 @@ async function generateImage(
     aspectRatio: CreativeAspectRatio,
     seed: number,
     referenceImageUrls?: string[],
+    model = resolvePollinationsImageModel(referenceImageUrls),
 ): Promise<GeneratedMedia> {
     const { width, height } = toImageDimensions(aspectRatio);
 
@@ -2331,33 +2605,22 @@ async function generateImage(
         );
     }
 
-    assertAiTaskInputCompliant("ai-creative.image", {
-        prompt,
-        model: POLLINATIONS_MODEL,
-        aspectRatio,
-        width,
-        height,
-    });
-
     const apiKey = requirePollinationsKey();
 
-    const params = new URLSearchParams({
-        model: POLLINATIONS_MODEL,
-        width: String(width),
-        height: String(height),
-        seed: String(seed),
-        nologo: String(POLLINATIONS_NOLOGO),
+    const params = buildPollinationsImageParams({
+        model,
+        width,
+        height,
+        seed,
+        referenceImageUrls,
     });
-    if (referenceImageUrls?.length) {
-        params.set("image", referenceImageUrls.slice(0, 3).join("|"));
-    }
 
     const url =
         `${POLLINATIONS_BASE_URL}/image/` +
         `${encodeURIComponent(prompt)}?${params.toString()}`;
 
     console.log("POLLINATIONS IMAGE REQUEST:", {
-        model: POLLINATIONS_MODEL,
+        model,
         width,
         height,
         aspectRatio,
@@ -2366,16 +2629,19 @@ async function generateImage(
     });
 
     try {
-        const response: any = await axios.get<ArrayBuffer>(url, {
-            responseType: "arraybuffer",
-            timeout: IMAGE_REQUEST_TIMEOUT,
-            maxContentLength: MAX_IMAGE_BYTES,
-            maxBodyLength: MAX_IMAGE_BYTES,
-            headers: {
-                Accept: "image/png, image/jpeg",
-                Authorization: `Bearer ${apiKey}`,
-            },
-        });
+        const response: any = await requestPollinationsImageWithTimeoutReplay(
+            (timeoutMs) => axios.get<ArrayBuffer>(url, {
+                responseType: "arraybuffer",
+                timeout: timeoutMs,
+                maxContentLength: MAX_IMAGE_BYTES,
+                maxBodyLength: MAX_IMAGE_BYTES,
+                headers: {
+                    Accept: "image/png, image/jpeg",
+                    Authorization: `Bearer ${apiKey}`,
+                },
+            }),
+            IMAGE_REQUEST_TIMEOUT,
+        );
 
         const contentType = String(
             response?.headers?.["content-type"],
@@ -2441,28 +2707,42 @@ async function generateImage(
         };
     } catch (error) {
         if (axios.isAxiosError(error)) {
-            const responseData = error.response?.data;
-
-            const responseText = Buffer.isBuffer(responseData)
-                ? responseData.toString("utf8").slice(0, 1000)
-                : typeof responseData === "string"
-                    ? responseData.slice(0, 1000)
-                    : JSON.stringify(responseData ?? "");
-
+            const timedOut = isPollinationsTimeout(error);
+            const diagnostics = getPollinationsErrorDiagnostics(error.response?.data);
             console.error("POLLINATIONS API FAILED:", {
                 status: error.response?.status,
-                message: error.message,
-                response: responseText,
+                errorCode: error.code ?? "POLLINATIONS_REQUEST_FAILED",
+                ...(timedOut ? { timeoutReplayAttempted: true } : {}),
+                ...diagnostics,
             });
 
+            if (timedOut) {
+                pollinationsTimeoutCooldownUntil =
+                    Date.now() + POLLINATIONS_TIMEOUT_COOLDOWN_MS;
+            }
+
+            const insufficientBalance =
+                error.response?.status === 402 ||
+                diagnostics.providerErrorCode === "INSUFFICIENT_BALANCE";
             throw new AiCreativeDependencyError(
-                "Image generation is temporarily unavailable. Please retry.",
-                502,
-                "AI_IMAGE_PROVIDER_FAILED",
+                timedOut
+                    ? "Image generation timed out. The same request was retried once to recover the existing generation, but the provider did not return it in time. No further storyboard frames will be requested until the provider recovers."
+                    : insufficientBalance
+                        ? "Pollinations has insufficient balance for image generation. Add credits to the Pollinations account configured for AdSyntra; no storyboard frame or video was generated."
+                        : "Image generation is temporarily unavailable. Please retry.",
+                503,
+                timedOut
+                    ? "AI_IMAGE_PROVIDER_TIMEOUT"
+                    : insufficientBalance
+                        ? "AI_IMAGE_PROVIDER_INSUFFICIENT_BALANCE"
+                        : "AI_IMAGE_PROVIDER_FAILED",
+                timedOut ? Math.ceil(POLLINATIONS_TIMEOUT_COOLDOWN_MS / 1000) : undefined,
             );
         }
 
-        console.error("POLLINATIONS IMAGE GENERATION FAILED:", error);
+        console.error("POLLINATIONS IMAGE GENERATION FAILED:", {
+            errorName: error instanceof Error ? error.name : "UnknownError",
+        });
 
         throw error;
     }
@@ -2528,6 +2808,8 @@ function buildGoogleCreativePack(
         descriptions: copy.descriptions.slice(0, copyLimits.descriptions),
 
         finalUrl,
+        ...(campaignType === "SEARCH" && copy.displayPath1 ? { displayPath1: copy.displayPath1 } : {}),
+        ...(campaignType === "SEARCH" && copy.displayPath1 && copy.displayPath2 ? { displayPath2: copy.displayPath2 } : {}),
 
         imageUrl: imageMedia?.type === "IMAGE" ? imageMedia.url : undefined,
         imageAspectRatio: imageMedia?.type === "IMAGE" ? imageMedia.aspectRatio : undefined,
@@ -2605,8 +2887,16 @@ export async function generateCreativeVariations(
 ): Promise<CreativeGenerationResult> {
     const startedAt = Date.now();
 
-    // Validate the request before making any provider calls.
-    const request = validateCreativeRequest(body);
+    // Validate the request, then resolve only the private references the user selected.
+    const validatedRequest = validateCreativeRequest(body);
+    const resolvedBrandContext = await resolveOwnedReferenceImages(
+        userId,
+        validatedRequest.brandContext,
+    );
+    const request = {
+        ...validatedRequest,
+        brandContext: resolvedBrandContext,
+    };
     await validateCreativeReferenceImageHosts(request.brandContext);
 
     const {
@@ -2628,9 +2918,6 @@ export async function generateCreativeVariations(
     } = request;
 
     const campaignTargetMode = creativeTargets.length > 0;
-    if (mediaOnly && (campaignTargetMode || assetRequests.length > 0)) {
-        throw new Error("Media-only generation is available only in the standalone AI Creative Studio workflow.");
-    }
     if (
         creativeKind === "VIDEO" &&
         assetRequests.some((assetRequest) => assetRequest.mediaType !== "VIDEO")
@@ -2667,11 +2954,11 @@ export async function generateCreativeVariations(
     // selected by the campaign builder. Requirement bundles include the exact
     // slot-specific instruction document where one is registered.
     const uniqueCreativeTargets = [
-        ...new Map(creativeTargets.map((target) => [target.capabilityId, target])).values(),
+        ...new Map(creativeTargets.map((target) => [target.targetId ?? target.capabilityId, target])).values(),
     ];
     const targetInstructionEntries = await Promise.all(
         uniqueCreativeTargets.map(async (target) => [
-            target.capabilityId,
+            target.targetId ?? target.capabilityId,
             await resolveAiCreativeInstructionBundle(target),
         ] as const),
     );
@@ -2680,7 +2967,9 @@ export async function generateCreativeVariations(
     const requirementInstructionEntries = await Promise.all(
         assetRequests.map(async (assetRequest) => {
             const target = creativeTargets.find(
-                (item) => item.capabilityId === assetRequest.capabilityId,
+                (item) =>
+                    item.capabilityId === assetRequest.capabilityId &&
+                    (assetRequest.targetId ? item.targetId === assetRequest.targetId : !item.targetId),
             );
             if (!target) {
                 throw new Error(
@@ -2688,7 +2977,7 @@ export async function generateCreativeVariations(
                 );
             }
             return [
-                `${assetRequest.capabilityId}:${assetRequest.requirementId}`,
+                `${assetRequest.targetId ?? assetRequest.capabilityId}:${assetRequest.requirementId}`,
                 await resolveAiCreativeInstructionBundle(target, assetRequest.requirementId),
             ] as const;
         }),
@@ -2716,7 +3005,7 @@ export async function generateCreativeVariations(
         generationId,
         requestedCount: count,
         creativeKind,
-        campaignType,
+        campaignType: platforms.includes("googleAds") ? campaignType : "NOT_APPLICABLE",
         demandGenFormat,
         aspectRatio,
         googleAspectRatio,
@@ -2747,7 +3036,7 @@ export async function generateCreativeVariations(
                     callToAction: "LEARN_MORE" as const,
                 }
                 : await generateCopyVariation(
-                    body,
+                    { ...body, brandContext },
                     campaignType,
                     demandGenFormat,
                     index,
@@ -2810,24 +3099,33 @@ export async function generateCreativeVariations(
                         },
                     ];
                     try {
-                        const sceneResults = await Promise.allSettled(
-                            scenePlans.map((scene, sceneIndex) => generateImageQueued(
-                                [
-                                    baseMotionPrompt,
-                                    `STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.label}.`,
-                                    scene.direction,
-                                    "This frame belongs to one continuous advertisement. Maintain the same product identity, packaging, materials, colors and brand cues across every frame.",
-                                    "Do not render words, captions, logos, prices, discounts, ratings, testimonials or UI into the image. Text overlays are added separately by AdSyntra.",
-                                ].join("\n\n"),
-                                aspectRatio,
-                                (Date.now() + index * 100_003 + sceneIndex * 1_000_033 + 20_000) % 2_147_483_647,
-                                brandContext?.referenceImageUrls,
-                            )),
+                        const sceneResults = await generateStoryboardFramesSequentially(
+                            scenePlans,
+                            async (scene, sceneIndex) => {
+                                const frame = await generateImageQueued(
+                                    [
+                                        baseMotionPrompt,
+                                        `STORYBOARD FRAME ${sceneIndex + 1} OF 3 — ${scene.label}.`,
+                                        scene.direction,
+                                        "This frame belongs to one continuous advertisement. Maintain the same product identity, packaging, materials, colors and brand cues across every frame.",
+                                        "Do not render words, captions, logos, prices, discounts, ratings, testimonials or UI into the image. Text overlays are added separately by AdSyntra.",
+                                    ].join("\n\n"),
+                                    aspectRatio,
+                                    (Date.now() + index * 100_003 + sceneIndex * 1_000_033 + 20_000) % 2_147_483_647,
+                                    brandContext?.referenceImageUrls,
+                                    userId,
+                                    `${generationId}:variation:${index + 1}:storyboard:${sceneIndex + 1}`,
+                                );
+                                if (frame.isPlaceholder) {
+                                    throw new Error("The image provider returned a placeholder instead of a generated image.");
+                                }
+                                return frame;
+                            },
                         );
                         const sceneErrors: string[] = [];
                         sceneResults.forEach((result) => {
                             if (result.status === "fulfilled") {
-                                if (!result.value.isPlaceholder) motionSceneMedia.push(result.value);
+                                motionSceneMedia.push(result.value);
                             } else {
                                 sceneErrors.push(getErrorMessage(result.reason));
                             }
@@ -2853,6 +3151,9 @@ export async function generateCreativeVariations(
                             `[${generationId}] Variation ${index + 1}: motion storyboard unavailable; preserving generated copy.`,
                             { provider: IMAGE_PROVIDER },
                         );
+                        if (mediaOnly) {
+                            throw error;
+                        }
                     }
                 } else {
                     const composedPrompt = buildCreativeImagePrompt({
@@ -2874,12 +3175,20 @@ export async function generateCreativeVariations(
                         aspectRatio,
                         seed,
                         brandContext?.referenceImageUrls,
+                        userId,
+                        `${generationId}:variation:${index + 1}:primary-image`,
                     );
                 }
 
-                console.log(
-                    `[${generationId}] Variation ${index + 1}: primary ${creativeKind.toLowerCase()} generated.`,
-                );
+                if (creativeKind === "VIDEO") {
+                    console.log(
+                        `[${generationId}] Variation ${index + 1}: motion storyboard prepared (${motionSceneMedia.length}/3 frames).`,
+                    );
+                } else if (primaryMedia) {
+                    console.log(
+                        `[${generationId}] Variation ${index + 1}: primary image generated.`,
+                    );
+                }
             }
 
             // Step 3: Generate a separate Google-specific rendition only
@@ -2913,6 +3222,8 @@ export async function generateCreativeVariations(
                         googleAspectRatio,
                         (Date.now() + index + 10_000) % 2_147_483_647,
                         brandContext?.referenceImageUrls,
+                        userId,
+                        `${generationId}:variation:${index + 1}:google-image`,
                     );
 
                     console.log(
@@ -3024,7 +3335,9 @@ export async function generateCreativeVariations(
                 `[${generationId}] Variation ${index + 1} completed.`,
                 {
                     id: variation.id,
-                    hasPrimaryMedia: Boolean(variation.media),
+                    hasPrimaryMedia: Boolean(variation.media ?? variation.motionSourceMedia),
+                    hasRenderedVideo: variation.media?.type === "VIDEO",
+                    storyboardFrameCount: variation.motionSceneMedia?.length ?? 0,
                     hasGoogleMedia: Boolean(googleMedia),
                     hasGooglePack: Boolean(variation.googlePack),
                     hasMetaPack: Boolean(variation.metaPack),
@@ -3056,22 +3369,33 @@ export async function generateCreativeVariations(
         const modelError = result.reason instanceof AiModelError
             ? result.reason
             : undefined;
+        const dependencyCode = result.reason && typeof result.reason === "object" &&
+            "code" in result.reason && typeof result.reason.code === "string" &&
+            result.reason.code.startsWith("AI_IMAGE_PROVIDER_")
+            ? result.reason.code
+            : undefined;
+        const dependencyStatusCode = result.reason && typeof result.reason === "object" &&
+            "statusCode" in result.reason && typeof result.reason.statusCode === "number"
+            ? result.reason.statusCode
+            : undefined;
 
         errors.push({
             variationIndex: index + 1,
             message: rateLimitError || modelError
                 ? rateLimitError?.message ?? modelError?.message ?? "AI generation failed."
                 : message,
-            provider: "groq",
-            ...(rateLimitError || modelError
-                ? {
-                    code: rateLimitError
-                        ? "AI_PROVIDER_RATE_LIMITED"
-                        : modelError?.code ?? "AI_MODEL_REQUEST_FAILED",
-                    statusCode: rateLimitError?.statusCode ?? modelError?.statusCode,
-                    retryAfterSeconds: rateLimitError?.retryAfterSeconds ?? modelError?.retryAfterSeconds,
-                }
-                : {}),
+            provider: dependencyCode ? IMAGE_PROVIDER : "groq",
+            ...(dependencyCode
+                ? { code: dependencyCode, statusCode: dependencyStatusCode }
+                : rateLimitError || modelError
+                    ? {
+                        code: rateLimitError
+                            ? "AI_PROVIDER_RATE_LIMITED"
+                            : modelError?.code ?? "AI_MODEL_REQUEST_FAILED",
+                        statusCode: rateLimitError?.statusCode ?? modelError?.statusCode,
+                        retryAfterSeconds: rateLimitError?.retryAfterSeconds ?? modelError?.retryAfterSeconds,
+                    }
+                    : {}),
         });
 
         console.error(
@@ -3094,7 +3418,7 @@ export async function generateCreativeVariations(
     /* Generate campaign-targeted copy using only matching instruction records   */
     /* -------------------------------------------------------------------------- */
 
-    const capabilityCopyResult = campaignTargetMode
+    const capabilityCopyResult = campaignTargetMode && !mediaOnly && body.targetedAssetRegeneration !== true
         ? await generateCapabilitySpecificCopies({
             userId,
             generationId,
@@ -3120,9 +3444,10 @@ export async function generateCreativeVariations(
 
     const campaignAssetResult = await generateCampaignAssets({
         generationId,
+        userId,
         prompt,
-        productHint: body.brandContext?.productHint,
-        brandContext: body.brandContext,
+        productHint: brandContext?.productHint,
+        brandContext,
         businessName,
         style,
         creativeTargets,
@@ -3131,13 +3456,19 @@ export async function generateCreativeVariations(
     });
 
     const requestedCount = campaignTargetMode
-        ? capabilityCopyResult.requestedCopyVariations
+        ? mediaOnly
+            ? campaignAssetResult.requestedAssetCount
+            : capabilityCopyResult.requestedCopyVariations
         : count;
     const generatedCount = campaignTargetMode
-        ? capabilityCopyResult.successfulCopyVariations
+        ? mediaOnly
+            ? campaignAssetResult.generatedAssetCount
+            : capabilityCopyResult.successfulCopyVariations
         : variations.length;
     const failedCount = campaignTargetMode
-        ? capabilityCopyResult.errors.length
+        ? mediaOnly
+            ? campaignAssetResult.failedAssetCount
+            : capabilityCopyResult.errors.length
         : count - variations.length;
 
     const totalGeneratedCount =
@@ -3150,7 +3481,7 @@ export async function generateCreativeVariations(
     ).length;
 
     const totalFailedCount =
-        failedCount +
+        (campaignTargetMode && mediaOnly ? 0 : failedCount) +
         failedMediaCount +
         campaignAssetResult.failedAssetCount;
 
@@ -3162,6 +3493,9 @@ export async function generateCreativeVariations(
             error.statusCode === 503 || error.statusCode === 504,
         );
         const isBusy = Boolean(busyFailure || modelFailure?.code === "BUSY");
+        const firstAssetFailure = campaignAssetResult.assetErrors[0];
+        const firstVariationFailure = errors[0];
+        const firstProviderFailure = firstAssetFailure ?? firstVariationFailure;
         const failure = new Error(
             isBusy
                 ? "AI generation is busy. Please retry shortly."
@@ -3169,12 +3503,12 @@ export async function generateCreativeVariations(
                     ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
                     : modelFailure?.statusCode === 504
                         ? "AI generation took too long. Please retry."
-                        : "AI creative generation is temporarily unavailable. Please retry.",
+                        : firstProviderFailure?.message ?? "AI creative generation is temporarily unavailable. Please retry.",
         );
         Object.assign(failure, {
             statusCode: isBusy
                 ? 503
-                : rateLimitFailure?.statusCode ?? modelFailure?.statusCode ?? 502,
+                : rateLimitFailure?.statusCode ?? modelFailure?.statusCode ?? firstProviderFailure?.statusCode ?? 502,
             retryAfterSeconds: isBusy
                 ? 2
                 : rateLimitFailure?.retryAfterSeconds ?? modelFailure?.retryAfterSeconds,
@@ -3182,7 +3516,7 @@ export async function generateCreativeVariations(
                 ? "AI_MODEL_BUSY"
                 : rateLimitFailure
                     ? "AI_PROVIDER_RATE_LIMITED"
-                    : modelFailure?.code ?? "AI_CREATIVE_GENERATION_FAILED",
+                    : firstProviderFailure?.code ?? modelFailure?.code ?? "AI_CREATIVE_GENERATION_FAILED",
         });
         throw failure;
     }
@@ -3193,9 +3527,16 @@ export async function generateCreativeVariations(
 
     console.log("AI CREATIVE GENERATION COMPLETED:", {
         generationId,
+        // Legacy aggregate fields count capability-copy variations for campaign-targeted requests.
         requested: requestedCount,
         generated: generatedCount,
         failed: failedCount,
+        copyRequested: capabilityCopyResult.requestedCopyVariations,
+        copyGenerated: capabilityCopyResult.successfulCopyVariations,
+        copyFailed: capabilityCopyResult.errors.length,
+        assetRequested: campaignAssetResult.requestedAssetCount,
+        assetGenerated: campaignAssetResult.generatedAssetCount,
+        assetFailed: campaignAssetResult.failedAssetCount,
         selectedTargets: creativeTargets.map((target) => target.capabilityId),
         matchedInstructionCount: instructionSummary.reduce(
             (total, item) => total + item.instructionCount,

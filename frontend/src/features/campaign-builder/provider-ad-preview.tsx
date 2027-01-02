@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import axios from "axios";
 import { resolveMetaPreviewContent, type MetaExistingPagePostPreview } from "./meta-existing-post-mode";
 
 type GooglePreviewProps = {
@@ -24,6 +23,7 @@ type MetaPreviewProps = {
   callToAction: string;
   destinationUrl: string;
   imageUrl?: string;
+  fallbackImageUrls?: string[];
   existingPost?: MetaExistingPagePostPreview | null;
 };
 
@@ -31,6 +31,21 @@ export type ProviderAdPreviewProps = GooglePreviewProps | MetaPreviewProps;
 
 const GOOGLE_PMAX_PLACEMENTS = ["Search", "YouTube", "Display", "Discover", "Gmail", "Maps"] as const;
 const META_PLACEMENTS = ["Feed", "Stories", "Reels"] as const;
+
+function useLoadableImage(sources: readonly (string | undefined)[]) {
+  const normalizedSources = sources.filter((source): source is string => Boolean(source));
+  const sourceKey = normalizedSources.join("\u0000");
+  const [failedSources, setFailedSources] = useState<string[]>([]);
+  useEffect(() => {
+    setFailedSources([]);
+  }, [sourceKey]);
+  const source = normalizedSources.find((candidate) => !failedSources.includes(candidate));
+  const onError = () => {
+    if (!source) return;
+    setFailedSources((current) => current.includes(source) ? current : [...current, source]);
+  };
+  return { source, onError };
+}
 
 function displayDomain(value: string): string {
   try {
@@ -53,7 +68,7 @@ function GooglePMaxPreview(props: GooglePreviewProps) {
   const [placement, setPlacement] = useState<(typeof GOOGLE_PMAX_PLACEMENTS)[number]>("Search");
   const headlines = props.headlines.filter(Boolean);
   const descriptions = props.descriptions.filter(Boolean);
-  const imageUrl = props.imageUrls?.filter(Boolean)[0];
+  const { source: imageUrl, onError: handleImageError } = useLoadableImage(props.imageUrls ?? []);
   const headline = headlines[0] || "Performance Max headline";
   const description = descriptions[0] || "Performance Max description";
   const domain = displayDomain(props.finalUrl);
@@ -134,14 +149,14 @@ function GooglePMaxPreview(props: GooglePreviewProps) {
                 <p className="mt-1 text-xs leading-5 text-slate-600">{description}</p>
               </div>
             </div>
-            {imageUrl && <img src={imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />}
+            {imageUrl && <img src={imageUrl} onError={handleImageError} alt="" className="aspect-[16/9] w-full object-cover" />}
           </div>
         </div>
       ) : (
         <div className="bg-slate-50 p-3 sm:p-4">
           <div className="mx-auto max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             {imageUrl ? (
-              <img src={imageUrl} alt="" className={placement === "YouTube" ? "aspect-video w-full object-cover" : "aspect-[16/10] w-full object-cover"} />
+              <img src={imageUrl} onError={handleImageError} alt="" className={placement === "YouTube" ? "aspect-video w-full object-cover" : "aspect-[16/10] w-full object-cover"} />
             ) : (
               <div className={placement === "YouTube" ? "grid aspect-video w-full place-items-center bg-slate-100 text-xs text-slate-500" : "grid aspect-[16/10] w-full place-items-center bg-slate-100 text-xs text-slate-500"}>
                 Add an image asset to preview this placement
@@ -170,7 +185,7 @@ function GooglePMaxPreview(props: GooglePreviewProps) {
 function GooglePreview(props: GooglePreviewProps) {
   const headlines = props.headlines.filter(Boolean);
   const descriptions = props.descriptions.filter(Boolean);
-  const imageUrl = props.imageUrls?.filter(Boolean)[0];
+  const { source: imageUrl, onError: handleImageError } = useLoadableImage(props.imageUrls ?? []);
   const domain = displayDomain(props.finalUrl);
   if (props.format === "PERFORMANCE_MAX") return <GooglePMaxPreview {...props} />;
   if (props.format === "DISPLAY") {
@@ -186,7 +201,7 @@ function GooglePreview(props: GooglePreviewProps) {
         <div className="bg-slate-50 p-3 sm:p-4">
           <div className="mx-auto max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             {imageUrl ? (
-              <img src={imageUrl} alt="" className="aspect-[16/9] w-full object-cover" />
+              <img src={imageUrl} onError={handleImageError} alt="" className="aspect-[16/9] w-full object-cover" />
             ) : (
               <div className="grid aspect-[16/9] w-full place-items-center bg-slate-100 px-5 text-center text-xs leading-5 text-slate-500">
                 Choose an image from Asset Library to complete this display concept
@@ -242,6 +257,10 @@ function GooglePreview(props: GooglePreviewProps) {
 function MetaPreview(props: MetaPreviewProps) {
   const [placement, setPlacement] = useState<(typeof META_PLACEMENTS)[number]>("Feed");
   const content = resolveMetaPreviewContent(props);
+  const metaImageSources = content.isExistingPost
+    ? [content.imageUrl]
+    : [content.imageUrl, ...(props.fallbackImageUrls ?? [])];
+  const { source: imageUrl, onError: handleImageError } = useLoadableImage(metaImageSources);
   const activePlacement = content.isExistingPost ? "Feed" : placement;
   const initial = props.pageName.trim().charAt(0).toUpperCase() || "M";
   const createdLabel = content.createdTime
@@ -301,8 +320,8 @@ function MetaPreview(props: MetaPreviewProps) {
             ) : content.isExistingPost ? (
               <p className="px-4 pb-3 text-xs italic text-slate-500">This Page post has no text. Meta will use the published post content.</p>
             ) : null}
-            {content.imageUrl ? (
-              <img src={content.imageUrl} alt="" className="max-h-[460px] w-full bg-slate-100 object-cover" />
+            {imageUrl ? (
+              <img src={imageUrl} onError={handleImageError} alt="" className="max-h-[460px] w-full bg-slate-100 object-cover" />
             ) : (
               <div className="grid aspect-[4/3] place-items-center bg-slate-100 px-6 text-center text-xs leading-5 text-slate-500">
                 {content.isExistingPost
@@ -337,8 +356,8 @@ function MetaPreview(props: MetaPreviewProps) {
         ) : (
           <div className="mx-auto w-full max-w-[320px]">
             <div className="relative aspect-[9/16] overflow-hidden rounded-2xl bg-slate-900 shadow-lg">
-              {content.imageUrl ? (
-                <img src={content.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              {imageUrl ? (
+                <img src={imageUrl} onError={handleImageError} alt="" className="absolute inset-0 h-full w-full object-cover" />
               ) : (
                 <div className="absolute inset-0 grid place-items-center bg-slate-800 text-xs text-white/70">Creative media</div>
               )}
@@ -399,20 +418,32 @@ export function NativeProviderPreview({
         const path = provider === "metaAds"
           ? `/api/ads/meta/ads/${encodeURIComponent(resourceId)}/preview?adFormat=${encodeURIComponent(metaFormat)}`
           : `/api/ads/google/asset-groups/${encodeURIComponent(resourceId)}/preview`;
-        const response = await axios.get(`${backendUrl}${path}`, {
+        const response = await fetch(`${backendUrl}${path}`, {
+          method: "GET",
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!response.data?.success) throw new Error(response.data?.message || "Provider preview unavailable.");
+        const responseData = await response.json().catch(() => null) as {
+          success?: boolean;
+          message?: string;
+          previews?: Array<Record<string, unknown>>;
+          shareablePreviewUrl?: unknown;
+        } | null;
+        if (!response.ok || !responseData?.success) {
+          throw new Error(
+            responseData?.message ||
+            `Provider preview unavailable (HTTP ${response.status}).`,
+          );
+        }
         if (cancelled) return;
         if (provider === "metaAds") {
-          const preview = (response.data.previews ?? []).find((item: Record<string, unknown>) =>
+          const preview = (responseData.previews ?? []).find((item) =>
             typeof item.body === "string" || typeof item.html === "string"
-          ) as Record<string, unknown> | undefined;
+          );
           setMetaHtml(typeof preview?.body === "string" ? preview.body : typeof preview?.html === "string" ? preview.html : "");
           if (!preview) setError("Meta did not return preview HTML.");
         } else {
-          setGoogleUrl(typeof response.data.shareablePreviewUrl === "string" ? response.data.shareablePreviewUrl : "");
-          if (!response.data.shareablePreviewUrl) setError("Google did not return a shareable preview URL.");
+          setGoogleUrl(typeof responseData.shareablePreviewUrl === "string" ? responseData.shareablePreviewUrl : "");
+          if (!responseData.shareablePreviewUrl) setError("Google did not return a shareable preview URL.");
         }
       } catch (loadError) {
         if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Provider preview unavailable.");

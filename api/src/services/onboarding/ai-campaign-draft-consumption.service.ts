@@ -478,6 +478,70 @@ export async function releaseAiCampaignDraftProviders(input: {
   ).exec();
 }
 
+export const AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS = (() => {
+  const configured = Number(
+    process.env.AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+  );
+  return Number.isFinite(configured) && configured >= 60_000
+    ? configured
+    : 15 * 60 * 1000;
+})();
+
+/**
+ * A claim is stale only after its configured lease has elapsed. Callers must
+ * still reconcile the durable campaign record before releasing/reclassifying it.
+ */
+export function isAiCampaignDraftProviderClaimStale(
+  startedAt: Date | string | null | undefined,
+  now = new Date(),
+  staleAfterMs = AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+): boolean {
+  const startedAtMs = startedAt instanceof Date
+    ? startedAt.getTime()
+    : typeof startedAt === "string"
+      ? Date.parse(startedAt)
+      : Number.NaN;
+
+  return Number.isFinite(startedAtMs) &&
+    Number.isFinite(now.getTime()) &&
+    Number.isFinite(staleAfterMs) &&
+    staleAfterMs >= 60_000 &&
+    now.getTime() - startedAtMs >= staleAfterMs;
+}
+
+const UNCERTAIN_PROVIDER_ERROR_PATTERN =
+  /time.?out|timed out|socket hang up|connection reset|econnreset|etimedout|aborted|unknown outcome|network error/i;
+
+export function isUncertainProviderFailure(
+  statusCode: number | null | undefined,
+  errorMessage?: string | null,
+): boolean {
+  if (typeof statusCode === "number" && Number.isFinite(statusCode)) {
+    if (statusCode >= 500 || statusCode === 408 || statusCode === 499) {
+      return true;
+    }
+  }
+  if (typeof errorMessage === "string" && UNCERTAIN_PROVIDER_ERROR_PATTERN.test(errorMessage)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A persisted campaign row with a pending/unknown provider state may belong to
+ * a still-running mutation. Only known terminal outcomes can be released from
+ * a stale claim; all other values require reconciliation and stay protected.
+ */
+export function classifyStaleAiCampaignDraftProviderOutcome(
+  outcome: AiCampaignDraftProviderOutcome,
+): AiCampaignDraftConsumptionState {
+  const status = outcome.creationStatus.trim().toLowerCase();
+  if (!["created", "failed", "partial", "needs_attention"].includes(status)) {
+    return "NEEDS_ATTENTION";
+  }
+  return classifyAiCampaignDraftProviderOutcome(outcome);
+}
+
 export function classifyAiCampaignDraftProviderOutcome(
   outcome: AiCampaignDraftProviderOutcome,
 ): AiCampaignDraftConsumptionState {
@@ -498,7 +562,13 @@ export function classifyAiCampaignDraftProviderOutcome(
   }
 
   const code = outcome.lastErrorStatusCode;
-  if (status === "failed" && typeof code === "number" && code >= 400 && code < 500) {
+  if (
+    status === "failed" &&
+    typeof code === "number" &&
+    code >= 400 &&
+    code < 500 &&
+    !isUncertainProviderFailure(code, outcome.lastError)
+  ) {
     return "AVAILABLE";
   }
   return "NEEDS_ATTENTION";
@@ -612,17 +682,10 @@ export async function finalizeAiCampaignDraftProviders(input: {
     ).exec();
   }
 
-  const hasPartialProvider = Object.values(input.outcomes).some((outcome) =>
-    outcome && classifyAiCampaignDraftProviderOutcome(outcome) === "NEEDS_ATTENTION"
-  );
-  if (hasPartialProvider) {
-    // A partially-created provider is no longer a reusable campaign draft.
-    // Recovery must operate on the persisted campaign/resource record instead.
-    await OnboardingRunModel.updateOne(
-      { _id: input.runId, clerkUserId: input.clerkUserId },
-      { $unset: { aiCampaignDraft: 1, aiCampaignDraftGeneratedAt: 1 } },
-    ).exec();
-  }
+  // Keep the shared draft until every selected provider is complete.
+  // NEEDS_ATTENTION providers remain excluded by validateProviderRequest and
+  // campaignStartFromSavedAiDraft; AVAILABLE providers can still be resumed
+  // without replaying or recreating the resources of a successful/partial peer.
 
   const completionFilter: FilterQuery<OnboardingRun> = {
     _id: input.runId,

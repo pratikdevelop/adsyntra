@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildDemoReviewRecommendations, buildInsightsSummary, evaluateTargets, parseTargetField, pickKpiKeys, pickTopActions } from "./campaign-insights-summary.ts";
+import { buildDemoReviewRecommendations, buildChangeEntries, buildInsightsSummary, changeTone, evaluateTargets, explainChanges, parseTargetField, pickKpiKeys, pickTopActions, sortByPriority } from "./campaign-insights-summary.ts";
 
 const healthyMetrics = {
   spend: 1200,
@@ -297,4 +297,66 @@ test("target fields: empty clears, numbers parse, junk is rejected", () => {
   for (const bad of ["0", "-3", "abc", "3x", "1e3", "1.2.3", "Infinity", "₹250"]) {
     assert.deepEqual(parseTargetField(bad), { ok: false }, `${bad} should be rejected`);
   }
+});
+
+test("change tone depends on whether higher or lower is better", () => {
+  assert.equal(changeTone("cpa", 28.2), "bad");
+  assert.equal(changeTone("cpa", -10), "good");
+  assert.equal(changeTone("roas", -35), "bad");
+  assert.equal(changeTone("roas", 12), "good");
+  assert.equal(changeTone("ctr", -22), "bad");
+  assert.equal(changeTone("cpc", 20), "bad");
+  assert.equal(changeTone("spend", 40), "neutral");
+  assert.equal(changeTone("roas", 0.4), "neutral");
+  assert.equal(changeTone("roas", null), "neutral");
+  assert.equal(changeTone("unknownMetric", 50), "neutral");
+});
+
+test("change entries list each measured metric once, in finding order, with labels", () => {
+  const entries = buildChangeEntries([
+    { evidence: [{ metric: "ctr", currentValue: 2.92, previousValue: 3.75, changePercent: -22.13 }] },
+    { evidence: [{ metric: "cpa", currentValue: 155.76, previousValue: 121.49, changePercent: 28.21 }] },
+    { evidence: [{ metric: "ctr", currentValue: 1, previousValue: 2, changePercent: -50 }] },
+    { evidence: [{ metric: "mystery", currentValue: 1, previousValue: 2, changePercent: 10 }] },
+    {},
+  ]);
+  assert.deepEqual(entries.map((entry) => [entry.metric, entry.label, entry.tone]), [
+    ["ctr", "Click-through rate", "bad"],
+    ["cpa", "Cost per conversion", "bad"],
+  ]);
+  assert.equal(entries[0].currentValue, 2.92);
+  assert.equal(buildChangeEntries([{ evidence: entries }], 1).length, 1);
+});
+
+test("change notes restate measured moves without naming a cause", () => {
+  const previous = { spend: 10934.36, conversions: 90, ctr: 3.75, cpc: 2.66, roas: 14.4 };
+  const current = { spend: 14018.4, conversions: 90, ctr: 2.92, cpc: 3.43, roas: 9.31 };
+  const notes = explainChanges(current, previous);
+  assert.deepEqual(notes, [
+    "Spend rose 28% while conversions stayed about the same, so each conversion cost more.",
+    "Click-through rate fell 22% and cost per click rose 29%.",
+    "ROAS fell 35%: each unit of spend returned less conversion value than in the previous period.",
+  ]);
+  assert.ok(notes.every((note) => !/because|caused|due to|reason/i.test(note)));
+  assert.deepEqual(explainChanges({ spend: 100, conversions: 10 }, { spend: 100, conversions: 10 }), []);
+  assert.deepEqual(explainChanges({ spend: 70, conversions: 12 }, { spend: 100, conversions: 10 }), ["Spend fell 30% while conversions rose 20%."]);
+  assert.deepEqual(explainChanges({ spend: 130, conversions: 8 }, { spend: 100, conversions: 10 }), ["Spend rose 30% while conversions fell 20%."]);
+  assert.deepEqual(explainChanges({ spend: 130 }, { spend: 0, conversions: 10 }), []);
+});
+
+test("sorting by priority is stable and leaves the input untouched", () => {
+  const input = [
+    { id: "a", priority: "low" },
+    { id: "b", priority: "high" },
+    { id: "c", priority: "medium" },
+    { id: "d", priority: "high" },
+  ];
+  assert.deepEqual(sortByPriority(input).map((item) => item.id), ["b", "d", "c", "a"]);
+  assert.deepEqual(input.map((item) => item.id), ["a", "b", "c", "d"]);
+});
+
+test("top actions keep the extra detail fields", () => {
+  const [first] = pickTopActions([{ title: "Check tracking", priority: "high", detail: "Why", action: "Do this" }]);
+  assert.equal(first.detail, "Why");
+  assert.equal(first.action, "Do this");
 });

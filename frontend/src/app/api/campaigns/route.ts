@@ -1,7 +1,7 @@
-import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
 import { getServerApiBaseUrl } from "@/lib/api-base-url";
+import { getSafeProxyError, logSafeProxyFailure, privateNoStoreJson } from "@/lib/api-proxy-response";
 
 export async function GET(request: Request) {
     try {
@@ -9,7 +9,7 @@ export async function GET(request: Request) {
         const { userId, getToken } = await auth();
 
         if (!userId) {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 { success: false, message: "Authentication required." },
                 { status: 401 }
             );
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
         const token = await getToken();
 
         if (!token) {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 { success: false, message: "Unable to retrieve authentication token." },
                 { status: 401 }
             );
@@ -46,38 +46,17 @@ export async function GET(request: Request) {
             }
         );
 
-        return NextResponse.json(response.data, {
+        return privateNoStoreJson(response.data, {
             headers: { "Cache-Control": "private, no-store" },
         });
     } catch (error) {
-        if (axios.isAxiosError(error)) {
-            console.error(
-                "Backend campaigns API error:",
-                error.response?.data || error.message
-            );
-            const status =
-                error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
-                    ? 504
-                    : error.response?.status || 502;
-
-            return NextResponse.json(
-                error.response?.data || {
-                    success: false,
-                    message:
-                        status === 504
-                            ? "Loading campaigns timed out."
-                            : "Failed to fetch campaigns",
-                },
-                { status }
-            );
-        }
-
-        console.error("Campaign route error:", error);
-
-        return NextResponse.json(
-            { success: false, message: "Internal server error" },
-            { status: 500 }
+        const safeError = getSafeProxyError(
+            error,
+            "Failed to fetch campaigns.",
+            "Loading campaigns timed out.",
         );
+        logSafeProxyFailure("Campaign list proxy failed.", error, safeError.status);
+        return privateNoStoreJson(safeError.body, { status: safeError.status });
     }
 }
 
@@ -87,7 +66,7 @@ export async function POST(request: Request) {
         const { userId, getToken } = await auth();
 
         if (!userId) {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 { success: false, message: "Authentication required." },
                 { status: 401 }
             );
@@ -96,7 +75,7 @@ export async function POST(request: Request) {
         const token = await getToken();
 
         if (!token) {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 {
                     success: false,
                     message: "Unable to retrieve authentication token.",
@@ -109,7 +88,7 @@ export async function POST(request: Request) {
         try {
             payload = await request.json();
         } catch {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 { success: false, message: "Request body must be valid JSON." },
                 { status: 400 }
             );
@@ -133,41 +112,17 @@ export async function POST(request: Request) {
             }
         );
 
-        return NextResponse.json(response.data, {
+        return privateNoStoreJson(response.data, {
             status: response.status,
             headers: { "Cache-Control": "private, no-store" },
         });
     } catch (error) {
-        if (axios.isAxiosError(error)) {
-            console.error(
-                "Backend campaign creation error:",
-                error.response?.data || error.message
-            );
-            const status =
-                error.code === "ECONNABORTED" || error.code === "ETIMEDOUT"
-                    ? 504
-                    : error.response?.status || 502;
-
-            return NextResponse.json(
-                error.response?.data || {
-                    success: false,
-                    message:
-                        status === 504
-                            ? "Campaign request timed out."
-                            : "Failed to create campaign.",
-                },
-                { status }
-            );
-        }
-
-        console.error("Campaign creation route error:", error);
-
-        return NextResponse.json(
-            {
-                success: false,
-                message: "Internal server error",
-            },
-            { status: 500 }
+        const safeError = getSafeProxyError(
+            error,
+            "Failed to create campaign.",
+            "Campaign request timed out.",
         );
+        logSafeProxyFailure("Campaign creation proxy failed.", error, safeError.status);
+        return privateNoStoreJson(safeError.body, { status: safeError.status });
     }
 }

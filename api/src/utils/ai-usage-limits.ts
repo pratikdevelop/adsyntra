@@ -1,11 +1,18 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { getAuth } from "@clerk/express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 
-/** Creates a one-way owner key for transient AI quota and rate-limit stores. */
+/** Creates a keyed pseudonymous owner key for transient AI quota and rate-limit stores. */
+const quotaHashSecret = process.env.AI_USAGE_HASH_SECRET?.trim()
+  || process.env.CLERK_SECRET_KEY?.trim()
+  || randomBytes(32);
+
 function hashQuotaUserId(userId: string): string {
-  return createHash("sha256").update(userId).digest("hex").slice(0, 16);
+  return createHmac("sha256", quotaHashSecret)
+    .update(userId)
+    .digest("hex")
+    .slice(0, 32);
 }
 
 /** Resolves the Clerk user id without throwing when middleware is absent. */
@@ -100,6 +107,8 @@ export interface DailyAiQuotaOptions {
   defaultLimit: number;
   store?: AiUsageStore;
   now?: () => Date;
+  /** Fail closed when a provider call must not bypass quota enforcement. */
+  failClosed?: boolean;
 }
 
 export interface DailyAiQuotaResult {
@@ -139,10 +148,16 @@ export async function checkDailyAiQuota(
   const current = (options.now ?? (() => new Date()))();
   const { key, limit } = getDailyQuotaKey(userId, options, current);
   try {
+    if (!store.get && options.failClosed) {
+      throw new Error("AI usage quota store does not support reads.");
+    }
     const used = store.get ? await store.get(key) : 0;
     return { allowed: used < limit, limit, used };
   } catch (error) {
-    console.error("[AI usage] Daily quota check failed:", error);
+    console.error("[AI usage] Daily quota check failed:", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (options.failClosed) throw new Error("AI usage quota storage is unavailable.");
     return { allowed: true, limit, used: 0 };
   }
 }
@@ -183,7 +198,10 @@ export async function consumeDailyAiQuota(userId: string, options: DailyAiQuotaO
     );
     return { allowed: used <= limit, limit, used };
   } catch (error) {
-    console.error("[AI usage] Daily quota check failed:", error);
+    console.error("[AI usage] Daily quota increment failed:", {
+      errorName: error instanceof Error ? error.name : "UnknownError",
+    });
+    if (options.failClosed) throw new Error("AI usage quota storage is unavailable.");
     return { allowed: true, limit, used: 0 };
   }
 }

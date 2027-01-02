@@ -3,11 +3,14 @@ import test from "node:test";
 
 import {
   AiCampaignDraftConsumptionError,
+  AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+  isAiCampaignDraftProviderClaimStale,
   areAiCampaignDraftProvidersComplete,
   buildAiCampaignDraftClaimFilter,
   buildAiCampaignDraftClaimUpdate,
   buildAiCampaignDraftProviderConsumption,
   classifyAiCampaignDraftProviderOutcome,
+  classifyStaleAiCampaignDraftProviderOutcome,
   claimAiCampaignDraftProviders,
   getAiCampaignDraftOutcomeFromCampaign,
   getEligibleAiCampaignDraftProviders,
@@ -85,6 +88,51 @@ function result(
     ...overrides,
   };
 }
+
+test("stale provider claim detection honors the lease and ignores invalid timestamps", () => {
+  const lease = AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS;
+  const freshStartedAt = new Date(now.getTime() - lease + 1_000);
+  const staleStartedAt = new Date(now.getTime() - lease - 1_000);
+
+  assert.equal(isAiCampaignDraftProviderClaimStale(freshStartedAt, now), false);
+  assert.equal(isAiCampaignDraftProviderClaimStale(staleStartedAt, now), true);
+  assert.equal(isAiCampaignDraftProviderClaimStale("not-a-date", now), false);
+  assert.equal(isAiCampaignDraftProviderClaimStale(null, now), false);
+});
+
+test("stale campaign rows with pending or unknown provider state never become retryable", () => {
+  assert.equal(classifyStaleAiCampaignDraftProviderOutcome({
+    accountId: accountIds.googleAds,
+    success: false,
+    creationStatus: "pending",
+    resources: [],
+  }), "NEEDS_ATTENTION");
+  assert.equal(classifyStaleAiCampaignDraftProviderOutcome({
+    accountId: accountIds.googleAds,
+    success: false,
+    creationStatus: "unknown",
+    resources: [],
+  }), "NEEDS_ATTENTION");
+});
+
+test("stale campaign rows release only after a definitive resource-free client failure", () => {
+  assert.equal(classifyStaleAiCampaignDraftProviderOutcome({
+    accountId: accountIds.googleAds,
+    success: false,
+    creationStatus: "failed",
+    resources: [],
+    lastErrorStatusCode: 400,
+    lastError: "Invalid field before mutation.",
+  }), "AVAILABLE");
+  assert.equal(classifyStaleAiCampaignDraftProviderOutcome({
+    accountId: accountIds.googleAds,
+    success: false,
+    creationStatus: "failed",
+    resources: [],
+    lastErrorStatusCode: 502,
+    lastError: "Gateway timeout.",
+  }), "NEEDS_ATTENTION");
+});
 
 test("legacy saved drafts without consumption state are eligible and validate without locking", async () => {
   const run = makeRun();

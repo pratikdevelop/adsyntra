@@ -36,7 +36,20 @@ export async function enforceAiDraftDailyQuota(
   options: { store?: AiUsageStore; now?: () => Date } = {},
 ): Promise<void> {
   const quota = QUOTAS[kind];
-  const result = await consumeDailyAiQuota(userId, { ...quota, ...options });
+  let result: Awaited<ReturnType<typeof consumeDailyAiQuota>>;
+  try {
+    result = await consumeDailyAiQuota(userId, {
+      ...quota,
+      ...options,
+      failClosed: true,
+    });
+  } catch {
+    throw new AiCampaignDraftGenerationError(
+      "AI usage limits are temporarily unavailable. Your saved draft is unchanged; please retry shortly.",
+      503,
+      "AI_QUOTA_STORE_UNAVAILABLE",
+    );
+  }
   if (!result.allowed) {
     throw new AiCampaignDraftGenerationError(quota.message, 429);
   }
@@ -51,10 +64,19 @@ export async function checkAiDraftDailyQuota(
   const taskId = kind === "generation"
     ? "campaign-setup.blueprint-generation"
     : "campaign-setup.section-refinement";
-  const result = await checkAiTaskQuota(taskId, userId, {
-    ...(options.store ? { usageStore: options.store } : {}),
-    ...(options.now ? { now: options.now } : {}),
-  });
+  let result: Awaited<ReturnType<typeof checkAiTaskQuota>>;
+  try {
+    result = await checkAiTaskQuota(taskId, userId, {
+      ...(options.store ? { usageStore: options.store } : {}),
+      ...(options.now ? { now: options.now } : {}),
+    });
+  } catch {
+    throw new AiCampaignDraftGenerationError(
+      "AI usage limits are temporarily unavailable. Your saved draft is unchanged; please retry shortly.",
+      503,
+      "AI_QUOTA_STORE_UNAVAILABLE",
+    );
+  }
   if (!result.allowed) {
     throw new AiCampaignDraftGenerationError(
       quota.message,

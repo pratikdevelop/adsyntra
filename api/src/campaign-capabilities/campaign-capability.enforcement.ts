@@ -377,7 +377,7 @@ export function getCapabilityConfigurationError(
   if (!configuration) return null;
 
   const campaign = asRecord(configuration.campaign);
-  const adSet = asRecord(configuration.adSet);
+  const adSet = asRecord(configuration.adSet) ?? asRecord(configuration.ad_set);
 
   if (provider === "googleAds") {
     const performanceGoal = readString(campaign, "performanceGoalPreset", "performance_goal_preset");

@@ -201,7 +201,16 @@ export default function OnboardingAssetReadinessPage() {
   const autoDiscoveryAttempted = useRef(new Set<string>());
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("onboardingRunId") ?? "";
+    const params = new URLSearchParams(window.location.search);
+    const googleStatus = params.get("google");
+    const metaStatus = params.get("meta");
+    if (googleStatus === "reauthorization_required") {
+      setError("Google did not issue a new refresh token, so your existing connection was left unchanged. Remove AdSyntra from Google Account → Security → Third-party connections, then reconnect the intended Google identity.");
+    } else if (googleStatus === "error" || metaStatus === "error") {
+      setError("Provider authorization could not be completed. Please try connecting again.");
+    }
+
+    const id = params.get("onboardingRunId") ?? "";
     if (!id) {
       setError("Your onboarding session is missing. Please return to Get Started and begin again.");
       setIsLoading(false);
@@ -315,6 +324,7 @@ export default function OnboardingAssetReadinessPage() {
       authUrl.searchParams.set("onboardingRunId", runId);
 
       const response = await fetch(authUrl.toString(), {
+        credentials: "include",
         headers: { Authorization: "Bearer " + token },
         cache: "no-store",
       });

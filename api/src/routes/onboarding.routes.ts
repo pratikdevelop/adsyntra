@@ -173,22 +173,31 @@ async function reconcileStaleAiCampaignDraftProviderClaims(
         nextStatus = "NEEDS_ATTENTION";
         lastError = "The saved campaign record does not match the provider account bound to this draft. Automatic replay is blocked.";
       } else {
-        nextStatus = classifyAiCampaignDraftProviderOutcome({
-          accountId,
-          success: String(providerData.creationStatus ?? "").trim().toLowerCase() === "created",
-          creationStatus: String(providerData.creationStatus ?? "unknown"),
-          providerCampaignId: typeof providerData.providerCampaignId === "string"
-            ? providerData.providerCampaignId
-            : null,
-          providerCampaignResourceName: typeof providerData.providerCampaignResourceName === "string"
-            ? providerData.providerCampaignResourceName
-            : null,
-          resources: Array.isArray(providerData.resources) ? providerData.resources : [],
-          lastError: typeof providerData.lastError === "string" ? providerData.lastError : null,
-          lastErrorStatusCode: typeof providerData.lastErrorStatusCode === "number"
-            ? providerData.lastErrorStatusCode
-            : null,
-        });
+        const providerCreationStatus = String(
+          providerData.creationStatus ?? "unknown",
+        ).trim().toLowerCase();
+        if (["pending", "in_progress", "unknown", ""].includes(providerCreationStatus)) {
+          // A pending campaign row can belong to a provider mutation that is
+          // still executing. Never turn that state into a retryable claim.
+          nextStatus = "NEEDS_ATTENTION";
+        } else {
+          nextStatus = classifyAiCampaignDraftProviderOutcome({
+            accountId,
+            success: providerCreationStatus === "created",
+            creationStatus: providerCreationStatus,
+            providerCampaignId: typeof providerData.providerCampaignId === "string"
+              ? providerData.providerCampaignId
+              : null,
+            providerCampaignResourceName: typeof providerData.providerCampaignResourceName === "string"
+              ? providerData.providerCampaignResourceName
+              : null,
+            resources: Array.isArray(providerData.resources) ? providerData.resources : [],
+            lastError: typeof providerData.lastError === "string" ? providerData.lastError : null,
+            lastErrorStatusCode: typeof providerData.lastErrorStatusCode === "number"
+              ? providerData.lastErrorStatusCode
+              : null,
+          });
+        }
         lastError = nextStatus === "SUCCEEDED"
           ? null
           : typeof providerData.lastError === "string" && providerData.lastError.trim()
@@ -1504,7 +1513,25 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
     // Only surface a draft when at least one provider that was actually
     // selected/expected is still AVAILABLE. An unselected provider has no
     // consumption row by design and must not make a completed draft resumable.
-    const candidates = await OnboardingRunModel.find({
+    let candidates = await OnboardingRunModel.find({
+      clerkUserId,
+      aiCampaignDraft: { $exists: true, $ne: null },
+    })
+      .select("_id status currentStep selectedProviders aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration aiCampaignDraftConsumption updatedAt")
+      .sort({ updatedAt: -1 })
+      .lean()
+      .exec();
+
+    // A stale IN_PROGRESS provider can hide an otherwise resumable draft from
+    // this endpoint. Reconcile its durable outcome before selecting a draft.
+    for (const candidate of candidates) {
+      await reconcileStaleAiCampaignDraftProviderClaims(
+        candidate as unknown as DraftRouteRecord,
+        clerkUserId,
+      );
+    }
+
+    candidates = await OnboardingRunModel.find({
       clerkUserId,
       aiCampaignDraft: { $exists: true, $ne: null },
     })

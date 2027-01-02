@@ -24641,14 +24641,6 @@ function CampaignBuilder({
                 <div className="mt-5 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
                   <div className="min-w-0 space-y-5">
                 {googleCampaignType === "SEARCH" && (
-                  
-                )}
-
-                {!["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "DEMAND_GEN"].includes(googleCampaignType) && (
-                  
-                )}
-
-                {googleCampaignType === "SEARCH" && (
                   <div className="mt-5 space-y-4">
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -27227,8 +27219,7 @@ function CampaignBuilder({
 
                   </div>
                   <aside className="min-w-0 xl:sticky xl:top-20 xl:self-start">
-                    <h4 className="mb-2 text-sm font-bold text-slate-900">Meta Ads preview</h4>
-                    <div className="mt-5 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-3 sm:p-4">
+<div className="mt-5 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-3 sm:p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Creative preview</p>

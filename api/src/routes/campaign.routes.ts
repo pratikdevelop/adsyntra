@@ -6534,7 +6534,7 @@ router.get(
                 : campaign.onboardingRunId ? String(campaign.onboardingRunId) : "";
             const onboardingRun = onboardingRunId
                 ? await OnboardingRunModel.findOne({ _id: onboardingRunId, clerkUserId: userId })
-                    .select("aiCampaignDraftConsumption")
+                    .select("aiCampaignDraftConsumption aiCampaignDraft.blueprint")
                     .lean()
                     .exec()
                 : null;
@@ -6620,6 +6620,8 @@ router.get(
                         retryLimit: null,
                         retryAllowed: false,
                         providerSummary: googleSummary,
+                        onboardingRunId: onboardingRunId || null,
+                        hasSavedAiDraft: Boolean(onboardingRun?.aiCampaignDraft?.blueprint),
                         otherProviders: providerSummaries.filter((item) => item.provider !== "googleAds"),
                         aiCampaignDraftConsumption,
                     },
@@ -6631,7 +6633,6 @@ router.get(
             const ad = isRecord(config.ad) ? config.ad : {};
             const creative = isRecord(config.creative) ? config.creative
                 : isRecord(ad.creativeDraft) ? ad.creativeDraft : {};
-            const lastError = String(meta.lastError ?? "");
             const resources = Array.isArray(meta.resources) ? meta.resources : [];
             const hasResource = (type: string) => resources.some((item: unknown) => {
                 if (!isRecord(item)) return false;
@@ -6737,6 +6738,8 @@ router.get(
                     // resource and current in-flight state are checked above.
                     retryAllowed: retryableMissingAdSetNow || retryableMissingCreativeNow || retryableMissingAdNow,
                     providerSummary: summarizeProvider("metaAds", meta),
+                    onboardingRunId: onboardingRunId || null,
+                    hasSavedAiDraft: Boolean(onboardingRun?.aiCampaignDraft?.blueprint),
                     otherProviders: providerSummaries.filter((item) => item.provider !== "metaAds"),
                     aiCampaignDraftConsumption,
                     creativeSettings: {

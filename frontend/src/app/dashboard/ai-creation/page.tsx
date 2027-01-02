@@ -1003,6 +1003,18 @@ function Page() {
         if (cancelled) return;
         if (snapshot) {
           const manual = snapshot.manualFormState ?? {};
+          [
+            "businessName",
+            "productHint",
+            "websiteUrl",
+            "businessDescription",
+            "targetAudience",
+            "differentiator",
+            "customerWorkflow",
+            "offerDetails",
+            "industry",
+            "businessModel",
+          ].forEach((field) => manualBusinessContextEditsRef.current.add(field));
           if (Array.isArray(manual.selectedPlatforms)) {
             setSelectedPlatforms(manual.selectedPlatforms.filter((value): value is ProviderName => value === "googleAds" || value === "metaAds"));
           }

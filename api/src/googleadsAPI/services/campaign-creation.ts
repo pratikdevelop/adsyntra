@@ -49,6 +49,7 @@ import {
     ProviderHttpError,
     requestProviderResponse,
     type ProviderErrorClass,
+    type GoogleAdsProviderDiagnostics,
 } from "../../services/provider-api-resilience.js";
 import { getGoogleAdsKeywordTextError } from "../../utils/google-ads-keyword.validation.js";
 import { imageSize } from "image-size";
@@ -101,6 +102,7 @@ export class GoogleAdsCreationError extends Error {
         public details?: unknown,
         public providerErrorClass?: ProviderErrorClass,
         public retryAfterSeconds?: number | null,
+        public providerDiagnostics?: GoogleAdsProviderDiagnostics | null,
     ) {
         super(message);
         this.name = "GoogleAdsCreationError";
@@ -3005,9 +3007,10 @@ async function googleAdsMutate(
             throw new GoogleAdsCreationError(
                 error.message,
                 error.httpStatus,
-                undefined,
+                error.providerDiagnostics,
                 error.errorClass,
                 error.retryAfterSeconds,
+                error.providerDiagnostics,
             );
         }
         throw error;

@@ -2118,9 +2118,23 @@ export async function getAssetContent(
     );
   }
 
-  const fileInfo = await getStoredAssetFileInfo(
-    asset.storageKey,
-  );
+  let fileInfo;
+  try {
+    fileInfo = await getStoredAssetFileInfo(asset.storageKey);
+  } catch (error) {
+    const fileError = error as NodeJS.ErrnoException;
+    if (fileError?.code === "ENOENT") {
+      // MongoDB can retain an asset record after a local development storage
+      // directory is moved, cleaned or not mounted on this machine. Treat the
+      // missing binary as a normal missing-asset response, not an unexpected
+      // filesystem failure that leaks the absolute path into API logs.
+      throw new AssetLibraryServiceError(
+        "The media file for this asset is missing from local storage. Re-upload or regenerate the asset before using its preview.",
+        404,
+      );
+    }
+    throw error;
+  }
 
   if (!fileInfo.isFile) {
     throw new AssetLibraryServiceError(

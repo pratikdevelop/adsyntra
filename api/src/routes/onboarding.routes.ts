@@ -1399,14 +1399,19 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
         : {};
       const providerDrafts = savedDraft.providerDrafts?.providers ?? {};
       const savedExpected = candidate.aiCampaignDraftConsumption?.expectedProviders;
+      const normalizeProviderKey = (value: unknown): string | null => {
+        if (value === "google" || value === "googleAds") return "googleAds";
+        if (value === "meta" || value === "metaAds") return "metaAds";
+        return null;
+      };
       const expectedProviders: string[] = Array.isArray(savedExpected) && savedExpected.length > 0
-        ? savedExpected
+        ? savedExpected.map(normalizeProviderKey).filter((provider): provider is string => Boolean(provider))
         : Array.isArray(candidate.selectedProviders) && candidate.selectedProviders.length > 0
-          ? candidate.selectedProviders
+          ? candidate.selectedProviders.map(normalizeProviderKey).filter((provider): provider is string => Boolean(provider))
           : Object.keys(providerDrafts).filter((provider) => {
             const status = String(providerDrafts[provider]?.status ?? "").toUpperCase();
             return !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status);
-          });
+          }).map(normalizeProviderKey).filter((provider): provider is string => Boolean(provider));
 
       return expectedProviders.some((provider) => {
         if (provider !== "googleAds" && provider !== "metaAds") return false;

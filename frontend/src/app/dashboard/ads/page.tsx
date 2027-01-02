@@ -259,6 +259,7 @@ type AdRecord = {
   status: string;
   primaryStatus?: string;
   campaign: string;
+  hierarchy?: string;
   type: string;
   text: string[];
   urls: string[];
@@ -912,6 +913,7 @@ function googleRecord(ad: GoogleAd, imageMap: Map<string, string[]>): AdRecord {
     status: ad.primaryStatus || ad.status || "UNKNOWN",
     primaryStatus: ad.primaryStatus || undefined,
     campaign: ad.campaignName || ad.campaignId || "Campaign unavailable",
+    hierarchy: ad.adGroupName || ad.adGroupId || undefined,
     type: (ad.type || "Ad").replace(/_/g, " "),
     text: unique([
       ...(ad.headlines || []),
@@ -1027,7 +1029,8 @@ function metaRecord(ad: MetaAd, assetIndex: MetaAssetIndex): AdRecord {
     id: ad.id,
     name: ad.name || `Meta Ad ${ad.id}`,
     status: ad.effective_status || ad.status || "UNKNOWN",
-    campaign: ad.campaign_id || "Campaign unavailable",
+    campaign: ad.campaign_name || ad.campaign_id || "Campaign unavailable",
+    hierarchy: asText(ad.adset_name) || asText(ad.adset_id) || undefined,
     type: asText(libraryContent?.creativeType).replace(/_/g, " ") || "Meta creative",
     text,
     urls: url ? [url] : [],
@@ -1116,6 +1119,7 @@ export default function AdManagementPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [campaignFilter, setCampaignFilter] = useState("ALL");
+  const [hierarchyFilter, setHierarchyFilter] = useState("ALL");
   const [typeFilter, setTypeFilter] = useState("ALL");
   const [googleMetricsDateRange, setGoogleMetricsDateRange] = useState<GoogleMetricsDateRange>("LAST_30_DAYS");
   const [metaInsightsDatePreset, setMetaInsightsDatePreset] = useState<MetaInsightsDatePreset>("last_30d");
@@ -1516,6 +1520,10 @@ export default function AdManagementPage() {
     () => unique(ads.map((ad) => ad.campaign).filter(Boolean)).sort((a, b) => a.localeCompare(b)),
     [ads],
   );
+  const hierarchyOptions = useMemo(
+    () => unique(ads.map((ad) => ad.hierarchy || "").filter(Boolean)).sort((a, b) => a.localeCompare(b)),
+    [ads],
+  );
   const typeOptions = useMemo(
     () => unique(ads.map((ad) => ad.type).filter(Boolean)).sort((a, b) => a.localeCompare(b)),
     [ads],
@@ -1523,7 +1531,7 @@ export default function AdManagementPage() {
 
   const filtered = filterAdRecords(
     ads,
-    { provider: filter, status: statusFilter, campaign: campaignFilter, type: typeFilter, search },
+    { provider: filter, status: statusFilter, campaign: campaignFilter, hierarchy: hierarchyFilter, type: typeFilter, search },
     {
       diagnosticsForRecord,
       recordNeedsAttention,
@@ -1635,6 +1643,15 @@ export default function AdManagementPage() {
             >
               <option value="ALL">All campaigns (loaded)</option>
               {campaignOptions.map((campaign) => <option key={campaign} value={campaign}>{campaign}</option>)}
+            </select>
+            <select
+              value={hierarchyFilter}
+              onChange={(event) => setHierarchyFilter(event.target.value)}
+              aria-label="Filter by ad group or ad set"
+              className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700"
+            >
+              <option value="ALL">All ad groups / ad sets (loaded)</option>
+              {hierarchyOptions.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
             <select
               value={typeFilter}

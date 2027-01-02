@@ -5328,6 +5328,10 @@ function CampaignBuilder({
   const [campaignApiResponse, setCampaignApiResponse] = useState<unknown>(null);
 
   const [campaignApiError, setCampaignApiError] = useState("");
+  const [campaignSubmissionIdempotencyKey, setCampaignSubmissionIdempotencyKey] = useState("");
+  const [campaignSubmissionFingerprint, setCampaignSubmissionFingerprint] = useState("");
+  const [campaignSubmissionPending, setCampaignSubmissionPending] = useState(false);
+  const [campaignSubmissionRecoveryChecking, setCampaignSubmissionRecoveryChecking] = useState(false);
   const [campaignPreflightResponse, setCampaignPreflightResponse] = useState<any>(null);
   const [campaignPreflightError, setCampaignPreflightError] = useState("");
   const [campaignPreflightLoading, setCampaignPreflightLoading] = useState(false);
@@ -18108,6 +18112,12 @@ function CampaignBuilder({
       metaLocationQuery,
       metaLocationKind,
       metaLocationTargetMode,
+      executionMode,
+      campaignApiResponse,
+      campaignApiError,
+      campaignSubmissionIdempotencyKey,
+      campaignSubmissionFingerprint,
+      campaignSubmissionPending,
     },
     creative: {
       aiCreativePrompt,
@@ -18146,6 +18156,12 @@ function CampaignBuilder({
       description,
       objective,
       draftFieldOverrides,
+      executionMode,
+      campaignApiResponse,
+      campaignApiError,
+      campaignSubmissionIdempotencyKey,
+      campaignSubmissionFingerprint,
+      campaignSubmissionPending,
       pendingBuilderPatch,
       appliedBuilderPatchHistory,
       googleCampaignType,
@@ -18602,6 +18618,12 @@ function CampaignBuilder({
         restoreStoredValue(form, "metaLocationQuery", setMetaLocationQuery);
         restoreStoredValue(form, "metaLocationKind", setMetaLocationKind);
         restoreStoredValue(form, "metaLocationTargetMode", setMetaLocationTargetMode);
+        restoreStoredValue(form, "executionMode", setExecutionMode);
+        restoreStoredValue(form, "campaignApiResponse", setCampaignApiResponse);
+        restoreStoredValue(form, "campaignApiError", setCampaignApiError);
+        restoreStoredValue(form, "campaignSubmissionIdempotencyKey", setCampaignSubmissionIdempotencyKey);
+        restoreStoredValue(form, "campaignSubmissionFingerprint", setCampaignSubmissionFingerprint);
+        restoreStoredValue(form, "campaignSubmissionPending", setCampaignSubmissionPending);
         restoreStoredValue(creative, "aiCreativePrompt", setAiCreativePrompt);
         restoreStoredValue(creative, "aiCreativeStyle", setAiCreativeStyle);
         restoreStoredValue(creative, "aiCreativeAspectRatio", setAiCreativeAspectRatio);

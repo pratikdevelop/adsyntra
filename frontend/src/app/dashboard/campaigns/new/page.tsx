@@ -600,6 +600,24 @@ async function requestMetaAdvertisableApplications(
 
 
 
+type GoogleAdsPolicyFindingDiagnostic = {
+  topic: string | null;
+  type: string | null;
+  message: string | null;
+  errorCode: string | null;
+  fieldPath: string | null;
+  evidences: unknown[];
+  constraints: unknown[];
+};
+
+type GoogleAdsProviderDiagnostics = {
+  httpStatus: number;
+  apiCode: number | string | null;
+  apiStatus: string | null;
+  requestId: string | null;
+  policyFindings: GoogleAdsPolicyFindingDiagnostic[];
+};
+
 type LiveProviderResult = {
   success?: boolean;
   accountId?: string;
@@ -640,6 +658,9 @@ type LiveCampaignApiResponse = {
     >;
   };
   providers?: Record<string, LiveProviderResult>;
+  providerDiagnostics?: {
+    googleAds?: GoogleAdsProviderDiagnostics;
+  };
 };
 
 type CampaignCreativeTargetReference = {
@@ -28463,6 +28484,12 @@ function CampaignBuilder({
                             const providerErrorSubcode = Number(
                               providerErrorDetails.error_subcode,
                             );
+                            const googleAdsProviderDiagnostics =
+                              providerKey === "googleAds"
+                                ? liveApiResponse?.providerDiagnostics?.googleAds
+                                : undefined;
+                            const googleAdsPolicyFindings =
+                              googleAdsProviderDiagnostics?.policyFindings ?? [];
                             const providerHasTimeout = /time.?out|timed out|socket hang up|connection reset|aborted|unknown outcome/i.test(
                               String(providerError || ""),
                             );
@@ -28663,6 +28690,83 @@ function CampaignBuilder({
                                       )}
                                     </div>
                                   </div>
+                                )}
+
+                                {googleAdsProviderDiagnostics && (
+                                  <section className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                                    <h5 className="text-xs font-bold text-amber-950">
+                                      Google Ads policy diagnostics
+                                    </h5>
+                                    <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-amber-900">
+                                      {googleAdsProviderDiagnostics.httpStatus > 0 && (
+                                        <span>HTTP {googleAdsProviderDiagnostics.httpStatus}</span>
+                                      )}
+                                      {googleAdsProviderDiagnostics.apiStatus && (
+                                        <span>API status: {googleAdsProviderDiagnostics.apiStatus}</span>
+                                      )}
+                                      {googleAdsProviderDiagnostics.apiCode !== null && (
+                                        <span>API code: {String(googleAdsProviderDiagnostics.apiCode)}</span>
+                                      )}
+                                      {googleAdsProviderDiagnostics.requestId && (
+                                        <span className="break-all">Request ID: {googleAdsProviderDiagnostics.requestId}</span>
+                                      )}
+                                    </div>
+                                    {googleAdsPolicyFindings.length === 0 ? (
+                                      <p className="mt-2 text-xs leading-5 text-amber-900">
+                                        Google did not include any policy topic entries in this error response.
+                                      </p>
+                                    ) : (
+                                      <div className="mt-3 space-y-3">
+                                        {googleAdsPolicyFindings.map((finding, index) => (
+                                          <div key={index} className="rounded-md border border-amber-200 bg-white p-3">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              <span className="text-sm font-semibold text-slate-900">
+                                                {finding.topic || "Policy topic not supplied"}
+                                              </span>
+                                              {finding.type && (
+                                                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                                                  {finding.type}
+                                                </span>
+                                              )}
+                                            </div>
+                                            {finding.message && (
+                                              <p className="mt-2 text-xs leading-5 text-slate-700">
+                                                {finding.message}
+                                              </p>
+                                            )}
+                                            {(finding.errorCode || finding.fieldPath) && (
+                                              <p className="mt-2 break-all font-mono text-[10px] text-slate-500">
+                                                {[finding.errorCode, finding.fieldPath ? "Field: " + finding.fieldPath : ""].filter(Boolean).join(" · ")}
+                                              </p>
+                                            )}
+                                            {(finding.evidences.length > 0 || finding.constraints.length > 0) && (
+                                              <details className="mt-2 rounded border border-slate-200 bg-slate-50 p-2">
+                                                <summary className="cursor-pointer text-[11px] font-semibold text-slate-700">
+                                                  View policy evidence and constraints
+                                                </summary>
+                                                {finding.evidences.length > 0 && (
+                                                  <div className="mt-2">
+                                                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Evidence</p>
+                                                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-slate-700">
+                                                      {JSON.stringify(finding.evidences, null, 2)}
+                                                    </pre>
+                                                  </div>
+                                                )}
+                                                {finding.constraints.length > 0 && (
+                                                  <div className="mt-2">
+                                                    <p className="text-[10px] font-bold uppercase tracking-wide text-slate-600">Constraints</p>
+                                                    <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-words text-[10px] leading-4 text-slate-700">
+                                                      {JSON.stringify(finding.constraints, null, 2)}
+                                                    </pre>
+                                                  </div>
+                                                )}
+                                              </details>
+                                            )}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </section>
                                 )}
 
                                 {metaRetryAction && (

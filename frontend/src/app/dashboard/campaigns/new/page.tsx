@@ -162,7 +162,7 @@ import { campaignFieldAriaProps, campaignFieldInputProps, InlineFieldError, type
 import { buildMetaGeoLocationPayload, convertMetaCityRadiusUnit, getMetaCityRadiusBounds, getMetaCityRadiusError, getMetaLocationTargetingError, normalizeMetaCountryCodes, splitMetaLocationValues } from "@/features/campaign-builder/meta-location-targeting";
 import { ProviderAdPreview } from "@/features/campaign-builder/provider-ad-preview";
 import { resolveMetaExistingPostWebsiteSettings } from "@/features/campaign-builder/meta-existing-post-mode";
-import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, createCampaignBuilderDraftPersistenceKey, getCampaignBuilderStepControls, isCampaignBuilderAutosaveSnapshot, restoreCampaignBuilderControls, type CampaignBuilderControlSnapshot } from "@/features/campaign-builder/campaign-builder-autosave";
+import { captureCampaignBuilderControls, createCampaignBuilderAutosaveKey, createCampaignBuilderDraftPersistenceKey, isCampaignBuilderAutosaveSnapshot, restoreCampaignBuilderControls, type CampaignBuilderControlSnapshot } from "@/features/campaign-builder/campaign-builder-autosave";
 import { loadAiCreationDraft, saveAiCreationDraft } from "@/lib/ai-creation-draft-persistence";
 import {
   fromManualBusinessProfile,
@@ -3290,6 +3290,7 @@ function CampaignBuilder({
   const builderAutosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const builderAutosaveRestoringRef = useRef(false);
   const builderControlsByStepRef = useRef<Record<string, CampaignBuilderControlSnapshot[]>>({});
+  const builderControlsLoadedRef = useRef(false);
   const builderDraftStateRef = useRef<CampaignBuilderStoredDraft | null>(null);
   const builderDraftHydratedRef = useRef(false);
   const builderDraftUserInteractedRef = useRef(false);
@@ -3538,8 +3539,9 @@ function CampaignBuilder({
   };
 
   const scheduleBuilderAutosave = () => {
+    if (builderAutosaveRestoringRef.current) return;
     builderDraftUserInteractedRef.current = true;
-    if (!builderDraftHydratedRef.current || builderAutosaveRestoringRef.current || !decisionDraftId) return;
+    if (!builderDraftHydratedRef.current || !decisionDraftId) return;
     if (builderAutosaveTimerRef.current) window.clearTimeout(builderAutosaveTimerRef.current);
     builderAutosaveTimerRef.current = window.setTimeout(() => {
       builderAutosaveTimerRef.current = null;
@@ -3549,7 +3551,7 @@ function CampaignBuilder({
 
   const changeBuilderStep = (nextStep: number) => {
     persistBuilderAutosaveNow();
-    changeBuilderStep(nextStep);
+    setStep(nextStep);
   };
   const handleBuilderFieldChangeCapture = (event: any) => {
     const target = event.target as HTMLElement | null;
@@ -17958,6 +17960,12 @@ function CampaignBuilder({
       autoCreativeGenerationKey: autoCreativeGenerationKeyRef.current,
     },
   };
+  const builderDraftPersistenceFingerprint = JSON.stringify(builderDraftStateRef.current);
+
+  useEffect(() => {
+    if (!builderDraftHydrated || !builderDraftHydratedRef.current || builderAutosaveRestoringRef.current) return;
+    scheduleBuilderAutosave();
+  }, [builderDraftHydrated, decisionDraftId, builderDraftPersistenceFingerprint]);
 
   useEffect(() => {
     if (!decisionDraftId) {
@@ -17970,7 +17978,9 @@ function CampaignBuilder({
     const previousDraftId = activeBuilderDraftIdRef.current;
     if (previousDraftId && previousDraftId !== decisionDraftId) {
       builderDraftUserInteractedRef.current = false;
+      builderControlsLoadedRef.current = false;
       builderControlsByStepRef.current = {};
+      builderAutosaveRestoringRef.current = false;
     }
     activeBuilderDraftIdRef.current = decisionDraftId;
     builderDraftHydratedRef.current = false;
@@ -18248,36 +18258,59 @@ function CampaignBuilder({
 
   useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
+    builderControlsLoadedRef.current = false;
+    builderAutosaveRestoringRef.current = false;
     try {
       const raw = window.localStorage.getItem(createCampaignBuilderAutosaveKey(decisionDraftId));
-      if (!raw) return;
+      if (!raw) {
+        pendingBuilderAutosaveRef.current = null;
+        builderControlsByStepRef.current = {};
+        builderControlsLoadedRef.current = true;
+        return;
+      }
       const snapshot: unknown = JSON.parse(raw);
       if (!isCampaignBuilderAutosaveSnapshot(snapshot)) {
         window.localStorage.removeItem(createCampaignBuilderAutosaveKey(decisionDraftId));
+        pendingBuilderAutosaveRef.current = null;
+        builderControlsByStepRef.current = {};
+        builderControlsLoadedRef.current = true;
         return;
       }
       pendingBuilderAutosaveRef.current = snapshot;
       builderControlsByStepRef.current = snapshot.version === 2
         ? snapshot.controlsByStep ?? {}
         : { [String(snapshot.step)]: snapshot.controls ?? [] };
+      builderControlsLoadedRef.current = true;
       builderAutosaveRestoringRef.current = true;
       setStep(snapshot.step);
       setFurthestStep(snapshot.furthestStep);
       setBuilderAutosaveState("restored");
-    } catch { builderAutosaveRestoringRef.current = false; }
+    } catch {
+      builderControlsLoadedRef.current = true;
+      builderAutosaveRestoringRef.current = false;
+    }
   }, [decisionDraftId, builderStartKey, start]);
 
   useEffect(() => {
     const root = builderAutosaveRootRef.current;
-    if (!root || !pendingBuilderAutosaveRef.current) return;
+    if (!root || !builderControlsLoadedRef.current || !builderDraftHydrated) return;
+    if (builderDraftUserInteractedRef.current) {
+      pendingBuilderAutosaveRef.current = null;
+      builderAutosaveRestoringRef.current = false;
+      return;
+    }
     const controls = builderControlsByStepRef.current[String(step)] ?? [];
-    builderAutosaveRestoringRef.current = true;
-    if (controls.length) restoreCampaignBuilderControls(root, controls);
+    if (controls.length) {
+      builderAutosaveRestoringRef.current = true;
+      restoreCampaignBuilderControls(root, controls);
+    }
     if (pendingBuilderAutosaveRef.current?.step === step) {
       pendingBuilderAutosaveRef.current = null;
     }
-    window.setTimeout(() => { builderAutosaveRestoringRef.current = false; }, 0);
-  }, [decisionDraftId, step]);
+    if (builderAutosaveRestoringRef.current) {
+      window.setTimeout(() => { builderAutosaveRestoringRef.current = false; }, 0);
+    }
+  }, [builderDraftHydrated, decisionDraftId, step]);
 
   useEffect(() => {
     if (builderAutosaveRestoringRef.current) return;

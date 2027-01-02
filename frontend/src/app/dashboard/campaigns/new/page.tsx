@@ -18797,23 +18797,30 @@ function CampaignBuilder({
       try {
         const token = await getToken();
         if (!token) throw new Error("Sign in again to check the previous campaign request.");
-        const response = await fetch(
-          `${API_BASE_URL}/api/campaigns/idempotency/${encodeURIComponent(campaignSubmissionIdempotencyKey)}`,
-          {
-            headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-            cache: "no-store",
-          },
-        );
-        const payload = await response.json().catch(() => null);
-        if (!active) return;
+        let response: Response | null = null;
+        let payload: any = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          response = await fetch(
+            `${API_BASE_URL}/api/campaigns/idempotency/${encodeURIComponent(campaignSubmissionIdempotencyKey)}`,
+            {
+              headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+              cache: "no-store",
+            },
+          );
+          payload = await response.json().catch(() => null);
+          if (!active) return;
+          if (response.status !== 404 || attempt === 2) break;
+          // The original request may still be saving its application record.
+          await new Promise((resolve) => window.setTimeout(resolve, 900));
+        }
 
-        if (response.status === 404) {
+        if (response?.status === 404) {
           setCampaignSubmissionPending(false);
           setCampaignSubmissionNeedsRecoveryCheck(false);
           setCampaignApiError("No saved campaign record was found for the previous request. Your request key is retained, so submitting the same details again remains protected against duplicate creation.");
           return;
         }
-        if (!response.ok || !payload || payload.success !== true || !payload.campaign) {
+        if (!response?.ok || !payload || payload.success !== true || !payload.campaign) {
           throw new Error(
             typeof payload?.message === "string"
               ? payload.message

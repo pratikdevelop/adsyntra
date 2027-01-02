@@ -48,6 +48,8 @@ export interface MetaGeoLocationInput {
   zipKeys: string | readonly string[];
   cityRadius: string;
   cityDistanceUnit: MetaCityDistanceUnit;
+  /** Country codes returned by Meta's location search for the selected child locations. */
+  countryContexts?: readonly { countryCode: string; countryName?: string }[];
 }
 
 const PLACEHOLDER_META_GEO_KEYS = new Set([
@@ -104,6 +106,19 @@ function getGeoBucketError(input: MetaGeoLocationInput, label: string): string |
     const radiusError = getMetaCityRadiusError(input.cityRadius, input.cityDistanceUnit, "City radius");
     if (radiusError) return label + ": " + radiusError;
   }
+
+  const selectedCountryCodes = new Set(countries.map((country) => country.toUpperCase()));
+  const granularLocationCount = regionKeys.length + cityKeys.length + zipKeys.length;
+  const overlappingCountries = (input.countryContexts ?? [])
+    .map((context) => ({
+      code: String(context.countryCode ?? "").trim().toUpperCase(),
+      name: String(context.countryName ?? context.countryCode ?? "").trim(),
+    }))
+    .filter((context) => /^[A-Z]{2}$/.test(context.code) && selectedCountryCodes.has(context.code));
+  if (granularLocationCount > 0 && overlappingCountries.length > 0) {
+    const countryLabels = [...new Map(overlappingCountries.map((item) => [item.code, item.name || item.code])).values()];
+    return `${label}: country-wide targeting (${countryLabels.join(", ")}) overlaps with one or more selected regions, cities or postal locations in the same country. Meta rejects overlapping geo targets. Keep the country-wide target or the narrower locations, not both.`;
+  }
   return null;
 }
 
@@ -153,5 +168,17 @@ export function buildMetaGeoLocationPayload(input: MetaGeoLocationInput): Record
     }));
   }
   if (zips.length) normalized.zips = zips.map((key) => ({ key: key.toUpperCase() }));
+  const countryContexts = [...new Map(
+    (input.countryContexts ?? [])
+      .filter((context) => /^[A-Z]{2}$/.test(String(context.countryCode ?? "").trim().toUpperCase()))
+      .map((context) => [
+        String(context.countryCode).trim().toUpperCase(),
+        {
+          countryCode: String(context.countryCode).trim().toUpperCase(),
+          countryName: String(context.countryName ?? context.countryCode).trim(),
+        },
+      ]),
+  ).values()];
+  if (countryContexts.length) normalized._adSyntraCountryContexts = countryContexts;
   return normalized;
 }

@@ -73,3 +73,21 @@ export function mergeAutoAppliedCopyBatch(
     existingCount: existing.length,
   };
 }
+
+const GENERATED_COPY_FIELD_ALIASES: Readonly<Record<string, string>> = {
+  HEADLINES: "HEADLINE",
+  LONG_HEADLINES: "LONG_HEADLINE",
+  DESCRIPTIONS: "DESCRIPTION",
+  PRIMARY_TEXTS: "PRIMARY_TEXT",
+  ROOT_PRIMARY_TEXT: "PRIMARY_TEXT",
+  CALL_TO_ACTIONS: "CALL_TO_ACTION",
+};
+
+/** Match provider capability field IDs to the semantic field used by Builder inputs. */
+export function matchesGeneratedCopyField(actualField: string, expectedField: string): boolean {
+  const actual = actualField.trim().toUpperCase();
+  const expected = expectedField.trim().toUpperCase();
+  return (GENERATED_COPY_FIELD_ALIASES[actual] ?? actual) ===
+    (GENERATED_COPY_FIELD_ALIASES[expected] ?? expected);
+}
+

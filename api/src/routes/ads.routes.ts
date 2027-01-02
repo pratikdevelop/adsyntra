@@ -819,7 +819,6 @@ router.post("/google/ads", async (req: Request, res: Response) => {
 router.post("/meta/ads", async (req: Request, res: Response) => {
     const userId = requireAuthenticatedUser(req, res);
     if (!userId) return;
-    let claimedRecord: Record<string, unknown> | null = null;
     try {
         const accountId = bodyString(req.body, "accountId");
         const campaignId = bodyString(req.body, "campaignId");
@@ -831,7 +830,12 @@ router.post("/meta/ads", async (req: Request, res: Response) => {
         const destinationUrl = bodyString(req.body, "destinationUrl");
         const callToAction = bodyString(req.body, "callToAction");
         const creativeName = bodyString(req.body, "creativeName") || `${name.slice(0, 87)} Creative`;
-        const format = bodyString(req.body, "format") || "SINGLE_IMAGE";
+        const requestedFormat = bodyString(req.body, "format") || "SINGLE_IMAGE";
+        const supportedFormats = ["SINGLE_IMAGE", "SINGLE_VIDEO"] as const;
+        if (!supportedFormats.includes(requestedFormat as (typeof supportedFormats)[number])) {
+            throw new RouteError("This Ads Management form supports Meta Single Image and Single Video creatives.");
+        }
+        const format = requestedFormat as CreateMetaAdsAdCreativeInput["format"];
         const validateOnly = !(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).validateOnly === false);
         const confirm = Boolean(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).confirm === true);
 
@@ -895,7 +899,6 @@ router.post("/meta/ads", async (req: Request, res: Response) => {
             campaignId,
             parentResourceId: adSetId,
         });
-        claimedRecord = claim.record;
         if (claim.replay) {
             return res.status(200).json({
                 success: true,

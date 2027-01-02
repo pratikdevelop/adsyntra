@@ -720,20 +720,23 @@ export async function assertMetaAdSetBelongsToCampaign(
     const result = await metaGet<Record<string, unknown>>(
         context,
         normalizedAdSetId,
-        new URLSearchParams({ fields: "id,account_id,campaign_id" }),
+        new URLSearchParams({ fields: "id,campaign_id" }),
     );
-    const actualAccountId = typeof result.account_id === "string"
-        ? normalizeAdAccountId(result.account_id)
-        : null;
     const actualCampaignId = typeof result.campaign_id === "string"
         ? result.campaign_id
         : null;
-    if (actualAccountId !== normalizedAccountId || actualCampaignId !== normalizedCampaignId) {
+    if (actualCampaignId !== normalizedCampaignId) {
         throw new MetaAdsServiceError(
-            "The selected Ad Set does not belong to the selected Campaign and Meta Ad Account.",
+            "The selected Ad Set does not belong to the selected Campaign.",
             403,
         );
     }
+    // Reuse the established account ownership check for the parent campaign.
+    await assertMetaCampaignBelongsToAccount(
+        context,
+        normalizedCampaignId,
+        normalizedAccountId,
+    );
 }
 
 /** Request an official Meta preview only after checking ad-account ownership. */

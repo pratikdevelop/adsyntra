@@ -112,8 +112,11 @@ function getGoogleAdsClientErrorMessage(payload: unknown, status: number): strin
             return field + index;
           }).filter(Boolean).join(".")
         : "";
-      const diagnostic = [message, code ? `code: ${code}` : "", fieldPath ? `field: ${fieldPath}` : ""]
-        .filter(Boolean).join(" (") + (fieldPath && !message.includes(fieldPath) ? ")" : "");
+      const diagnostic = [
+        message,
+        code ? `code: ${code}` : "",
+        fieldPath ? `field path: ${fieldPath}` : "",
+      ].filter(Boolean).join(" — ");
       if (diagnostic && !diagnostics.includes(diagnostic)) diagnostics.push(diagnostic);
     }
   }

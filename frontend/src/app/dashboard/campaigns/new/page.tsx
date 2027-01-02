@@ -17009,6 +17009,20 @@ function CampaignBuilder({
         setCampaignGeneratedAssets(validAssets);
         setCampaignAssetErrors(Array.isArray(data.assetErrors) ? data.assetErrors : []);
         setCreativeBrandIdentity(data.brandIdentity ?? null);
+
+        // Save generated campaign images in the private Asset Library and attach
+        // them to the draft. This does not upload to Google/Meta or publish ads.
+        const generatedImageAssets = validAssets.filter((asset) =>
+          asset.media.type === "IMAGE" &&
+          asset.role !== "SQUARE_LOGO" &&
+          asset.role !== "LANDSCAPE_LOGO"
+        );
+        let automaticallyAttachedImageCount = 0;
+        for (const generatedAsset of generatedImageAssets) {
+          if (await saveAndAttachCampaignGeneratedAsset(generatedAsset)) {
+            automaticallyAttachedImageCount += 1;
+          }
+        }
       }
       setGeneratedCapabilityCopies(validCapabilityCopies);
       for (const capabilityCopy of validCapabilityCopies) {
@@ -17056,7 +17070,10 @@ function CampaignBuilder({
           ? `Generated ${validCapabilityCopies.length} ad-copy suggestion group(s).`
           : `Generated ${validVariations.length} creative variation(s) and ${validAssets.length} campaign asset(s).`),
         autoPrefilledCopyCount > 0
-          ? `${autoPrefilledCopyCount} AI-recommended ad-copy item(s) were added to the editable campaign draft and preview. You can review and change them.`
+          ? `${autoPrefilledCopyCount} AI-recommended ad-copy item(s) were added to the existing editable provider fields and previews. You can review and change them.`
+          : "",
+        automaticallyAttachedImageCount > 0
+          ? `${automaticallyAttachedImageCount} generated campaign image(s) were saved to the Asset Library and attached to this campaign draft.`
           : "",
         ...templateGenerationNotes,
       ].filter(Boolean).join(" "));

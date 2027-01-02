@@ -712,7 +712,7 @@ export default function CampaignRetryPage() {
               <button type="button" onClick={() => setShowAdvanced(value => !value)} className="text-sm font-semibold text-slate-700">{showAdvanced ? "Hide" : "Show"} advanced targeting settings</button>
               {showAdvanced && <div className="mt-3"><p className="mb-2 text-xs text-slate-500">Edit the saved Meta targeting object only if required. The existing campaign itself will not be recreated.</p><textarea value={targetingText} onChange={e => setTargetingText(e.target.value)} rows={9} spellCheck={false} className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs text-green-200" /></div>}
             </div>
-            <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={saving || !recovery.retryAllowed} title={!recovery.retryAllowed ? "The saved resource inventory is not safe to retry. Refresh recovery or reconcile the provider result first." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
               {saving ? "Retrying Ad Set…" : "Save settings & retry Ad Set"}
             </button>
             <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
@@ -870,7 +870,7 @@ export default function CampaignRetryPage() {
             <button type="button" onClick={() => void reconcileExistingMetaAd()} disabled={saving || reconcilingMetaAd} className="w-full rounded-xl border border-blue-300 bg-white px-5 py-3 text-sm font-bold text-blue-800 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-50">
               {reconcilingMetaAd ? "Checking Meta Ads Manager…" : "I already created the Ad — Find and link it"}
             </button>
-            <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="submit" disabled={saving || !recovery.retryAllowed} title={!recovery.retryAllowed ? "The saved resource inventory is not safe to retry. Use the read-only reconciliation step first." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">
               {saving ? "Creating Meta Ad…" : "Create Ad using existing Creative"}
             </button>
             <p className="text-xs text-slate-500">Only the missing Ad is created. The saved Campaign, Ad Set and Creative are reused.</p>

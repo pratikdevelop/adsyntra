@@ -17155,9 +17155,9 @@ function CampaignBuilder({
     aiCreativeMeta?.generationId,
   ]);
 
-  const saveAndAttachCampaignGeneratedAsset = async (
+  async function saveAndAttachCampaignGeneratedAsset(
     generatedAsset: GeneratedCreativeAsset,
-  ): Promise<boolean> => {
+  ): Promise<boolean> {
     if (
       generatedAsset.role === "SQUARE_LOGO" ||
       generatedAsset.role === "LANDSCAPE_LOGO"
@@ -17362,7 +17362,7 @@ function CampaignBuilder({
         current.filter((id) => id !== generatedAsset.id),
       );
     }
-  };
+  }
 
   const saveAndApplyCreativeVariation = async () => {
     const variation = creativeVariations.find(
@@ -24549,7 +24549,7 @@ function CampaignBuilder({
                         ? "Preparing your campaign brief and selected Google / Meta ad formats…"
                         : aiCreativeProgressStage === "generating"
                           ? "Generating provider-specific headlines, descriptions and visual assets…"
-                          : "Adding the generated recommendations to your editable draft and refreshing ad previews…"}
+                          : "Saving generated images to the Asset Library, attaching them to the campaign draft and updating provider previews…"}
                     </p>
                     <LinearProgress sx={{ mt: 1.5, height: 5, borderRadius: 4, bgcolor: "#ede9fe", "& .MuiLinearProgress-bar": { bgcolor: "#7c3aed" } }} />
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] font-medium text-violet-800">

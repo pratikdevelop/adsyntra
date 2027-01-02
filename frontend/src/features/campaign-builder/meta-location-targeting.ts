@@ -49,7 +49,7 @@ export interface MetaGeoLocationInput {
   cityRadius: string;
   cityDistanceUnit: MetaCityDistanceUnit;
   /** Country codes returned by Meta's location search for the selected child locations. */
-  countryContexts?: readonly { countryCode: string; countryName?: string }[];
+  countryContexts?: readonly { countryCode: string; countryName?: string; locationKeys?: readonly string[] }[];
 }
 
 const PLACEHOLDER_META_GEO_KEYS = new Set([
@@ -82,6 +82,20 @@ export function isValidMetaZipLocationKey(value: string): boolean {
   return key.length > 0 && key.length <= 100 && /^[A-Za-z0-9:_-]+$/.test(key);
 }
 
+function getActiveCountryContexts(input: MetaGeoLocationInput) {
+  const selectedChildKeys = new Set([
+    ...splitMetaLocationValues(input.regionKeys).map((key) => `region:${key}`),
+    ...splitMetaLocationValues(input.cityKeys).map((key) => `city:${key}`),
+    ...splitMetaLocationValues(input.zipKeys).map((key) => `zip:${key}`),
+  ]);
+  return (input.countryContexts ?? []).filter((context) => {
+    // Older saved context without location references is retained for backwards
+    // compatibility. New lookup results are scoped to the selected provider keys.
+    if (!context.locationKeys?.length) return true;
+    return context.locationKeys.some((key) => selectedChildKeys.has(key));
+  });
+}
+
 function getGeoBucketError(input: MetaGeoLocationInput, label: string): string | null {
   const countries = splitMetaLocationValues(input.countries);
   const invalidCountries = countries.filter((country) => !/^[A-Za-z]{2}$/.test(country));
@@ -109,7 +123,7 @@ function getGeoBucketError(input: MetaGeoLocationInput, label: string): string |
 
   const selectedCountryCodes = new Set(countries.map((country) => country.toUpperCase()));
   const granularLocationCount = regionKeys.length + cityKeys.length + zipKeys.length;
-  const overlappingCountries = (input.countryContexts ?? [])
+  const overlappingCountries = getActiveCountryContexts(input)
     .map((context) => ({
       code: String(context.countryCode ?? "").trim().toUpperCase(),
       name: String(context.countryName ?? context.countryCode ?? "").trim(),
@@ -169,13 +183,14 @@ export function buildMetaGeoLocationPayload(input: MetaGeoLocationInput): Record
   }
   if (zips.length) normalized.zips = zips.map((key) => ({ key: key.toUpperCase() }));
   const countryContexts = [...new Map(
-    (input.countryContexts ?? [])
+    getActiveCountryContexts(input)
       .filter((context) => /^[A-Z]{2}$/.test(String(context.countryCode ?? "").trim().toUpperCase()))
       .map((context) => [
         String(context.countryCode).trim().toUpperCase(),
         {
           countryCode: String(context.countryCode).trim().toUpperCase(),
           countryName: String(context.countryName ?? context.countryCode).trim(),
+          ...(context.locationKeys?.length ? { locationKeys: [...context.locationKeys] } : {}),
         },
       ]),
   ).values()];

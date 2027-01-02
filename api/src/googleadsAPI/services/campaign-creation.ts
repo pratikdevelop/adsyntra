@@ -3749,6 +3749,85 @@ export function getGoogleAdsBulkMutationResourceName(
 
     return null;
 }
+export interface GoogleAdsVerifiedResourceInventoryItem {
+    resourceType: string;
+    resourceId: string;
+    resourceName: string;
+}
+
+const GOOGLE_ADS_RESOURCE_COLLECTION_TYPES: Record<string, string> = {
+    campaignBudgets: "campaignBudget",
+    campaigns: "campaign",
+    adGroups: "adGroup",
+    adGroupAds: "adGroupAd",
+    ads: "ad",
+    assets: "asset",
+    campaignAssets: "campaignAsset",
+    assetGroups: "assetGroup",
+    assetGroupAssets: "assetGroupAsset",
+    campaignCriteria: "campaignCriterion",
+    adGroupCriteria: "adGroupCriterion",
+    adGroupBidModifiers: "adGroupBidModifier",
+};
+
+/**
+ * Extract only resource names reported inside Google Ads mutation *Result
+ * objects. Names are accepted only for the selected customer and a positive
+ * server-assigned resource ID; temporary negative IDs and free-text mentions
+ * are deliberately ignored.
+ */
+export function extractGoogleAdsResourceInventoryFromMutationDetails(
+    details: unknown,
+    selectedCustomerId: string,
+): GoogleAdsVerifiedResourceInventoryItem[] {
+    const customerId = String(selectedCustomerId ?? "")
+        .trim()
+        .replace(/^customers\//i, "")
+        .replace(/-/g, "");
+    if (!/^\d+$/.test(customerId) || !details || typeof details !== "object") {
+        return [];
+    }
+
+    const inventory = new Map<string, GoogleAdsVerifiedResourceInventoryItem>();
+    const visited = new WeakSet<object>();
+
+    const addResultResource = (result: unknown): void => {
+        if (!isRecord(result) || typeof result.resourceName !== "string") return;
+        const resourceName = result.resourceName.trim();
+        const match = /^customers\/(\d+)\/([A-Za-z][A-Za-z0-9]*)\/([1-9]\d*)$/.exec(resourceName);
+        if (!match || match[1] !== customerId) return;
+
+        const resourceType = GOOGLE_ADS_RESOURCE_COLLECTION_TYPES[match[2]];
+        if (!resourceType) return;
+
+        inventory.set(resourceName, {
+            resourceType,
+            resourceId: match[3],
+            resourceName,
+        });
+    };
+
+    const visit = (value: unknown): void => {
+        if (!value || typeof value !== "object") return;
+        if (visited.has(value as object)) return;
+        visited.add(value as object);
+
+        if (Array.isArray(value)) {
+            for (const item of value) visit(item);
+            return;
+        }
+
+        if (!isRecord(value)) return;
+        for (const [key, child] of Object.entries(value)) {
+            if (key.endsWith("Result")) addResultResource(child);
+            visit(child);
+        }
+    };
+
+    visit(details);
+    return Array.from(inventory.values());
+}
+
 // ==========================================
 // BUILD GOOGLE ADS BUDGET OPERATION
 // ==========================================

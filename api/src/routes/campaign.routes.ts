@@ -6760,7 +6760,8 @@ router.get(
                     ? providerData.providerCampaignResourceName
                     : null;
                 const hasRemoteResources = Boolean(providerCampaignId || providerCampaignResourceName || providerResources.length);
-                const needsAttention = ["partial", "needs_attention"].includes(creationStatus.toLowerCase())
+                const needsAttention = ["pending", "partial", "needs_attention"].includes(creationStatus.toLowerCase())
+                    || creationStatus.toLowerCase().endsWith("_in_progress")
                     || (creationStatus.toLowerCase() === "failed" && (
                         hasRemoteResources || (lastErrorStatusCode !== null && lastErrorStatusCode >= 500)
                     ))

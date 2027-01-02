@@ -70,6 +70,61 @@ export async function withProviderRetry<T>(
   throw lastError;
 }
 
+function getGoogleAdsClientErrorMessage(payload: unknown, status: number): string {
+  const root = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? payload as Record<string, unknown>
+    : {};
+  const providerError = root.error && typeof root.error === "object" && !Array.isArray(root.error)
+    ? root.error as Record<string, unknown>
+    : {};
+  const baseMessage = typeof providerError.message === "string" && providerError.message.trim()
+    ? providerError.message.trim()
+    : `Google Ads returned HTTP ${status}.`;
+  const details = Array.isArray(providerError.details) ? providerError.details : [];
+  const diagnostics: string[] = [];
+  let requestId = "";
+
+  for (const entry of details) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const detail = entry as Record<string, unknown>;
+    if (typeof detail.requestId === "string") requestId ||= detail.requestId;
+    if (!Array.isArray(detail.errors)) continue;
+
+    for (const rawError of detail.errors.slice(0, 5)) {
+      if (!rawError || typeof rawError !== "object" || Array.isArray(rawError)) continue;
+      const providerItem = rawError as Record<string, unknown>;
+      const message = typeof providerItem.message === "string" ? providerItem.message.trim() : "";
+      const code = providerItem.errorCode && typeof providerItem.errorCode === "object" && !Array.isArray(providerItem.errorCode)
+        ? Object.entries(providerItem.errorCode as Record<string, unknown>)
+            .filter(([, value]) => value !== undefined && value !== null && value !== "UNSPECIFIED")
+            .map(([key, value]) => `${key}=${String(value)}`)
+            .join(", ")
+        : "";
+      const location = providerItem.location && typeof providerItem.location === "object" && !Array.isArray(providerItem.location)
+        ? (providerItem.location as Record<string, unknown>).fieldPathElements
+        : undefined;
+      const fieldPath = Array.isArray(location)
+        ? location.map((part) => {
+            if (!part || typeof part !== "object" || Array.isArray(part)) return "";
+            const item = part as Record<string, unknown>;
+            const field = typeof item.fieldName === "string" ? item.fieldName : "";
+            const index = typeof item.index === "number" ? `[${item.index}]` : "";
+            return field + index;
+          }).filter(Boolean).join(".")
+        : "";
+      const diagnostic = [message, code ? `code: ${code}` : "", fieldPath ? `field: ${fieldPath}` : ""]
+        .filter(Boolean).join(" (") + (fieldPath && !message.includes(fieldPath) ? ")" : "");
+      if (diagnostic && !diagnostics.includes(diagnostic)) diagnostics.push(diagnostic);
+    }
+  }
+
+  return [
+    `Google Ads rejected the request (HTTP ${status}): ${baseMessage}`,
+    ...diagnostics,
+    requestId ? `Google Ads request ID: ${requestId}` : "",
+  ].filter(Boolean).join(" | ");
+}
+
 export async function requestProviderResponse(
   provider: "googleAds" | "metaAds",
   url: string | URL,
@@ -99,12 +154,16 @@ export async function requestProviderResponse(
       let retryAfterSeconds = parseRetryAfterSeconds(response);
       let message = `${provider === "googleAds" ? "Google Ads" : "Meta Ads"} returned HTTP ${response.status}.`;
 
-      if (provider === "googleAds" && response.status === 429) {
+      if (provider === "googleAds") {
         const payload = await response.clone().json().catch(() => null);
-        retryAfterSeconds = Math.ceil(
-          parseGoogleAdsRetryDelayMs(payload, response.headers.get("Retry-After")) / 1_000,
-        );
-        message = `Google Ads developer quota is temporarily exhausted. Retry in approximately ${retryAfterSeconds} seconds.`;
+        if (response.status === 429) {
+          retryAfterSeconds = Math.ceil(
+            parseGoogleAdsRetryDelayMs(payload, response.headers.get("Retry-After")) / 1_000,
+          );
+          message = `Google Ads developer quota is temporarily exhausted. Retry in approximately ${retryAfterSeconds} seconds.`;
+        } else if (response.status >= 400 && response.status < 500) {
+          message = getGoogleAdsClientErrorMessage(payload, response.status);
+        }
       }
 
       throw new ProviderHttpError(

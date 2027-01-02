@@ -9,6 +9,7 @@ export type Objective =
     | "ENGAGEMENT"
     | "APP_PROMOTION";
 export type CampaignExecutionPayload = {
+    onboardingRunId?: string;
     name: string;
     businessName: string;
     websiteUrl: string | null;
@@ -30,6 +31,7 @@ export type CampaignExecutionPayload = {
         validateOnly: boolean;
         confirm: boolean;
         metaValidateCampaign: boolean;
+        requestId?: string;
     };
 };
 export type PlatformMode = "googleAds" | "metaAds" | "both";
@@ -68,12 +70,11 @@ export type GoogleAppSubtype =
 export type GoogleAppGoalType =
     | "OPTIMIZE_INSTALLS_TARGET_INSTALL_COST"
     | "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST"
-    | "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_CONVERSION_COST"
     | "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST"
-    | "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_CPA"
-    | "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME"
+    | "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST"
+    | "OPTIMIZE_IN_APP_CONVERSIONS"
     | "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND"
-    | "OPTIMIZE_TOTAL_VALUE_WITHOUT_TARGET_ROAS";
+    | "OPTIMIZE_PRE_REGISTRATION_CONVERSION_VOLUME";
 export type GoogleAppTargetKind = "CPA" | "ROAS" | null;
 export type GoogleHotelBidStrategy = "MANUAL_CPC" | "PERCENT_CPC";
 

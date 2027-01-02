@@ -62,12 +62,26 @@ export const POLLINATIONS_BASE_URL = (
 export const POLLINATIONS_MODEL =
   process.env.POLLINATIONS_MODEL || "black-forest-labs/flux.1-schnell";
 
+/**
+ * FLUX.1 Schnell is text-only. Use an image-input model whenever an advertiser
+ * has selected reference images. FLUX.2 Klein accepts up to ten references and
+ * supports the 1K creative aspect ratios used by AdSyntra.
+ */
+export const POLLINATIONS_REFERENCE_IMAGE_MODEL = (
+  process.env.POLLINATIONS_REFERENCE_IMAGE_MODEL ||
+  "black-forest-labs/flux.2-klein-4b"
+).trim();
+
 export const POLLINATIONS_API_KEY = process.env.POLLINATIONS_API_KEY;
+export const POLLINATIONS_TTS_MODEL = (
+  process.env.POLLINATIONS_TTS_MODEL || "openai/tts-1"
+).trim();
+export const POLLINATIONS_MUSIC_MODEL = (
+  process.env.POLLINATIONS_MUSIC_MODEL || "elevenlabs/music-v2.5"
+).trim();
 
-export const POLLINATIONS_NOLOGO =
-  (process.env.POLLINATIONS_NOLOGO ?? "true").toLowerCase() === "true";
-
-export const IMAGE_REQUEST_TIMEOUT = 120_000;
+// Bound the provider wait; timeout recovery performs one shorter identical-request replay.
+export const IMAGE_REQUEST_TIMEOUT = 75_000;
 
 export const GROQ_REQUEST_TIMEOUT = 45_000;
 
@@ -129,6 +143,18 @@ export type CreativeAspectRatio = (typeof CREATIVE_ASPECT_RATIOS)[number];
 
 export type CreativePlatform = (typeof CREATIVE_PLATFORMS)[number];
 
+export const CREATIVE_CAMPAIGN_OBJECTIVES = [
+  "AWARENESS",
+  "TRAFFIC",
+  "ENGAGEMENT",
+  "LEADS",
+  "SALES",
+  "APP_PROMOTION",
+] as const;
+
+export type CreativeCampaignObjective =
+  (typeof CREATIVE_CAMPAIGN_OBJECTIVES)[number];
+
 /**
 
  * Backward-compatible alias.
@@ -165,6 +191,35 @@ export interface CreativeBrandContext {
   websiteUrl?: string;
 
   productHint?: string;
+
+  /** Advertiser-supplied business information used to ground visual generation. */
+  businessDescription?: string;
+
+  industry?: string;
+
+  businessModel?: string;
+
+  targetCustomer?: string;
+
+  differentiator?: string;
+
+  workflow?: string;
+
+  offer?: string;
+
+  keyMessage?: string;
+
+  /** Operational service areas are descriptive context, never campaign targeting. */
+  serviceAreas?: string[];
+
+  /** Public HTTPS website image references explicitly selected by the advertiser. */
+  referenceImageUrls?: string[];
+
+  /** Owner-scoped private AdSyntra image/logo asset IDs selected as visual references. */
+  referenceAssetIds?: string[];
+
+  /** Optional brand palette explicitly accepted by the advertiser. */
+  brandColors?: string[];
 }
 
 /**
@@ -335,6 +390,12 @@ export interface MetaCreativePack {
 
 /* -------------------------------------------------------------------------- */
 
+export interface GeneratedGoogleExtension {
+  id: string;
+  extensionType: "CALLOUT";
+  text: string;
+}
+
 export interface GeneratedVariation {
   id: string;
 
@@ -343,6 +404,9 @@ export interface GeneratedVariation {
   name: string;
 
   kind: CreativeKind;
+
+  /** True when the user requested media without generated ad copy. */
+  mediaOnly?: boolean;
 
   prompt: string;
 
@@ -372,9 +436,25 @@ export interface GeneratedVariation {
 
   media?: GeneratedMedia | null;
 
+  /** Still image used by the free browser-based motion-video builder. */
+  motionSourceMedia?: GeneratedMedia | null;
+  /** Distinct campaign-grounded still frames used in order by the local storyboard renderer. */
+  motionSceneMedia?: GeneratedMedia[];
+
+  /** A non-fatal media-stage failure; generated text/copy remains usable. */
+  mediaGenerationError?: {
+    provider: string;
+    code: string;
+    message: string;
+    statusCode?: number;
+  };
+
   googlePack?: GoogleCreativePack;
 
   metaPack?: MetaCreativePack;
+
+  /** Standalone Google Ads extension recommendations for the Asset Library. */
+  googleExtensions?: GeneratedGoogleExtension[];
 
   provider: AiTextProvider;
 
@@ -408,15 +488,26 @@ export interface GenerateCreativeBody {
 
   campaignType?: GoogleCampaignType;
 
+  campaignObjective?: CreativeCampaignObjective;
+
   demandGenFormat?: GoogleDemandGenFormat;
 
   platforms?: CreativePlatform[];
 
   numberOfVariations?: 1 | 2 | 3;
 
+  /** Number of distinct AI copy options requested per supported field. */
+  copyOptionCount?: 4 | 5 | 8 | 10 | 15;
+
   brandContext?: CreativeBrandContext;
 
   textOnly?: boolean;
+
+  /** Generate the requested image/video without ad copy or platform packs. */
+  mediaOnly?: boolean;
+
+  /** Standalone AI Creative Studio may request factual Google Callout suggestions. */
+  includeGoogleExtensions?: boolean;
 
   /** Campaign formats for which AI creatives are requested. */
 
@@ -425,6 +516,9 @@ export interface GenerateCreativeBody {
   /** Individual image-generation requirements. */
 
   assetRequests?: CreativeAssetGenerationRequest[];
+
+  /** Internal Studio action: regenerate one indexed requirement asset without requiring sibling groups. */
+  targetedAssetRegeneration?: boolean;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -446,6 +540,10 @@ export interface CreativeGenerationError {
   provider?: string;
 
   code?: string;
+
+  statusCode?: number;
+
+  retryAfterSeconds?: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -527,9 +625,12 @@ export interface CreativeAssetGenerationRequest {
 
   requestedCount: number;
 
-  /** Current AI image-generation workflow supports IMAGE only. */
+  /** One-based asset slot to regenerate; used only with targetedAssetRegeneration. */
+  assetIndexStart?: number;
 
-  mediaType: "IMAGE";
+  /** VIDEO assets are rendered locally from AI-generated storyboard frames. */
+
+  mediaType: "IMAGE" | "VIDEO";
 
   aspectRatio: CreativeAspectRatio;
 }
@@ -554,6 +655,18 @@ export interface GeneratedCreativeAsset {
 
   media: GeneratedMedia;
 
+  /** The expected output kind; VIDEO media is rendered in the browser from these frames. */
+  mediaType?: "IMAGE" | "VIDEO";
+
+  /** Ordered AI-generated still frames for a locally rendered video asset. */
+  motionSceneMedia?: GeneratedMedia[];
+
+  /** Original storyboard positions for each compact frame entry; supports failed scene slots. */
+  motionSceneIndexes?: number[];
+
+  /** Non-fatal local render failure; the still storyboard remains reviewable. */
+  mediaGenerationError?: string;
+
   prompt: string;
 
   generatedAt: string;
@@ -573,6 +686,8 @@ export interface CreativeAssetGenerationError {
   provider?: string;
 
   code?: string;
+
+  statusCode?: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -671,6 +786,9 @@ export interface GeneratedCapabilityCopy {
   adFormat: string;
 
   texts: GeneratedCapabilityCopyText[];
+
+  /** Optional Google extension suggestions generated only when explicitly requested. */
+  googleExtensions?: GeneratedGoogleExtension[];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -712,6 +830,9 @@ export interface CreativeInstructionSummary {
 /** Legacy generic copy contract retained for existing service callers. */
 
 export interface GeneratedCopy {
+  /** Non-promotional Google callouts based only on supplied creative context. */
+  googleCallouts: string[];
+
   headline: string;
 
   primaryText: string;
@@ -725,6 +846,15 @@ export interface GeneratedCopy {
   descriptions: string[];
 
   primaryTexts: string[];
+
+  /** Optional RSA display paths; each is limited to 15 characters. */
+  displayPath1?: string;
+  displayPath2?: string;
+
+  /** Ordered copy for provider carousel cards. */
+  cardHeadlines?: string[];
+  cardDescriptions?: string[];
+  cardCallToActions?: AllowedCallToAction[];
 
   callToAction: AllowedCallToAction;
 }
@@ -757,6 +887,9 @@ export interface CreativeGenerationResult {
   generatedCount: number;
 
   failedCount: number;
+
+  /** Media failures are separate from successfully generated copy variations. */
+  failedMediaCount: number;
 
   partialSuccess: boolean;
 
@@ -806,6 +939,9 @@ export interface GenerateCreativeResponse {
   generatedCount: number;
 
   failedCount: number;
+
+  /** Media failures are separate from successfully generated copy variations. */
+  failedMediaCount: number;
 
   partialSuccess: boolean;
 

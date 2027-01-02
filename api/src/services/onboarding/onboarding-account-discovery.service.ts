@@ -81,6 +81,53 @@ function assertRunId(runId: string): void {
   }
 }
 
+export interface ExistingConnectionsProgressResult {
+  connectedProviders: OnboardingProvider[];
+  discoveredProviders: OnboardingProvider[];
+  progress: OnboardingProviderProgress;
+  snapshots: Record<OnboardingProvider, OnboardingProviderSnapshot>;
+}
+
+/**
+ * Resolves connected/discovered provider snapshots and derived onboarding
+ * progress from the user's stored provider connections.
+ */
+export async function computeExistingConnectionsProgress(
+  clerkUserId: string,
+  selectedProviders: OnboardingProvider[],
+  previouslyDiscovered: OnboardingProvider[] = [],
+): Promise<ExistingConnectionsProgressResult> {
+  const connection = await getUserConnection(clerkUserId, { includeTokens: false });
+  const google = getProviderSnapshot(connection, "google");
+  const meta = getProviderSnapshot(connection, "meta");
+  const snapshots: Record<OnboardingProvider, OnboardingProviderSnapshot> = {
+    google,
+    meta,
+  };
+
+  const connectedProviders = selectedProviders.filter(
+    (provider) => snapshots[provider].connected,
+  );
+  const discoveredProviders = selectedProviders.filter(
+    (provider) =>
+      previouslyDiscovered.includes(provider) ||
+      (snapshots[provider].connected && snapshots[provider].accountCount > 0),
+  );
+
+  const progress = deriveOnboardingProviderProgress(
+    selectedProviders,
+    connectedProviders,
+    discoveredProviders,
+  );
+
+  return {
+    connectedProviders,
+    discoveredProviders,
+    progress,
+    snapshots,
+  };
+}
+
 /**
  * Imports the user's already-connected Google/Meta connection state into an
  * existing-accounts onboarding run. It does not perform OAuth or call provider
@@ -116,35 +163,30 @@ export async function syncExistingProviderConnections(
     throw new Error("Existing connection sync is available only for the existing-accounts onboarding path.");
   }
 
-  const connection = await getUserConnection(clerkUserId);
-  const google = getProviderSnapshot(connection, "google");
-  const meta = getProviderSnapshot(connection, "meta");
-  const snapshots: Record<OnboardingProvider, OnboardingProviderSnapshot> = {
-    google,
-    meta,
-  };
-
-  const connectedProviders = selectedProviders.filter(
-    (provider) => snapshots[provider].connected,
+  const {
+    connectedProviders,
+    discoveredProviders,
+    progress,
+    snapshots,
+  } = await computeExistingConnectionsProgress(
+    clerkUserId,
+    selectedProviders,
+    run.discoveredProviders ?? [],
   );
-  const previouslyDiscovered = run.discoveredProviders ?? [];
-  const discoveredProviders = selectedProviders.filter(
-    (provider) =>
-      previouslyDiscovered.includes(provider) ||
-      (snapshots[provider].connected && snapshots[provider].accountCount > 0),
-  );
+  const { google, meta } = snapshots;
 
   run.selectedProviders = selectedProviders;
   run.connectedProviders = connectedProviders;
   run.discoveredProviders = discoveredProviders;
 
-  const progress = deriveOnboardingProviderProgress(
-    selectedProviders,
-    connectedProviders,
-    discoveredProviders,
-  );
-  run.status = progress.status;
-  run.currentStep = progress.currentStep;
+  // Keep the run on business_profile until business details have been saved.
+  if (!run.businessProfileId) {
+    run.status = "awaiting_business_profile";
+    run.currentStep = "business_profile";
+  } else {
+    run.status = progress.status;
+    run.currentStep = progress.currentStep;
+  }
   await run.save();
 
   return {
@@ -196,7 +238,7 @@ export async function markOnboardingProviderDiscovered(
     throw new Error("This provider is not selected for the current onboarding run.");
   }
 
-  const connection = await getUserConnection(clerkUserId);
+  const connection = await getUserConnection(clerkUserId, { includeTokens: false });
   const snapshot = getProviderSnapshot(connection, provider);
   if (!snapshot.connected) {
     throw new Error("Connect this provider before marking account discovery complete.");

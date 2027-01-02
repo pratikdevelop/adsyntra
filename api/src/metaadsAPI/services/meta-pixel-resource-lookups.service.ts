@@ -1,7 +1,7 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 
-const META_GRAPH_API_VERSION =
-  process.env.META_ADS_API_VERSION?.trim() || "v27.0";
+const META_GRAPH_API_VERSION = getMetaGraphApiVersion();
 
 interface MetaGraphError {
   message?: string;
@@ -198,6 +198,31 @@ export async function listMetaPixelsForAdAccount(
         : null,
     },
   };
+}
+
+/**
+ * Finds one Pixel/Dataset in the selected ad account, following Meta pagination
+ * (up to `maxPages` pages of 100). Returns null when the account does not own it.
+ * Use this to validate a browser-supplied Pixel ID before using it in a write.
+ */
+export async function findMetaPixelForAdAccount(
+  userId: string,
+  rawAdAccountId: string,
+  pixelId: string,
+  maxPages = 5,
+) {
+  let after: string | undefined;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await listMetaPixelsForAdAccount(userId, rawAdAccountId, after);
+    const pixel = result.pixels.find((item) => item.id === pixelId);
+    if (pixel) return pixel;
+
+    if (!result.pagination.hasNextPage || !result.pagination.nextCursor) break;
+    after = result.pagination.nextCursor;
+  }
+
+  return null;
 }
 
 /**

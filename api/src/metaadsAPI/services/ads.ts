@@ -69,7 +69,7 @@ const DEFAULT_AD_FIELDS = [
     "failed_delivery_checks",
     // Include the creative fields used by the campaign hierarchy UI so Meta
     // ads display their real text, media URLs, CTA and carousel/feed payload.
-    "creative{id,account_id,name,object_type,body,title,description,image_url,image_hash,video_id,thumbnail_url,link_url,link_destination_display_url,call_to_action_type,call_to_action,object_story_spec,asset_feed_spec,effective_object_story_id,instagram_permalink_url}",
+    "creative{id,account_id,name,object_type,body,title,image_url,image_hash,video_id,thumbnail_url,call_to_action_type,object_story_spec,asset_feed_spec,effective_object_story_id,instagram_permalink_url}",
 ];
 
 

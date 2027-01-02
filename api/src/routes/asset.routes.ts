@@ -17,18 +17,22 @@ import {
   ASSET_KINDS,
   ASSET_ORIGINS,
   ASSET_PROVIDERS,
+  type AssetCreativeProvenance,
   type AssetOrigin,
   type AssetProvider,
   type AssetReviewStatus,
   type GoogleCreativePackRecord,
+  type ProviderExtensionContent,
 } from "../models/asset.model.js";
 
 import {
   AssetLibraryServiceError,
+  createExtensionAsset,
   createTextAsset,
   createUploadedAsset,
   deleteAsset,
   getAsset,
+  getAssetVersions,
   getAssetContent,
   getAssetStats,
   listAssets,
@@ -57,9 +61,11 @@ const router = Router();
 
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024;
+const MAX_AUDIO_SIZE = 20 * 1024 * 1024;
 const MAX_UPLOAD_SIZE = Math.max(
   MAX_IMAGE_SIZE,
   MAX_VIDEO_SIZE,
+  MAX_AUDIO_SIZE,
 );
 
 const IMAGE_MIME_TYPES = new Set([
@@ -73,6 +79,14 @@ const VIDEO_MIME_TYPES = new Set([
   "video/mp4",
   "video/quicktime",
   "video/webm",
+]);
+
+const AUDIO_MIME_TYPES = new Set([
+  "audio/webm",
+  "audio/ogg",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/wav",
 ]);
 
 const GOOGLE_PROVIDER_KINDS = [
@@ -122,11 +136,12 @@ const upload = multer({
 
     if (
       !IMAGE_MIME_TYPES.has(mimeType) &&
-      !VIDEO_MIME_TYPES.has(mimeType)
+      !VIDEO_MIME_TYPES.has(mimeType) &&
+      !AUDIO_MIME_TYPES.has(mimeType)
     ) {
       callback(
         new Error(
-          "Supported files: JPG, PNG, WebP, GIF, MP4, MOV and WebM.",
+          "Supported files: JPG, PNG, WebP, GIF, MP4, MOV, WebM, OGG, M4A, MP3 and WAV.",
         ),
       );
       return;
@@ -143,7 +158,17 @@ const upload = multer({
 function getAuthenticatedUserId(
   req: Request,
 ): string | undefined {
-  return getAuth(req).userId ?? undefined;
+  const auth = getAuth(req);
+  return auth.isAuthenticated && auth.userId ? auth.userId : undefined;
+}
+
+function requireAuthenticatedUserMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (!requireAuthenticatedUser(req, res)) return;
+  next();
 }
 
 function requireAuthenticatedUser(
@@ -385,6 +410,22 @@ function parsePlatformTargets(
 /* Google creative pack parser                                                */
 /* -------------------------------------------------------------------------- */
 
+function isValidHttpUrl(value: string): boolean {
+  if (!value || value.trim() !== value) return false;
+
+  try {
+    const parsed = new URL(value);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname.length > 0 &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 function parseGooglePack(
   value: unknown,
 ): GoogleCreativePackRecord | undefined {
@@ -433,26 +474,34 @@ function parseGooglePack(
 
   if (
     !isString(pack.campaignType) ||
+    pack.campaignType.length > 100 ||
     !isString(pack.formatLabel) ||
+    pack.formatLabel.length > 200 ||
     !isString(pack.finalUrl) ||
+    pack.finalUrl.length > 2048 ||
+    !isValidHttpUrl(pack.finalUrl) ||
     !isStringArray(pack.headlines) ||
     !isStringArray(pack.longHeadlines) ||
     !isStringArray(pack.descriptions) ||
+    pack.headlines.length > 50 ||
+    pack.longHeadlines.length > 50 ||
+    pack.descriptions.length > 50 ||
+    [...pack.headlines, ...pack.longHeadlines, ...pack.descriptions].some((t) => t.length > 500) ||
     (
       pack.subFormat !== undefined &&
-      !isString(pack.subFormat)
+      (!isString(pack.subFormat) || pack.subFormat.length > 100)
     ) ||
     (
       pack.imageUrl !== undefined &&
      (
       !isString(pack.imageUrl) ||
       pack.imageUrl.length > 2048 ||
-      !/^https?:\/\//i.test(pack.imageUrl)
+      !isValidHttpUrl(pack.imageUrl)
     )
     )
   ) {
     throw new AssetLibraryServiceError(
-      "googlePack must contain text fields only. Do not send Base64/data URLs; upload media through POST /api/assets/upload. imageUrl, when supplied, must be an HTTP(S) URL no longer than 2048 characters.",
+      "googlePack must contain text fields only. finalUrl and imageUrl (when supplied) must be valid HTTP(S) URLs without embedded credentials and no longer than 2048 characters. Do not send Base64/data URLs; upload media through POST /api/assets/upload.",
     );
   }
 
@@ -494,6 +543,7 @@ function calculateAspectRatio(
     { ratio: 9 / 16, label: "9:16" },
     { ratio: 16 / 9, label: "16:9" },
     { ratio: 1.91, label: "1.91:1" },
+    { ratio: 4, label: "4:1" },
   ];
 
   const match = knownRatios.find(
@@ -836,6 +886,21 @@ router.get("/", async (req: Request, res: Response) => {
       });
     }
 
+    const provenanceFilters = {
+      campaignType: typeof req.query.campaignType === "string" ? req.query.campaignType.trim() : undefined,
+      adFormat: typeof req.query.adFormat === "string" ? req.query.adFormat.trim() : undefined,
+      capabilityId: typeof req.query.capabilityId === "string" ? req.query.capabilityId.trim() : undefined,
+      role: typeof req.query.role === "string" ? req.query.role.trim() : undefined,
+    };
+    const oversizedProvenanceFilter = Object.entries(provenanceFilters)
+      .find(([, value]) => (value?.length ?? 0) > 160);
+    if (oversizedProvenanceFilter) {
+      return res.status(400).json({
+        success: false,
+        message: `${oversizedProvenanceFilter[0]} must not exceed 160 characters.`,
+      });
+    }
+
     const result = await listAssets(userId, {
       page,
       pageSize,
@@ -844,6 +909,7 @@ router.get("/", async (req: Request, res: Response) => {
       origin,
       provider,
       providerAccountId,
+      ...provenanceFilters,
     });
 
     return res.status(200).json({
@@ -1004,6 +1070,7 @@ router.get(
 
 router.post(
   "/upload",
+  requireAuthenticatedUserMiddleware,
   uploadSingleFile,
   async (req: Request, res: Response) => {
     const userId = requireAuthenticatedUser(req, res);
@@ -1025,6 +1092,7 @@ router.post(
 
       const isImage = IMAGE_MIME_TYPES.has(mimeType);
       const isVideo = VIDEO_MIME_TYPES.has(mimeType);
+      const isAudio = AUDIO_MIME_TYPES.has(mimeType);
 
       const kind = parseOptionalEnum(
         req.body?.kind,
@@ -1035,12 +1103,13 @@ router.post(
       if (
         kind !== "IMAGE" &&
         kind !== "VIDEO" &&
-        kind !== "LOGO"
+        kind !== "LOGO" &&
+        kind !== "AUDIO"
       ) {
         return res.status(400).json({
           success: false,
           message:
-            "kind must be IMAGE, VIDEO or LOGO for file uploads.",
+            "kind must be IMAGE, VIDEO, LOGO or AUDIO for file uploads.",
         });
       }
 
@@ -1063,6 +1132,13 @@ router.post(
         });
       }
 
+      if (kind === "AUDIO" && !isAudio) {
+        return res.status(400).json({
+          success: false,
+          message: "AUDIO assets require a supported WebM, OGG, MP4, MP3 or WAV audio file.",
+        });
+      }
+
       const name =
         typeof req.body?.name === "string"
           ? req.body.name.trim()
@@ -1077,14 +1153,18 @@ router.post(
 
       const perTypeLimit = isImage
         ? MAX_IMAGE_SIZE
-        : MAX_VIDEO_SIZE;
+        : isVideo
+          ? MAX_VIDEO_SIZE
+          : MAX_AUDIO_SIZE;
 
       if (file.size > perTypeLimit) {
         return res.status(413).json({
           success: false,
           message: isImage
             ? "Images must be 20 MB or smaller."
-            : "Videos must be 100 MB or smaller.",
+            : isVideo
+              ? "Videos must be 100 MB or smaller."
+              : "Audio files must be 20 MB or smaller.",
         });
       }
 
@@ -1104,11 +1184,63 @@ router.post(
       const platformTargets = parsePlatformTargets(
         req.body?.platformTargets,
       );
+      const idempotencyKey =
+        typeof req.body?.idempotencyKey === "string"
+          ? req.body.idempotencyKey
+          : undefined;
 
       const prompt =
         typeof req.body?.prompt === "string"
           ? req.body.prompt
           : undefined;
+      let creativeProvenance: AssetCreativeProvenance | undefined;
+      if (req.body?.creativeProvenance !== undefined) {
+        let parsedProvenance: unknown = req.body.creativeProvenance;
+        if (typeof parsedProvenance === "string") {
+          try {
+            parsedProvenance = JSON.parse(parsedProvenance);
+          } catch {
+            return res.status(400).json({
+              success: false,
+              message: "creativeProvenance must contain valid JSON.",
+            });
+          }
+        }
+        if (
+          typeof parsedProvenance !== "object" ||
+          parsedProvenance === null ||
+          Array.isArray(parsedProvenance)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "creativeProvenance must be an object.",
+          });
+        }
+        creativeProvenance = parsedProvenance as AssetCreativeProvenance;
+      }
+      const replacesAssetId = typeof req.body?.replacesAssetId === "string"
+        ? req.body.replacesAssetId.trim()
+        : undefined;
+      if (req.body?.replacesAssetId !== undefined && (!replacesAssetId || replacesAssetId.length > 64)) {
+        return res.status(400).json({
+          success: false,
+          message: "replacesAssetId must be a valid asset ID of 64 characters or fewer.",
+        });
+      }
+
+      const rawDurationSeconds = req.body?.durationSeconds;
+      const durationSeconds = rawDurationSeconds === undefined || rawDurationSeconds === ""
+        ? null
+        : Number(rawDurationSeconds);
+      if (
+        durationSeconds !== null &&
+        (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 3600)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "durationSeconds must be greater than 0 and no more than 3,600 seconds.",
+        });
+      }
 
       const asset = await createUploadedAsset({
         ownerUserId: userId,
@@ -1117,12 +1249,16 @@ router.post(
         originalFileName: file.originalname,
         mimeType,
         buffer: file.buffer,
+        durationSeconds,
+        replacesAssetId,
+        creativeProvenance,
         width: dimensions?.width ?? null,
         height: dimensions?.height ?? null,
         aspectRatio: dimensions?.aspectRatio ?? null,
         origin: origin as AssetOrigin | undefined,
         prompt,
         platformTargets,
+        idempotencyKey,
       });
 
       return res.status(201).json({
@@ -1205,6 +1341,10 @@ router.post(
         typeof body.prompt === "string"
           ? body.prompt
           : undefined;
+      const idempotencyKey =
+        typeof body.idempotencyKey === "string"
+          ? body.idempotencyKey
+          : undefined;
 
       const asset = await createTextAsset({
         ownerUserId: userId,
@@ -1214,11 +1354,97 @@ router.post(
         platformTargets,
         googlePack,
         prompt,
+        idempotencyKey,
       });
 
       return res.status(201).json({
         success: true,
         message: "Text asset saved successfully.",
+        asset,
+      });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  },
+);
+
+/* -------------------------------------------------------------------------- */
+/* POST /api/assets/extension                                                 */
+/* -------------------------------------------------------------------------- */
+
+router.post(
+  "/extension",
+  async (req: Request, res: Response) => {
+    const userId = requireAuthenticatedUser(req, res);
+    if (!userId) return;
+
+    try {
+      const body = req.body ?? {};
+      const name = typeof body.name === "string" ? body.name : "";
+      const origin = parseOptionalEnum(body.origin, ASSET_ORIGINS, "asset origin");
+      const platformTargets = parsePlatformTargets(body.platformTargets);
+      const prompt = typeof body.prompt === "string" ? body.prompt : undefined;
+      const idempotencyKey =
+        typeof body.idempotencyKey === "string" ? body.idempotencyKey : undefined;
+
+      const rawExtension = body.providerExtension;
+      if (!rawExtension || typeof rawExtension !== "object" || Array.isArray(rawExtension)) {
+        throw new AssetLibraryServiceError("providerExtension must be an object.");
+      }
+
+      const candidate = rawExtension as Record<string, unknown>;
+      const extensionType =
+        typeof candidate.extensionType === "string"
+          ? candidate.extensionType.trim().toUpperCase()
+          : "";
+      if (extensionType !== "CALLOUT") {
+        throw new AssetLibraryServiceError("AI Studio currently creates standalone Google Callout extensions only.");
+      }
+
+      const calloutText =
+        typeof candidate.text === "string" ? candidate.text.trim() : "";
+      if (!calloutText || calloutText.length > 25) {
+        throw new AssetLibraryServiceError("A Google Callout must contain 1–25 characters.");
+      }
+
+      const providerExtension: ProviderExtensionContent = {
+        extensionType: "CALLOUT",
+        text: calloutText,
+        linkText: null,
+        description1: null,
+        description2: null,
+        header: null,
+        values: [],
+        phoneNumber: null,
+        promotionTarget: null,
+        promotionCode: null,
+        discountType: null,
+        discountValue: null,
+        occasion: null,
+        currencyCode: null,
+        priceAmount: null,
+        priceQualifier: null,
+        businessName: null,
+        headline: null,
+        description: null,
+        privacyPolicyUrl: null,
+        finalUrl: null,
+        fieldNames: [],
+      };
+
+      const asset = await createExtensionAsset({
+        ownerUserId: userId,
+        name,
+        providerExtension,
+        origin: origin as AssetOrigin | undefined,
+        platformTargets,
+        prompt,
+        idempotencyKey,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Google Ads extension asset saved successfully.",
         asset,
       });
     } catch (error) {
@@ -1244,6 +1470,28 @@ router.get(
       return res.status(200).json({
         success: true,
         stats,
+      });
+    } catch (error) {
+      return sendServiceError(res, error);
+    }
+  },
+);
+
+/* -------------------------------------------------------------------------- */
+/* GET /api/assets/:assetId/versions                                          */
+/* -------------------------------------------------------------------------- */
+
+router.get(
+  "/:assetId/versions",
+  async (req: Request, res: Response) => {
+    const userId = requireAuthenticatedUser(req, res);
+    if (!userId) return;
+
+    try {
+      const versions = await getAssetVersions(userId, req.params.assetId);
+      return res.status(200).json({
+        success: true,
+        versions,
       });
     } catch (error) {
       return sendServiceError(res, error);

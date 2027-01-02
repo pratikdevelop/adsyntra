@@ -4,7 +4,7 @@ import { listMetaMessagingDestinationsForPage } from "./meta-messaging-destinati
 import { listMetaAdvertisableApplications } from "./meta-advertisable-application-lookups.service.js";
 import { listMetaPixelsForAdAccount } from "./meta-pixel-resource-lookups.service.js";
 import { listMetaCustomConversionsForPixel } from "./meta-custom-conversion-lookups.service.js";
-import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
+import { META_RESTRICTED_AUDIENCE_CATEGORIES, META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -16,13 +16,6 @@ const META_SPECIAL_AD_CATEGORIES = new Set([
   "financial_products_services",
   "online_gambling_and_gaming",
   "none",
-]);
-
-const META_RESTRICTED_AUDIENCE_CATEGORIES = new Set([
-  "credit",
-  "employment",
-  "housing",
-  "financial_products_services",
 ]);
 
 const META_PLACEMENT_ALLOWLIST: Record<string, Set<string>> = {
@@ -40,7 +33,6 @@ const META_PLACEMENT_ALLOWLIST: Record<string, Set<string>> = {
     "story",
     "reels",
     "ig_search",
-    "explore_home",
   ]),
   messenger: new Set(["messenger_home", "sponsored_messages"]),
   audience_network: new Set(["classic", "instream_video", "rewarded_video"]),
@@ -363,16 +355,24 @@ function validateMetaSpecialCategoryAndTargeting(
   }
 
   const restrictedCategories = categories.filter((category) =>
-    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category),
+    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category.toUpperCase()),
   );
   if (restrictedCategories.length && targeting) {
-    const hasAgeOrGender = ["age_min", "age_max", "genders", "ageMin", "ageMax"]
-      .some((key) => hasOwn(targeting, key));
+    const restrictedAgeOrDemographicKeys = [
+      "age_min", "age_max", "age_range", "genders",
+      "ageMin", "ageMax", "ageRange",
+      "education_statuses", "educationStatuses",
+      "relationship_statuses", "relationshipStatuses",
+      "college_years", "collegeYears",
+    ];
+    const hasAgeOrDemographicTargeting = restrictedAgeOrDemographicKeys.some((key) =>
+      hasOwn(targeting, key),
+    );
     const hasDetailedTargeting = readArrayLength(targeting, "flexible_spec", "flexibleSpec") > 0;
 
-    if (hasAgeOrGender || hasDetailedTargeting) {
+    if (hasAgeOrDemographicTargeting || hasDetailedTargeting) {
       throw new MetaCampaignPrerequisiteError(
-        "Meta Housing, Employment, Credit and Financial Products & Services campaigns cannot use the submitted age, gender or detailed-interest targeting fields. Remove those fields and use the restricted-category audience controls.",
+        "Meta Housing, Employment, Credit and Financial Products & Services campaigns cannot use age, gender, Advantage+ age ranges, education, relationship, college-year or detailed-interest targeting. Remove those fields and use the restricted-category audience controls.",
       );
     }
   }
@@ -528,11 +528,10 @@ function validateMetaManualPlacements(
     }
     if (
       ["MESSENGER", "WHATSAPP"].includes(messagingType) &&
-      (selectedPositions.instagram?.includes("ig_search") ||
-        selectedPositions.instagram?.includes("explore_home"))
+      selectedPositions.instagram?.includes("ig_search")
     ) {
       throw new MetaCampaignPrerequisiteError(
-        "Instagram Search and Explore Home placements are not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",
+        "Instagram Search placement is not compatible with the selected Messenger or WhatsApp destination for this traffic objective.",
       );
     }
   }
@@ -553,7 +552,6 @@ export async function validateMetaCampaignPrerequisites(
   if (!/^\d+$/.test(accountId)) {
     throw new MetaCampaignPrerequisiteError("A valid Meta Ad Account must be selected.");
   }
-  console.log("Select an eligible messaging destination for the selected Facebook Page.", configurationValue[`ad`])
 
   const configuration = asRecord(configurationValue);
   const campaign = readRecord(configuration, "campaign");
@@ -564,10 +562,31 @@ export async function validateMetaCampaignPrerequisites(
   const ad = readRecord(configuration, "ad");
   const creative = readRecord(configuration, "creative") ?? readRecord(ad, "creativeDraft", "creative_draft");
   const destination = readRecord(creative, "destination");
-  const destinationType = readString(destination, "type").toUpperCase();
-  const messagingType = readString(destination, "messagingType", "messaging_type").toUpperCase();
+  const destinationType = (
+    readString(destination, "type") ||
+    readString(creative, "destinationType", "destination_type") ||
+    readString(adSet, "destinationType", "destination_type")
+  ).toUpperCase();
+  const messagingType = (
+    readString(destination, "messagingType", "messaging_type") ||
+    readString(creative, "messagingDestinationType", "messaging_destination_type")
+  ).toUpperCase();
+  const placements = readRecord(adSet, "placements");
+  const placementValidationTargeting: JsonRecord = { ...(targeting ?? {}) };
+  if (readString(placements, "mode").toUpperCase() === "MANUAL") {
+    const placementFields: Array<[string, string]> = [
+      ["publisherPlatforms", "publisherPlatforms"],
+      ["facebookPositions", "facebookPositions"],
+      ["instagramPositions", "instagramPositions"],
+      ["audienceNetworkPositions", "audienceNetworkPositions"],
+      ["messengerPositions", "messengerPositions"],
+    ];
+    for (const [source, target] of placementFields) {
+      if (placements && hasOwn(placements, source)) placementValidationTargeting[target] = placements[source];
+    }
+  }
   validateMetaManualPlacements(
-    targeting,
+    placementValidationTargeting,
     campaignObjective,
     readString(adSet, "optimization_goal", "optimizationGoal").toUpperCase(),
     destinationType,
@@ -589,7 +608,7 @@ export async function validateMetaCampaignPrerequisites(
   );
 
   const publisherPlatforms = readStringArray(targeting, "publisher_platforms", "publisherPlatforms");
-  const messagingDestinationId = readString(destination, "messagingDestinationId", "messaging_destination_id");
+  const messagingDestinationId = readString(destination, "messagingDestinationId", "messaging_destination_id") || readString(creative, "messagingDestinationId", "messaging_destination_id");
   const instagramActorId = readString(creative, "instagramActorId", "instagram_actor_id");
 
   // Special-category audience validation was applied before resource lookups;
@@ -615,7 +634,8 @@ export async function validateMetaCampaignPrerequisites(
 
   if (destinationType === "INSTANT_FORM") {
     const formId = requireNumericId(
-      readString(destination, "instantFormId", "instant_form_id"),
+      readString(destination, "instantFormId", "instant_form_id") ||
+        readString(creative, "instantFormId", "instant_form_id"),
       "Meta Instant Form ID",
     );
     await runMetaLookup(

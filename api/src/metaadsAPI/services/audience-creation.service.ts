@@ -1,4 +1,6 @@
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { mapProviderHttpStatus } from "../../utils/provider-http-status.js";
 import type {
     CreateMetaWebsiteCustomAudienceInput,
     MetaAudienceCreateResult,
@@ -64,9 +66,13 @@ export async function createMetaWebsiteCustomAudience(
         throw new MetaAudienceCreationError("Unsupported website event. Choose PageView, ViewContent, AddToCart, or Purchase.", 400);
     }
 
-    const apiVersion = process.env.META_ADS_API_VERSION?.trim() || "v27.0";
-    if (!/^v\d+\.\d+$/.test(apiVersion)) {
-        throw new MetaAudienceCreationError("Invalid META_ADS_API_VERSION configuration.", 500);
+    // One version source for the whole Meta integration: META_GRAPH_API_VERSION is
+    // canonical and META_ADS_API_VERSION is only a legacy fallback (see config/meta.ts).
+    let apiVersion: string;
+    try {
+        apiVersion = getMetaGraphApiVersion();
+    } catch {
+        throw new MetaAudienceCreationError("Invalid Meta Graph API version configuration.", 500);
     }
 
     const accessToken = await getProviderAccessToken(userId, "metaAds");
@@ -126,9 +132,7 @@ export async function createMetaWebsiteCustomAudience(
         const message = typeof metaError?.message === "string"
             ? metaError.message
             : `Meta audience creation failed with HTTP ${response.status}.`;
-        const statusCode = response.status >= 400 && response.status <= 599
-            ? response.status
-            : 502;
+        const statusCode = mapProviderHttpStatus(response.ok ? 502 : response.status);
         throw new MetaAudienceCreationError(message, statusCode, payload);
     }
 
@@ -139,3 +143,4 @@ export async function createMetaWebsiteCustomAudience(
 
     return { provider: "metaAds", id, name, subtype: "WEBSITE", pixelId, retentionDays };
 }
+

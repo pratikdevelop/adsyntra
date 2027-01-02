@@ -605,7 +605,6 @@ export interface CreateGoogleAdsTextAssetInput {
 export interface GoogleAdsCreationContext {
     customerId: string;
     accessToken: string;
-    developerToken?: string;
     apiVersion: string;
 }
 // Standard Shopping campaign configuration

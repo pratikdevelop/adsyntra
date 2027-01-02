@@ -1,4 +1,19 @@
-Learnig_API/
+learning_API/
 
 # Uploaded assets and generated storage files
-# /api/storage/
+/api/storage/assets/
+
+# Environment & TypeScript incremental artifacts
+.env
+.env.local
+api/.env
+frontend/.env.local
+learning_API/.env
+**/tsconfig.tsbuildinfo
+
+# Local conversation dumps and review artifacts
+/docs/chat.json
+/frontend/src/app/onboarding/ai-campaign/chat.json
+**/ARCHITECTURE_REVIEW.md
+/adsyntra-*.patch
+*.patch

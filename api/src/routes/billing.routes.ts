@@ -52,13 +52,16 @@ function queryString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function safeErrorMessage(error: unknown, fallback: string): string {
-  if (!(error instanceof Error)) return fallback;
-  // Provider error messages are useful for diagnosing missing permissions and
-  // configuration, but never return serialized API payloads or credentials.
-  return error.message.slice(0, 500);
+function safeErrorMessage(_error: unknown, fallback: string): string {
+  // Provider and database exceptions can contain tokens, account identifiers,
+  // request URLs and raw upstream payloads. Keep those details server-side.
+  return fallback;
 }
 
+function logBillingFailure(context: string, error: unknown): void {
+  const errorName = error instanceof Error ? error.name : typeof error;
+  console.error(context, { errorName });
+}
 function availabilityForError(error: unknown): BillingAvailability {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (/permission|not authorized|access denied|insufficient.*scope|reconnect/.test(message)) {
@@ -109,10 +112,19 @@ async function getOwnedAccount(
   provider: ProviderKey,
   externalAccountId: string,
 ) {
+  const normalizedMetaId =
+    provider === "metaAds"
+      ? externalAccountId.startsWith("act_")
+        ? externalAccountId
+        : `act_${externalAccountId}`
+      : externalAccountId;
   return AdAccountModel.findOne({
     userId,
     provider,
-    externalAccountId,
+    externalAccountId:
+      provider === "metaAds"
+        ? { $in: [externalAccountId, normalizedMetaId] }
+        : externalAccountId,
   })
     .select("externalAccountId name currency timezone status isSelected")
     .lean()
@@ -153,7 +165,7 @@ router.get("/", async (req: Request, res: Response) => {
 
   try {
     const [connection, googleAccountsRaw, metaAccountsRaw] = await Promise.all([
-      getUserConnection(userId),
+      getUserConnection(userId, { includeTokens: false }),
       AdAccountModel.find({ userId, provider: "googleAds" })
         .select("externalAccountId name currency timezone status isSelected")
         .sort({ isSelected: -1, name: 1 })
@@ -207,7 +219,7 @@ router.get("/", async (req: Request, res: Response) => {
               });
               return { account: toAccountSummary(account), status: billing.availability === "error" ? "error" : "connected", billing };
             } catch (error) {
-              console.error(`Google Ads billing request failed for ${account.externalAccountId}:`, error);
+              logBillingFailure("Google Ads billing request failed.", error);
               return {
                 account: toAccountSummary(account),
                 status: "error",
@@ -238,7 +250,7 @@ router.get("/", async (req: Request, res: Response) => {
               const billing = await getMetaBillingOverview({ userId, accountId: account.externalAccountId, dates });
               return { account: toAccountSummary(account), status: billing.availability === "error" ? "error" : "connected", billing };
             } catch (error) {
-              console.error(`Meta Ads billing request failed for ${account.externalAccountId}:`, error);
+              logBillingFailure("Meta Ads billing request failed.", error);
               return {
                 account: toAccountSummary(account),
                 status: "error",
@@ -308,7 +320,7 @@ router.get("/", async (req: Request, res: Response) => {
       },
     });
   } catch (error) {
-    console.error("Billing dashboard request failed:", error);
+    logBillingFailure("Billing dashboard request failed.", error);
     return res.status(500).json({
       success: false,
       message: "Unable to load billing information right now.",
@@ -330,7 +342,7 @@ router.get("/meta/activities", async (req: Request, res: Response) => {
 
   try {
     const [connection, allAccounts] = await Promise.all([
-      getUserConnection(userId),
+      getUserConnection(userId, { includeTokens: false }),
       AdAccountModel.find({ userId, provider: "metaAds" })
         .select("externalAccountId name currency timezone status isSelected")
         .sort({ isSelected: -1, name: 1 })
@@ -377,7 +389,7 @@ router.get("/meta/activities", async (req: Request, res: Response) => {
       lastSyncedAt: new Date().toISOString(),
     });
   } catch (error) {
-    console.error("Meta billing activities request failed:", error);
+    logBillingFailure("Meta billing activities request failed.", error);
     return res.status(502).json({
       success: false,
       message: safeErrorMessage(error, "Meta billing activity could not be loaded."),
@@ -413,11 +425,11 @@ router.get("/google/:accountId/invoices/:invoiceId/download", async (req: Reques
       issueMonth,
     });
     res.setHeader("Content-Type", file.contentType);
-    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename ?? "invoice.pdf"}"`);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(Buffer.from(file.bytes));
   } catch (error) {
-    console.error("Google invoice download failed:", error);
+    logBillingFailure("Google invoice download failed.", error);
     return res.status(502).json({
       success: false,
       message: safeErrorMessage(error, "Google invoice could not be downloaded."),
@@ -441,13 +453,13 @@ router.get("/meta/:accountId/invoices/:invoiceId/download", async (req: Request,
     const account = await getOwnedAccount(userId, "metaAds", accountId);
     if (!account) return res.status(404).json({ success: false, message: "Meta Ads account not found." });
 
-    const file = await downloadMetaBillingInvoice({ userId, accountId, businessId, invoiceId });
+    const file = await downloadMetaBillingInvoice({ userId, accountId: account.externalAccountId, businessId, invoiceId });
     res.setHeader("Content-Type", file.contentType);
-    res.setHeader("Content-Disposition", `attachment; filename="${file.filename}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${file.filename ?? "invoice.pdf"}"`);
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(Buffer.from(file.bytes));
   } catch (error) {
-    console.error("Meta invoice download failed:", error);
+    logBillingFailure("Meta invoice download failed.", error);
     return res.status(502).json({
       success: false,
       message: safeErrorMessage(error, "Meta invoice could not be downloaded."),

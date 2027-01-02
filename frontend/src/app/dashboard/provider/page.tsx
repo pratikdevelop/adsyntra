@@ -440,7 +440,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
         if (cancelled) return;
         setGoogle(normalizeProvider(data.providers?.googleAds));
         setMeta(normalizeProvider(data.providers?.metaAds));
-      } catch (err) {
+          } catch (err) {
         if (!cancelled) {
           console.error("Connection loading error:", err);
           setError(
@@ -472,6 +472,10 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
     if (params.get("google") === "error") {
       setError("Google authorization could not be completed. Please try connecting again.");
+    }
+
+    if (params.get("google") === "reauthorization_required") {
+      setError("Google did not issue a new refresh token, so your existing connection was left unchanged. To switch or reconnect Google identities safely, remove AdSyntra from Google Account → Security → Third-party connections, then start authorization again.");
     }
 
     if (params.get("meta") === "connected") {
@@ -530,6 +534,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
       const response = await fetch(`${API_BASE_URL}/api/auth/google/platform`, {
         method: "GET",
+        credentials: "include",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -590,6 +595,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
       const response = await fetch(buildOAuthStartUrl("google"), {
         method: "GET",
+        credentials: "include",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -621,6 +627,7 @@ const discoveryUrl = new URL(`${API_BASE_URL}/api/auth/google/accounts`);
 
       const response = await fetch(buildOAuthStartUrl("meta"), {
         method: "GET",
+        credentials: "include",
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });

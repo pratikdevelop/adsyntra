@@ -6,6 +6,7 @@ import type {
     GoogleCampaignListResponse,
     GoogleAdsSearchResponse,
 } from "../../interfaces/campaign.js";
+import { requestProviderResponse } from "../../services/provider-api-resilience.js";
 
 function getGoogleAdsApiVersion(): string {
     const version = process.env.GOOGLE_ADS_API_VERSION?.trim() || "v26";
@@ -13,10 +14,6 @@ function getGoogleAdsApiVersion(): string {
         throw new Error("Invalid GOOGLE_ADS_API_VERSION. Expected a major version such as v26.");
     }
     return version;
-}
-
-function getGoogleAdsDeveloperToken(): string | undefined {
-    return process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
 }
 
 function normalizeCustomerResourceName(customerId: string): string {
@@ -179,8 +176,6 @@ export const getCampaigns = async (
     const customerResourceName = normalizeCustomerResourceName(customerId);
     // const datePreset = normalizeDatePreset(options.datePreset);
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const apiVersion = getGoogleAdsApiVersion();
 
     try {
@@ -234,7 +229,6 @@ export const getCampaigns = async (
         const headers: Record<string, string> = {
             Authorization: `Bearer ${accessToken}`,
             "Content-Type": "application/json",
-            ...(developerToken ? { "developer-token": developerToken } : {}),
         };
 
         // Required when accessing a client account through an MCC.
@@ -244,7 +238,8 @@ export const getCampaigns = async (
             headers["login-customer-id"] = loginCustomerId.replace(/-/g, "");
         }
 
-        const response = await fetch(
+        const response = await requestProviderResponse(
+            "googleAds",
             `https://googleads.googleapis.com/${apiVersion}/${customerResourceName}/googleAds:search`,
             {
                 method: "POST",
@@ -252,6 +247,7 @@ export const getCampaigns = async (
                 body: JSON.stringify(requestBody),
                 signal: AbortSignal.timeout(30000),
             },
+            { retrySafe: true },
         );
 
         const responseBody: unknown = await response.json().catch(() => null);
@@ -320,6 +316,216 @@ export const getCampaigns = async (
             : new Error("Failed to retrieve Google Ads campaigns.");
     }
 };
+export async function updateGoogleAdsCampaignConfiguration(
+    userId: string,
+    campaignId: string,
+    customerId: string,
+    input: { name?: string; budgetAmount?: number; expectedCurrentBudgetAmount?: number; startDateTime?: string; endDateTime?: string; idempotencyKey?: string },
+    validateOnly = true,
+): Promise<{ validateOnly: boolean; googleResponse: unknown }> {
+    if (!/^\d+$/.test(campaignId) || !/^\d+$/.test(customerId)) {
+        throw new Error("A valid Google Ads campaign and customer ID is required.");
+    }
+    const accessToken = await getProviderAccessToken(userId, "googleAds");
+    const customerResourceName = normalizeCustomerResourceName(customerId);
+    const baseUrl = `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${customerResourceName}`;
+    const headers: Record<string, string> = {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+    };
+    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim();
+    if (loginCustomerId) headers["login-customer-id"] = loginCustomerId.replace(/-/g, "");
+
+    const lookupResponse = await requestProviderResponse(
+        "googleAds",
+        baseUrl + "/googleAds:search",
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                query: "SELECT campaign.id, campaign.status, campaign.campaign_budget FROM campaign WHERE campaign.id = " + campaignId + " AND campaign.status != 'REMOVED'",
+            }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const lookupData: unknown = await lookupResponse.json().catch(() => null);
+    if (!lookupResponse.ok) {
+        throw new Error(getGoogleApiErrorMessage(lookupData, lookupResponse.status));
+    }
+    const lookupResults = lookupData && typeof lookupData === "object" && "results" in lookupData
+        ? (lookupData as { results?: Array<Record<string, any>> }).results
+        : undefined;
+    const campaignRow = lookupResults?.[0];
+    if (!campaignRow) throw new Error("Google Ads campaign was not found in the selected account.");
+    const campaign = campaignRow.campaign ?? {};
+    const campaignBudgetResourceName = campaign.campaignBudget;
+    const expectedBudgetPattern = new RegExp("^" + customerResourceName + "/campaignBudgets/\\d+$");
+    if (typeof campaignBudgetResourceName !== "string" || !expectedBudgetPattern.test(campaignBudgetResourceName)) {
+        throw new Error("The Google Ads campaign budget does not belong to its selected account.");
+    }
+
+    const budgetLookupResponse = await requestProviderResponse(
+        "googleAds",
+        baseUrl + "/googleAds:search",
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                query: "SELECT campaign_budget.resource_name, campaign_budget.period, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count, campaign_budget.has_recommended_budget, campaign_budget.recommended_budget_amount_micros FROM campaign_budget WHERE campaign_budget.resource_name = '" + campaignBudgetResourceName + "' LIMIT 1",
+            }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const budgetLookupData: unknown = await budgetLookupResponse.json().catch(() => null);
+    if (!budgetLookupResponse.ok) {
+        throw new Error(getGoogleApiErrorMessage(budgetLookupData, budgetLookupResponse.status));
+    }
+    const budgetLookupResults = budgetLookupData && typeof budgetLookupData === "object" && "results" in budgetLookupData
+        ? (budgetLookupData as { results?: Array<Record<string, any>> }).results
+        : undefined;
+    const budgetRow = budgetLookupResults?.[0];
+    const budget = budgetRow?.campaignBudget ?? {};
+    if (budget.resourceName !== campaignBudgetResourceName) {
+        throw new Error("Google Ads did not return the exact campaign budget resource for verification.");
+    }
+
+    if (input.expectedCurrentBudgetAmount !== undefined && String(campaign.status ?? "").toUpperCase() !== "PAUSED") {
+        throw new Error("Budget recommendation changes require the Google Ads campaign to remain PAUSED.");
+    }
+    if (input.expectedCurrentBudgetAmount !== undefined) {
+        if (input.budgetAmount === undefined) {
+            throw new Error("An expected current budget amount must accompany the proposed budget amount.");
+        }
+        if (String(budget.period ?? "").toUpperCase() !== "DAILY") {
+            throw new Error("Only a verified daily Google Ads campaign budget can be changed from this recommendation.");
+        }
+        if (budget.explicitlyShared !== false && String(budget.explicitlyShared).toLowerCase() !== "false") {
+            throw new Error("Shared Google Ads budgets cannot be edited through this endpoint.");
+        }
+        if (Number(budget.referenceCount) !== 1) {
+            throw new Error("The Google Ads budget must belong to exactly one campaign before it can be changed.");
+        }
+        const currentMicros = numberOrNull(budget.amountMicros);
+        if (currentMicros === null || currentMicros <= 0) {
+            throw new Error("The current Google Ads daily budget could not be verified.");
+        }
+        if (Math.abs(currentMicros / 1_000_000 - input.expectedCurrentBudgetAmount) > 0.000001) {
+            throw new Error("The campaign budget changed after the recommendation was generated. Refresh before applying it.");
+        }
+        if (budget.hasRecommendedBudget !== true) {
+            throw new Error("Google Ads no longer reports an active recommendation for this budget. Refresh before applying it.");
+        }
+        const latestRecommendedMicros = numberOrNull(budget.recommendedBudgetAmountMicros);
+        if (
+            latestRecommendedMicros === null
+            || Math.abs(latestRecommendedMicros / 1_000_000 - input.budgetAmount) > 0.000001
+        ) {
+            throw new Error("Google Ads' recommended budget amount changed after preview. Refresh and review the new amount before applying it.");
+        }
+    }
+    if (input.budgetAmount !== undefined
+        && (typeof input.budgetAmount !== "number" || !Number.isFinite(input.budgetAmount) || input.budgetAmount <= 0)) {
+        throw new Error("Google Ads budget amount must be a positive number in account currency.");
+    }
+
+    const operations: Array<Record<string, unknown>> = [];
+    if (input.budgetAmount !== undefined) {
+        const amountMicros = String(Math.round(input.budgetAmount * 1_000_000));
+        const isCustomPeriod = String(budget.period ?? "").toUpperCase() === "CUSTOM_PERIOD";
+        operations.push({
+            campaignBudgetOperation: {
+                update: {
+                    resourceName: campaignBudgetResourceName,
+                    ...(isCustomPeriod
+                        ? { totalAmountMicros: amountMicros }
+                        : { amountMicros }),
+                },
+                updateMask: isCustomPeriod ? "total_amount_micros" : "amount_micros",
+            },
+        });
+    }
+    const update: Record<string, unknown> = {
+        resourceName: `${customerResourceName}/campaigns/${campaignId}`,
+    };
+    const updateMask: string[] = [];
+    if (typeof input.name === "string" && input.name.trim()) {
+        update.name = input.name.trim();
+        updateMask.push("name");
+    }
+    if (typeof input.startDateTime === "string") {
+        update.startDateTime = input.startDateTime;
+        updateMask.push("start_date_time");
+    }
+    if (typeof input.endDateTime === "string") {
+        update.endDateTime = input.endDateTime;
+        updateMask.push("end_date_time");
+    }
+    if (updateMask.length > 0) {
+        operations.push({
+            campaignOperation: {
+                update,
+                updateMask: updateMask.join(","),
+            },
+        });
+    }
+    if (operations.length === 0) {
+        throw new Error("No supported Google Ads configuration fields were supplied.");
+    }
+    const response = await requestProviderResponse(
+        "googleAds",
+        `${baseUrl}/googleAds:mutate`,
+        {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ mutateOperations: operations, validateOnly }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: validateOnly || Boolean(input.idempotencyKey) },
+    );
+    const data = await response.json();
+    if (!response.ok) {
+        throw new Error(getGoogleApiErrorMessage(data, response.status));
+    }
+    return { validateOnly, googleResponse: data };
+}
+
+export async function getGoogleAdsCampaignStatus(
+    userId: string,
+    campaignId: string,
+    customerId: string,
+): Promise<string | null> {
+    if (!/^\d+$/.test(campaignId)) throw new Error("A valid Google Ads campaign ID is required.");
+    const customerResourceName = normalizeCustomerResourceName(customerId);
+    const accessToken = await getProviderAccessToken(userId, "googleAds");
+    const response = await requestProviderResponse(
+        "googleAds",
+        `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${customerResourceName}/googleAds:search`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "Content-Type": "application/json",
+                ...(process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim()
+                    ? { "login-customer-id": process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID.trim().replace(/-/g, "") }
+                    : {}),
+            },
+            body: JSON.stringify({
+                query: `SELECT campaign.status FROM campaign WHERE campaign.id = ${campaignId} AND campaign.status != 'REMOVED'`,
+            }),
+            signal: AbortSignal.timeout(30_000),
+        },
+        { retrySafe: true },
+    );
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(getGoogleApiErrorMessage(data, response.status));
+    const rows = data && typeof data === "object" && "results" in data
+        ? (data as { results?: Array<{ campaign?: { status?: string } }> }).results
+        : undefined;
+    return rows?.[0]?.campaign?.status ?? null;
+}
+
 export const renameCampaign = async (
     userId: string,
     campaignId: any,
@@ -341,18 +547,21 @@ export const renameCampaign = async (
         }
 
         const accessToken = await getProviderAccessToken(userId, "googleAds");
-        const developerToken = getGoogleAdsDeveloperToken();
 
-        const resourceName = `${customerId}/campaigns/${campaignId}`;
+        const digits = String(customerId).trim().replace(/^customers\//i, "").replace(/-/g, "");
+        if (!/^\d+$/.test(digits)) {
+            throw new Error("Invalid GOOGLE_ADS_CUSTOMER_ID");
+        }
+        const normalizedCustomerResource = `customers/${digits}`;
+        const resourceName = `${normalizedCustomerResource}/campaigns/${campaignId}`;
 
         const response = await fetch(
-            `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${customerId}/campaigns:mutate`,
+            `https://googleads.googleapis.com/${getGoogleAdsApiVersion()}/${normalizedCustomerResource}/campaigns:mutate`,
             {
                 method: "POST",
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [
@@ -404,7 +613,6 @@ export const updateGoogleAdsStatus = async (
 ) => {
     try {
         const accessToken = await getProviderAccessToken(userId, "googleAds");
-        const developerToken = getGoogleAdsDeveloperToken();
         const newStatus = status.toUpperCase();
         const campaignResourceName = `${customerId}/campaigns/${campaignId}`;
         const response = await fetch(
@@ -415,7 +623,6 @@ export const updateGoogleAdsStatus = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
 
                 body: JSON.stringify({
@@ -491,8 +698,6 @@ export const removeGoogleAdsCampaign = async (
         throw new Error("Connect your Google Ads account first.");
     }
 
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const campaignResourceName =
         `customers/${normalizedCustomerId}/campaigns/${normalizedCampaignId}`;
 
@@ -504,7 +709,6 @@ export const removeGoogleAdsCampaign = async (
                 headers: {
                     Authorization: `Bearer ${accessToken}`,
                     "Content-Type": "application/json",
-                    ...(developerToken ? { "developer-token": developerToken } : {}),
                 },
                 body: JSON.stringify({
                     operations: [

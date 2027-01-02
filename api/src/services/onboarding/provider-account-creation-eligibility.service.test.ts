@@ -76,7 +76,6 @@ test("Google validate-only sends customer details and never submits a create req
   let requestedUrl = "";
   const result = await validateGoogleManagerCanCreateClient({
     accessToken: "access-token",
-    developerToken: "developer-token",
     managerCustomerId: "1234567890",
     profile,
     apiAccessLevel: "BASIC",

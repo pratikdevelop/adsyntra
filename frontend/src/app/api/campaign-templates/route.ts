@@ -1,20 +1,14 @@
-import { NextResponse } from "next/server";
 import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
-
-const ALLOWED_QUERY_KEYS = [
-  "businessDescription",
-  "businessName",
-  "objective",
-  "q",
-  "provider",
-] as const;
+import { copyAllowedCampaignTemplateQueryParams } from "@/features/campaign-template-picker/campaign-template-query-params";
+import { getServerApiBaseUrl } from "@/lib/api-base-url";
+import { getSafeProxyError, privateNoStoreJson } from "@/lib/api-proxy-response";
 
 export async function GET(request: Request) {
   try {
     const { userId, getToken } = await auth();
     if (!userId) {
-      return NextResponse.json(
+      return privateNoStoreJson(
         { success: false, message: "Authentication required." },
         { status: 401 },
       );
@@ -22,20 +16,15 @@ export async function GET(request: Request) {
 
     const token = await getToken();
     if (!token) {
-      return NextResponse.json(
+      return privateNoStoreJson(
         { success: false, message: "Unable to retrieve authentication token." },
         { status: 401 },
       );
     }
 
-    const backendUrl = process.env.BACKEND_API_URL || "http://localhost:5000";
+    const backendUrl = getServerApiBaseUrl();
     const requestUrl = new URL(request.url);
-    const params = new URLSearchParams();
-
-    for (const key of ALLOWED_QUERY_KEYS) {
-      const value = requestUrl.searchParams.get(key);
-      if (value !== null) params.set(key, value);
-    }
+    const params = copyAllowedCampaignTemplateQueryParams(requestUrl.searchParams);
 
     const response = await axios.get(
       `${backendUrl}/api/campaign-templates?${params.toString()}`,
@@ -45,24 +34,63 @@ export async function GET(request: Request) {
       },
     );
 
-    return NextResponse.json(response.data, { status: response.status });
+    return privateNoStoreJson(response.data, {
+      status: response.status,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   } catch (error) {
-    if (axios.isAxiosError(error)) {
-      return NextResponse.json(
-        error.response?.data || {
-          success: false,
-          message: "Unable to load campaign templates from the API.",
-        },
-        { status: error.response?.status || 502 },
+    const safeError = getSafeProxyError(error, "Unable to load campaign templates from the API.", "Loading campaign templates timed out.");
+    return privateNoStoreJson(safeError.body, { status: safeError.status });
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const { userId, getToken } = await auth();
+    if (!userId) {
+      return privateNoStoreJson(
+        { success: false, message: "Authentication required." },
+        { status: 401 },
       );
     }
 
-    return NextResponse.json(
+    const token = await getToken();
+    if (!token) {
+      return privateNoStoreJson(
+        { success: false, message: "Unable to retrieve authentication token." },
+        { status: 401 },
+      );
+    }
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return privateNoStoreJson(
+        { success: false, message: "Request body must be valid JSON." },
+        { status: 400 },
+      );
+    }
+
+    const backendUrl = getServerApiBaseUrl();
+    const response = await axios.post(
+      `${backendUrl}/api/campaign-templates/personalization/suggestions`,
+      body,
       {
-        success: false,
-        message: error instanceof Error ? error.message : "Internal server error.",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        timeout: 35_000,
       },
-      { status: 500 },
     );
+
+    return privateNoStoreJson(response.data, {
+      status: response.status,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  } catch (error) {
+    const safeError = getSafeProxyError(error, "Unable to generate personalization suggestions from the API.", "Personalization analysis timed out. Please try again.");
+    return privateNoStoreJson(safeError.body, { status: safeError.status });
   }
 }

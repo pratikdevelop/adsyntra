@@ -229,7 +229,7 @@ export const googleAppGoalOptionsBySubtype: Record<
         },
         {
             value: "OPTIMIZE_INSTALLS_WITHOUT_TARGET_INSTALL_COST",
-            label: "Maximize installs without a target cost",
+            label: "Maximize installs without a target install cost",
             targetKind: null,
         },
         {
@@ -238,8 +238,8 @@ export const googleAppGoalOptionsBySubtype: Record<
             targetKind: "CPA",
         },
         {
-            value: "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_CPA",
-            label: "Maximize in-app actions without target CPA",
+            value: "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            label: "Maximize in-app actions without a target install cost",
             targetKind: null,
         },
         {
@@ -247,22 +247,27 @@ export const googleAppGoalOptionsBySubtype: Record<
             label: "Optimize for return on ad spend",
             targetKind: "ROAS",
         },
-        {
-            value: "OPTIMIZE_TOTAL_VALUE_WITHOUT_TARGET_ROAS",
-            label: "Maximize total conversion value",
-            targetKind: null,
-        },
     ],
     APP_CAMPAIGN_FOR_ENGAGEMENT: [
         {
-            value: "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_CONVERSION_COST",
-            label: "In-app conversions with target cost",
+            value: "OPTIMIZE_IN_APP_CONVERSIONS_TARGET_INSTALL_COST",
+            label: "In-app conversions with target install cost",
             targetKind: "CPA",
         },
         {
-            value: "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_CPA",
-            label: "Maximize in-app conversions without target CPA",
+            value: "OPTIMIZE_IN_APP_CONVERSIONS_WITHOUT_TARGET_INSTALL_COST",
+            label: "Maximize in-app conversions without a target install cost",
             targetKind: null,
+        },
+        {
+            value: "OPTIMIZE_IN_APP_CONVERSIONS",
+            label: "Maximize in-app conversions",
+            targetKind: null,
+        },
+        {
+            value: "OPTIMIZE_RETURN_ON_ADVERTISING_SPEND",
+            label: "Optimize for return on ad spend",
+            targetKind: "ROAS",
         },
     ],
     APP_CAMPAIGN_FOR_PRE_REGISTRATION: [

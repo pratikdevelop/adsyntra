@@ -557,7 +557,7 @@ function asRecord(value: unknown): UnknownRecord {
 }
 
 function getRecord(value: UnknownRecord, key: string): UnknownRecord {
-    return asRecord(value[key]);
+    return asRecord(value[key] ?? value[toSnakeCase(key)]);
 }
 
 function normalizeString(value: unknown): string | null {
@@ -795,7 +795,6 @@ async function searchGoogleAds<T>(
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
                 "Content-Type": "application/json",
-                ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
             },
             body: JSON.stringify(body),
             signal: AbortSignal.timeout(30_000),
@@ -849,11 +848,15 @@ async function searchGoogleAds<T>(
 /* Normalization                                                              */
 /* -------------------------------------------------------------------------- */
 
+function toSnakeCase(value: string): string {
+    return value.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
 function getNestedValue(root: UnknownRecord, path: string): unknown {
-    return path.split(".").reduce<unknown>(
-        (current, key) => asRecord(current)[key],
-        root,
-    );
+    return path.split(".").reduce<unknown>((current, key) => {
+        const record = asRecord(current);
+        return record[key] ?? record[toSnakeCase(key)];
+    }, root);
 }
 
 function collectFields(root: UnknownRecord, paths: string[]): string[] {
@@ -1542,6 +1545,7 @@ export async function listGoogleAdsAssetGroupAssets(
     if (!userId?.trim()) {
         throw new GoogleAdsAdServiceError("Authenticated user ID is required.", 401);
     }
+
     if (!accountId?.trim()) {
         throw new GoogleAdsAdServiceError("Google Ads customer ID is required.", 400);
     }
@@ -1684,91 +1688,54 @@ export async function listGoogleAdsAssetGroupAssets(
     };
 }
 
+export type GoogleShareablePreviewResult = {
+    assetGroupResourceName: string;
+    previewType: "UI_PREVIEW";
+    shareablePreviewUrl: string | null;
+    expirationDateTime: string | null;
+};
 
-
-/* -------------------------------------------------------------------------- */
-/* Standard ad status mutation                                                */
-/* -------------------------------------------------------------------------- */
-
-export type GoogleAdsMutableAdStatus = "ENABLED" | "PAUSED";
-
-export interface UpdateGoogleAdsAdStatusResult {
-    adId: string;
-    accountId: string;
-    resourceName: string;
-    requestedStatus: GoogleAdsMutableAdStatus;
-    verifiedStatus: string | null;
-    validateOnly: boolean;
-}
-
-/**
- * Update one standard Google ad. The ad-group-ad resource is first resolved
- * under the requested customer, then mutated and read back for verification.
- * The HTTP route must additionally authorize the user's selected account.
- */
-export async function updateGoogleAdsAdStatus(
+export async function generateGoogleAssetGroupPreview(
     userId: string,
     accountId: string,
-    adId: string,
-    status: GoogleAdsMutableAdStatus,
-    validateOnly = false,
-): Promise<UpdateGoogleAdsAdStatusResult> {
+    assetGroupId: string,
+): Promise<GoogleShareablePreviewResult> {
     if (!userId?.trim()) {
         throw new GoogleAdsAdServiceError("Authenticated user ID is required.", 401);
     }
-    if (!/^\d+$/.test(adId.trim())) {
-        throw new GoogleAdsAdServiceError("A valid numeric Google ad ID is required.", 400);
-    }
-    if (status !== "ENABLED" && status !== "PAUSED") {
-        throw new GoogleAdsAdServiceError("Google ad status must be ENABLED or PAUSED.", 400);
-    }
-
-    const normalizedAdId = adId.trim();
-    const currentPage = await listGoogleAds(userId, accountId, {
-        adId: normalizedAdId,
-        includeRemoved: true,
-        metricsDateRange: "ALL_TIME",
-    });
-    const ad = currentPage.ads.find((item) => item.id === normalizedAdId);
-
-    if (!ad?.resourceName) {
-        throw new GoogleAdsAdServiceError(
-            "The requested standard ad was not found in the selected Google Ads account.",
-            404,
-        );
+    if (!/^\d+$/.test(assetGroupId)) {
+        throw new GoogleAdsAdServiceError("A valid numeric Google asset group ID is required.", 400);
     }
 
     const context = await getGoogleAdsCreationContext(userId, accountId);
-    const url = `https://googleads.googleapis.com/${context.apiVersion}/customers/${context.customerId}/adGroupAds:mutate`;
-    let response: Response;
+    const assetGroupResourceName = `customers/${context.customerId}/assetGroups/${assetGroupId}`;
+    const url =
+        `https://googleads.googleapis.com/${context.apiVersion}/customers/` +
+        `${context.customerId}:generateShareablePreviews`;
+    const loginCustomerId = process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim().replace(/-/g, "");
 
+    let response: Response;
     try {
         response = await fetch(url, {
             method: "POST",
             headers: {
                 Authorization: `Bearer ${context.accessToken}`,
                 "Content-Type": "application/json",
-                ...(context.developerToken?.trim()
-                    ? { "developer-token": context.developerToken.trim() }
-                    : {}),
+                ...(loginCustomerId ? { "login-customer-id": loginCustomerId } : {}),
             },
             body: JSON.stringify({
-                operations: [{
-                    updateMask: "status",
-                    update: {
-                        resourceName: ad.resourceName,
-                        status,
-                    },
-                }],
-                validateOnly,
+                operation: {
+                    shareablePreviews: [{
+                        previewType: "UI_PREVIEW",
+                        assetGroup: assetGroupResourceName,
+                    }],
+                },
             }),
             signal: AbortSignal.timeout(30_000),
         });
     } catch (error) {
         throw new GoogleAdsAdServiceError(
-            error instanceof Error
-                ? `Unable to connect to Google Ads: ${error.message}`
-                : "Unable to connect to Google Ads.",
+            error instanceof Error ? `Unable to connect to Google Ads: ${error.message}` : "Unable to connect to Google Ads.",
             502,
         );
     }
@@ -1778,58 +1745,30 @@ export async function updateGoogleAdsAdStatus(
     try {
         payload = responseText ? JSON.parse(responseText) : {};
     } catch {
-        throw new GoogleAdsAdServiceError(
-            "Google Ads returned an invalid mutation response.",
-            502,
-            { responseText: responseText.slice(0, 1000) },
-        );
+        throw new GoogleAdsAdServiceError("Google Ads returned an invalid JSON preview response.", 502);
     }
-
     if (!response.ok) {
-        const record = asRecord(payload);
-        const apiError = asRecord(record.error);
+        const error = asRecord(asRecord(payload).error);
         throw new GoogleAdsAdServiceError(
-            typeof apiError.message === "string"
-                ? apiError.message
-                : `Google Ads ad status update failed with HTTP ${response.status}.`,
-            response.status >= 400 && response.status < 600 ? response.status : 502,
+            normalizeString(error.message) ?? "Google Ads preview request failed.",
+            response.status,
             payload,
         );
     }
 
-    if (validateOnly) {
-        return {
-            adId: normalizedAdId,
-            accountId: context.customerId,
-            resourceName: ad.resourceName,
-            requestedStatus: status,
-            verifiedStatus: ad.status,
-            validateOnly: true,
-        };
-    }
-
-    const verification = await listGoogleAds(userId, accountId, {
-        adId: normalizedAdId,
-        includeRemoved: true,
-        metricsDateRange: "ALL_TIME",
-    });
-    const verifiedAd = verification.ads.find((item) => item.id === normalizedAdId);
-    const verifiedStatus = verifiedAd?.status ?? null;
-
-    if (verifiedStatus !== status) {
-        throw new GoogleAdsAdServiceError(
-            "Google Ads accepted the mutation request, but the updated ad status could not yet be verified. Refresh the ad before retrying.",
-            502,
-            { adId: normalizedAdId, requestedStatus: status, verifiedStatus },
-        );
-    }
-
+    const result = asRecord(asRecord(payload).result);
+    const preview = (Array.isArray(result.previews) ? result.previews : [])
+        .map(asRecord)
+        .find((item) => {
+            const ui = asRecord(item.uiPreviewResult ?? item.ui_preview_result);
+            return Boolean(ui.shareablePreviewUrl ?? ui.shareable_preview_url);
+        }) ?? {};
+    const uiPreview = asRecord(preview.uiPreviewResult ?? preview.ui_preview_result);
     return {
-        adId: normalizedAdId,
-        accountId: context.customerId,
-        resourceName: ad.resourceName,
-        requestedStatus: status,
-        verifiedStatus,
-        validateOnly: false,
+        assetGroupResourceName,
+        previewType: "UI_PREVIEW",
+        shareablePreviewUrl: normalizeString(uiPreview.shareablePreviewUrl ?? uiPreview.shareable_preview_url),
+        expirationDateTime: normalizeString(preview.expirationDateTime ?? preview.expiration_date_time),
     };
 }
+

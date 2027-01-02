@@ -61,10 +61,8 @@ function emptyDetails(): OverviewProviderDetails {
     };
 }
 
-function errorMessage(error: unknown): string {
-    return error instanceof Error
-        ? error.message
-        : "Unable to load reporting data from this provider.";
+function safeErrorName(error: unknown): string {
+    return error instanceof Error ? error.name : typeof error;
 }
 
 function getDateRange(range: OverviewRange): OverviewDateRange {
@@ -142,7 +140,9 @@ async function loadProvider(
             error: null,
         };
     } catch (error) {
-        console.error(`${provider} overview request failed:`, error);
+        console.error(`${provider} overview request failed.`, {
+            errorName: safeErrorName(error),
+        });
 
         return {
             status: "error",
@@ -152,7 +152,9 @@ async function loadProvider(
             trend: [],
             details: emptyDetails(),
             partial: false,
-            error: errorMessage(error),
+            error: provider === "googleAds"
+                ? "Google Ads reporting is temporarily unavailable. Check the selected account and its reporting permissions."
+                : "Meta Ads reporting is temporarily unavailable. Check the selected account and its reporting permissions.",
         };
     }
 }
@@ -277,7 +279,7 @@ router.get("/", async (req: Request, res: Response) => {
         const range = requestedRange as OverviewRange;
         const dates = getDateRange(range);
         const [connection, googleAccountDoc, metaAccountDoc] = await Promise.all([
-            getUserConnection(userId),
+            getUserConnection(userId, { includeTokens: false }),
             AdAccountModel.findOne({
                 userId,
                 provider: "googleAds",
@@ -340,10 +342,12 @@ router.get("/", async (req: Request, res: Response) => {
                 "Google Ads and Meta Ads use different attribution rules and conversion definitions. Conversion totals are displayed as platform-reported values. Spend is only combined when connected accounts share the same currency; campaign spend is compared within each platform.",
         });
     } catch (error) {
-        console.error("Dashboard overview request failed:", error);
+        console.error("Dashboard overview request failed.", {
+            errorName: safeErrorName(error),
+        });
         return res.status(500).json({
             success: false,
-            message: errorMessage(error),
+            message: "Unable to load dashboard overview right now. Please try again.",
         });
     }
 });

@@ -1,7 +1,7 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 
-const META_GRAPH_API_VERSION =
-  process.env.META_ADS_API_VERSION || "v27.0";
+const META_GRAPH_API_VERSION = getMetaGraphApiVersion();
 
 const PAGE_SIZE = 100;
 const MAX_PAGE_ACCOUNT_PAGES = 25;
@@ -140,7 +140,13 @@ async function graphGet<T>(
 export async function getAccessiblePageAccessToken(
   userId: string,
   pageId: string,
+  apiVersion: string = META_GRAPH_API_VERSION,
 ): Promise<string> {
+  const resolvedApiVersion = apiVersion.trim();
+  if (!/^v\d+\.\d+$/.test(resolvedApiVersion)) {
+    throw new MetaInstantFormLookupError("Invalid Meta Graph API version for Page access-token lookup.", 500);
+  }
+
   let userAccessToken: string;
 
   try {
@@ -166,7 +172,7 @@ export async function getAccessiblePageAccessToken(
     pageNumber += 1
   ) {
     const url = new URL(
-      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/accounts`,
+      `https://graph.facebook.com/${resolvedApiVersion}/me/accounts`,
     );
 
     url.searchParams.set(
@@ -194,9 +200,11 @@ export async function getAccessiblePageAccessToken(
         ? page.tasks.map((task) => task.toUpperCase())
         : [];
 
-      if (tasks.length > 0 && !tasks.includes("ADVERTISE")) {
+      if (!tasks.includes("ADVERTISE")) {
         throw new MetaInstantFormLookupError(
-          "Your Meta identity does not have the ADVERTISE task for this Facebook Page.",
+          tasks.length > 0
+            ? "Your Meta identity does not have the ADVERTISE task for this Facebook Page."
+            : "Meta did not return the selected Page task list, so AdSyntra could not confirm ADVERTISE access. Reconnect with the required Page permissions and verify that your Meta identity has Page advertiser access.",
           403,
         );
       }

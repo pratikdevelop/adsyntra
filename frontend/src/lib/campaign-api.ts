@@ -1,6 +1,7 @@
 import axios, {
     type AxiosError,
 } from "axios";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 
 
 
@@ -14,22 +15,14 @@ interface ApiErrorPayload {
 }
 
 
-const getAuthToken = async () => {
-    try {
-        const response = await axios.get("/api/token");
-
-        if (!response.data) {
-            console.error("User Was not Authorized");
-        }
-
-        const { token, userId } = response.data;
-        return { token, userId }
-
-    } catch (error: any) {
-        return new Error(error?.message)
+const getAuthToken = async (): Promise<{ token: string; userId?: string }> => {
+    const response = await axios.get("/api/token", { timeout: 10_000 });
+    const token = response.data?.token;
+    if (typeof token !== "string" || !token.trim()) {
+        throw new Error("Your session has expired. Please sign in again.");
     }
-
-}
+    return { token, userId: response.data?.userId };
+};
 
 /**
  * Normalize an axios failure into a readable Error.
@@ -54,15 +47,8 @@ function toApiError(error: unknown): Error {
 
 export async function getCampaigns() {
     try {
-        // Get the authenticated Clerk session
-        const data: any = await getAuthToken()
-
-
-
-        // Forward the Clerk token to your backend
-        const backendUrl =
-            process.env.BACKEND_API_URL || "http://localhost:5000";
-
+        const data = await getAuthToken();
+        const backendUrl = getClientApiBaseUrl();
 
         const response = await axios.get(
             `${backendUrl}/api/campaigns`,
@@ -70,31 +56,14 @@ export async function getCampaigns() {
                 headers: {
                     Authorization: `Bearer ${data.token}`,
                 },
+                timeout: 20_000,
             }
         );
 
         return { data: response.data };
     } catch (error) {
-        if (axios.isAxiosError(error)) {
-            console.error(
-                "Backend campaigns API error:",
-                error.response?.data || error.message
-            );
+        throw toApiError(error);
 
-            return toApiError(
-                error.response?.data || {
-                    success: false,
-                    message: "Failed to fetch campaigns",
-                    status: error.response?.status || 502
-                }
-            );
-        }
-
-        console.error("Campaign route error:", error);
-
-        return toApiError(
-            { success: false, message: "Internal server error", status: 500 },
-        );
     }
 }
 

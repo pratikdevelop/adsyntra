@@ -291,6 +291,13 @@ function EmptyState({
   );
 }
 
+type MetaPixelOption = {
+  id: string;
+  name: string;
+  lastFiredTime: string | null;
+  isUnavailable: boolean;
+};
+
 export default function AudiencesPage() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const theme = useTheme();
@@ -318,6 +325,8 @@ export default function AudiencesPage() {
   const [selectedGenders, setSelectedGenders] = useState<GoogleGender[]>(["MALE", "FEMALE"]);
   const [includeUndetermined, setIncludeUndetermined] = useState(false);
   const [metaPixelId, setMetaPixelId] = useState("");
+  const [metaPixels, setMetaPixels] = useState<MetaPixelOption[]>([]);
+  const [metaPixelsLoaded, setMetaPixelsLoaded] = useState(false);
   const [metaEvent, setMetaEvent] = useState<MetaWebsiteEvent>("PageView");
   const [metaRetentionDays, setMetaRetentionDays] = useState("30");
 
@@ -351,6 +360,43 @@ export default function AudiencesPage() {
     void loadAudiences();
   }, [loadAudiences]);
 
+  // Offer the selected Meta ad account's Pixels/Datasets as a picker instead of
+  // asking the user to find a numeric ID. If the lookup fails, the dialog falls
+  // back to the manual ID field, so creation is never blocked by this request.
+  const metaConnected = Boolean(overview?.providers.metaAds.connected);
+  const metaPixelsLoading = createOpen && createProvider === "metaAds" && metaConnected && !metaPixelsLoaded;
+  useEffect(() => {
+    if (!createOpen || createProvider !== "metaAds" || !metaConnected) return;
+
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) return;
+        const result = await authenticatedApiRequest("/api/campaigns/lookups/meta/pixels", token) as {
+          success?: boolean;
+          pixels?: MetaPixelOption[];
+        };
+        if (cancelled) return;
+        const pixels = (result?.pixels ?? []).filter((pixel) => !pixel.isUnavailable);
+        setMetaPixels(pixels);
+        // Smart default: exactly one eligible Pixel is selected automatically.
+        if (pixels.length === 1 && pixels[0]) {
+          setMetaPixelId((current) => current || pixels[0]!.id);
+        }
+      } catch {
+        if (!cancelled) setMetaPixels([]);
+      } finally {
+        if (!cancelled) setMetaPixelsLoaded(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [createOpen, createProvider, metaConnected, getToken]);
+
   const resetCreateForm = useCallback(() => {
     setFormName("");
     setFormDescription("");
@@ -372,6 +418,8 @@ export default function AudiencesPage() {
     setCreateProvider(defaultProvider);
     setGoogleCreateType("website");
     resetCreateForm();
+    setMetaPixels([]);
+    setMetaPixelsLoaded(false);
     setCreateOpen(true);
   };
 
@@ -727,13 +775,15 @@ export default function AudiencesPage() {
                 placeholder="Search by name or type"
                 aria-label="Search audiences by name or type"
                 sx={{ width: { xs: "100%", md: 310 }, "& .MuiOutlinedInput-root": { bgcolor: "#FFFFFF", borderRadius: 1.2 } }}
-                InputProps={{
-                  startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#8A94A6", fontSize: 20 }} /></InputAdornment>,
-                  endAdornment: search ? (
-                    <InputAdornment position="end">
-                      <IconButton size="small" aria-label="Clear search" onClick={() => setSearch("")} edge="end"><CloseRounded fontSize="small" /></IconButton>
-                    </InputAdornment>
-                  ) : undefined,
+                slotProps={{
+                  input: {
+                    startAdornment: <InputAdornment position="start"><SearchRounded sx={{ color: "#8A94A6", fontSize: 20 }} /></InputAdornment>,
+                    endAdornment: search ? (
+                      <InputAdornment position="end">
+                        <IconButton size="small" aria-label="Clear search" onClick={() => setSearch("")} edge="end"><CloseRounded fontSize="small" /></IconButton>
+                      </InputAdornment>
+                    ) : undefined,
+                  },
                 }}
               />
             </Stack>
@@ -1004,15 +1054,50 @@ export default function AudiencesPage() {
 
             {createProvider === "metaAds" && (
               <>
-                <TextField
-                  label="Meta Pixel ID"
-                  fullWidth
-                  size="small"
-                  value={metaPixelId}
-                  onChange={(event) => setMetaPixelId(event.target.value)}
-                  placeholder="Numeric Meta Pixel ID"
-                  helperText="Use the Meta Pixel connected to the website events you want to include."
-                />
+                {metaPixels.length > 0 ? (
+                  <TextField
+                    select
+                    label="Meta Pixel / Dataset"
+                    fullWidth
+                    size="small"
+                    value={metaPixelId}
+                    onChange={(event) => setMetaPixelId(event.target.value)}
+                    helperText="Pixels attached to your selected Meta ad account. The audience is built from the website events this Pixel receives."
+                  >
+                    {metaPixels.map((pixel) => (
+                      <MenuItem key={pixel.id} value={pixel.id}>
+                        {pixel.name} ({pixel.id})
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                ) : (
+                  <>
+                    {!metaPixelsLoading && (
+                      <Alert
+                        severity="info"
+                        action={(
+                          <Button color="inherit" size="small" href="/dashboard/conversions">
+                            Conversions
+                          </Button>
+                        )}
+                      >
+                        We couldn&apos;t find a Pixel on the selected Meta ad account. You can create one on the
+                        Conversions page, or enter a Pixel ID below.
+                      </Alert>
+                    )}
+                  <TextField
+                    label="Meta Pixel ID"
+                    fullWidth
+                    size="small"
+                    value={metaPixelId}
+                    onChange={(event) => setMetaPixelId(event.target.value)}
+                    placeholder="Numeric Meta Pixel ID"
+                    helperText={metaPixelsLoading
+                      ? "Loading Pixels from your Meta ad account…"
+                      : "Enter the Meta Pixel connected to the website events you want to include. It must belong to your selected ad account."}
+                  />
+                  </>
+                )}
                 <FormControl fullWidth size="small">
                   <InputLabel id="meta-audience-event-label">Website event</InputLabel>
                   <Select
@@ -1038,7 +1123,7 @@ export default function AudiencesPage() {
                   helperText="Allowed range: 1–180 days."
                 />
                 <Alert severity="warning" sx={{ borderRadius: 2 }}>
-                  Before creating Website Custom Audiences, accept Meta's Custom Audience Terms in Ads Manager and confirm that this Pixel/Dataset belongs to or is shared with the selected ad account. Audience population depends on incoming events and may take time.
+                  Before creating Website Custom Audiences, accept Meta&apos;s Custom Audience Terms in Ads Manager and confirm that this Pixel/Dataset belongs to or is shared with the selected ad account. Audience population depends on incoming events and may take time.
                 </Alert>
               </>
             )}
@@ -1273,3 +1358,4 @@ function ProviderStatusCard({
     </Paper>
   );
 }
+

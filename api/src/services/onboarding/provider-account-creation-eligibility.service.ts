@@ -88,7 +88,6 @@ export function normalizeGoogleManagerCustomerId(value: unknown): string | null 
 export async function validateGoogleManagerCanCreateClient(
   input: {
     accessToken: string;
-    developerToken?: string;
     managerCustomerId: string;
     profile: BusinessProfileSetup;
     apiAccessLevel: GoogleAdsApiAccessLevel;
@@ -115,7 +114,6 @@ export async function validateGoogleManagerCanCreateClient(
         method: "POST",
         headers: {
           Authorization: `Bearer ${input.accessToken}`,
-          ...(input.developerToken?.trim() ? { "developer-token": input.developerToken.trim() } : {}),
           "login-customer-id": managerId,
           "Content-Type": "application/json",
           Accept: "application/json",
@@ -263,7 +261,7 @@ export function evaluateGoogleAccountCreationEligibility(input: {
 
   const directManagers = input.accounts.filter((account) =>
     account.isManager === true &&
-    (!account.source || account.source === "DIRECT_ACCESS"),
+    account.source === "DIRECT_ACCESS",
   );
   const managers = directManagers.filter((account) =>
     normalizedText(account.accountStatus) === "ENABLED",

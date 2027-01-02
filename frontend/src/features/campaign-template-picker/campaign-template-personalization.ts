@@ -39,7 +39,7 @@ export function personalizeCampaignTemplateCopy(
 
   const replacements: Array<{ pattern: RegExp; value: string }> = [
     {
-      pattern: /\[(?:Brand Name|Business Name)\]/gi,
+      pattern: /\[(?:Brand Name|Business Name|Brand|Developer|Developer\/Agency|Institute|Venue Name|Venue\/Hotel)\]/gi,
       value: resolveBusinessName(context),
     },
     {
@@ -47,15 +47,15 @@ export function personalizeCampaignTemplateCopy(
       value: clean(context.profile?.industry),
     },
     {
-      pattern: /\[Location\]/gi,
+      pattern: /\[(?:Location|City|Location if applicable)\]/gi,
       value: resolveLocation(context),
     },
     {
-      pattern: /\[Service Area\]/gi,
+      pattern: /\[(?:Service Area|Area)\]/gi,
       value: resolveServiceAreas(context),
     },
     {
-      pattern: /\[(?:Product or Service|Product Name|Product|Service)\]/gi,
+      pattern: /\[(?:Product or Service|Confirmed Product or Service|Confirmed Offering|Offering|Product Name|Product Category|Product Type|Product Range|Product Collection|Collection Name|Clothing Category|Course|Course Name|Course Type|Subject|Subject or Course|Programme|Programme Name|Programme Type|Project Name|Property Type|Product|Service|Experience|Experience Name|Experience Type|Venue Type|App Name|Topic|Style|Software Category)\]/gi,
       value: clean(context.campaign?.productOrService),
     },
     {
@@ -63,15 +63,15 @@ export function personalizeCampaignTemplateCopy(
       value: clean(context.campaign?.targetCustomer),
     },
     {
-      pattern: /\[(?:Differentiator|Unique Selling Point|USP|Key Benefit)\]/gi,
+      pattern: /\[(?:Differentiator|Unique Selling Point|USP|Key Benefit|Confirmed Customer Problem|Customer Need)\]/gi,
       value: clean(context.campaign?.differentiator),
     },
     {
-      pattern: /\[(?:Workflow|Use Case)\]/gi,
+      pattern: /\[(?:Workflow|Use Case|Business Workflow|Verified Workflow|Verified Workflow or Use Case)\]/gi,
       value: clean(context.campaign?.workflow),
     },
     {
-      pattern: /\[(?:Offer|Promotion|Deal)\]/gi,
+      pattern: /\[(?:Offer|Offer Name|Promotion|Deal)\]/gi,
       value: clean(context.campaign?.offer),
     },
   ];
@@ -116,6 +116,7 @@ export function personalizeCampaignTemplateHierarchy(
 ): CampaignTemplateHierarchy {
   const personalized = personalizeCampaignTemplateStrings(hierarchy, context);
   const override = clean(context.campaign?.locationOverride);
+  const targetCustomer = clean(context.campaign?.targetCustomer);
   const serviceAreas = (context.profile?.serviceAreas ?? []).map(clean).filter(Boolean);
   const businessLocation = clean(context.profile?.location);
   let location: CampaignLocationTargetingSuggestion;
@@ -150,9 +151,21 @@ export function personalizeCampaignTemplateHierarchy(
     };
   }
 
-  const withLocation = <T extends { location: CampaignLocationTargetingSuggestion }>(suggestions: T | undefined): T | undefined => {
+  const withLocation = <T extends {
+    location: CampaignLocationTargetingSuggestion;
+    audiencePersonas: Array<{ persona: string }>;
+  }>(suggestions: T | undefined): T | undefined => {
     if (!suggestions) return undefined;
-    return { ...suggestions, location: { ...location, values: [...location.values] } };
+    return {
+      ...suggestions,
+      audiencePersonas: suggestions.audiencePersonas.map((persona) => ({
+        ...persona,
+        ...(targetCustomer ? {
+          persona: `${persona.persona} Advertiser-provided customer context: ${targetCustomer}.`,
+        } : {}),
+      })),
+      location: { ...location, values: [...location.values] },
+    };
   };
 
   const campaign = personalized.campaign;

@@ -8,7 +8,6 @@ export interface BillingDateRange {
 interface GoogleAdsContext {
   customerId: string;
   accessToken: string;
-  developerToken?: string;
   apiVersion: string;
 }
 
@@ -168,7 +167,6 @@ async function googleAdsSearch(
       headers: {
         Authorization: `Bearer ${context.accessToken}`,
         "Content-Type": "application/json",
-        ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
         ...(loginCustomerId ? { "login-customer-id": loginCustomerId } : {}),
       },
       body: JSON.stringify({ query }),
@@ -714,7 +712,6 @@ async function listGoogleInvoicesForMonth(
       method: "GET",
       headers: {
         Authorization: `Bearer ${context.accessToken}`,
-        ...(context.developerToken?.trim() ? { "developer-token": context.developerToken.trim() } : {}),
         ...(process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID?.trim()
           ? { "login-customer-id": process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID.trim().replace(/-/g, "") }
           : {}),

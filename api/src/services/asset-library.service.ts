@@ -7,6 +7,7 @@ import AssetModel, {
   type Asset,
   type AssetDocument,
   type AssetKind,
+  type AssetCreativeProvenance,
   type AssetOrigin,
   type AssetProvider,
   type AssetReviewStatus,
@@ -68,11 +69,12 @@ export interface ListAssetsInput {
   search?: string;
   kind?: AssetKind;
   origin?: AssetOrigin;
-    reviewStatus: AssetReviewStatus;
-  reviewedAt: Date | null;
-  reviewedByUserId: string | null;
   provider?: AssetProvider;
   providerAccountId?: string;
+  campaignType?: string;
+  adFormat?: string;
+  capabilityId?: string;
+  role?: string;
 }
 
 export interface AssetKindStats {
@@ -96,12 +98,16 @@ export interface CreateUploadedAssetInput {
   originalFileName: string;
   mimeType: string;
   buffer: Buffer;
+  durationSeconds?: number | null;
+  replacesAssetId?: string | null;
+  creativeProvenance?: AssetCreativeProvenance | null;
   width?: number | null;
   height?: number | null;
   aspectRatio?: string | null;
   origin?: AssetOrigin;
   prompt?: string | null;
   platformTargets?: AssetProvider[];
+  idempotencyKey?: string | null;
 }
 
 export interface CreateTextAssetInput {
@@ -112,6 +118,17 @@ export interface CreateTextAssetInput {
   prompt?: string | null;
   platformTargets?: AssetProvider[];
   googlePack?: GoogleCreativePackRecord | null;
+  idempotencyKey?: string | null;
+}
+
+export interface CreateExtensionAssetInput {
+  ownerUserId: string;
+  name: string;
+  providerExtension: ProviderExtensionContent;
+  origin?: AssetOrigin;
+  prompt?: string | null;
+  platformTargets?: AssetProvider[];
+  idempotencyKey?: string | null;
 }
 
 /**
@@ -189,6 +206,11 @@ export interface AssetResponse {
   originalFileName: string | null;
   mimeType: string | null;
   sizeBytes: number | null;
+  durationSeconds: number | null;
+  versionGroupId: string | null;
+  versionNumber: number;
+  replacesAssetId: string | null;
+  creativeProvenance: AssetCreativeProvenance | null;
 
   width: number | null;
   height: number | null;
@@ -250,6 +272,176 @@ function requireOwnerUserId(ownerUserId: string): string {
   }
 
   return normalized;
+}
+
+function normalizeAssetIdempotencyKey(
+  value: string | null | undefined,
+  origin: AssetOrigin,
+): string | undefined {
+  const key = value?.trim();
+
+  if (!key) {
+    return undefined;
+  }
+
+  if (origin !== "AI_STUDIO") {
+    throw new AssetLibraryServiceError(
+      "Idempotency keys are only supported for AI Studio assets.",
+    );
+  }
+
+  if (key.length > 200 || /[\u0000-\u001F\u007F]/.test(key)) {
+    throw new AssetLibraryServiceError(
+      "The AI Studio idempotency key is invalid or too long.",
+    );
+  }
+
+  return key;
+}
+
+export function normalizeAssetCreativeProvenance(
+  value: AssetCreativeProvenance | null | undefined,
+): AssetCreativeProvenance | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new AssetLibraryServiceError("creativeProvenance must be an object.");
+  }
+
+  const input = value as unknown as Record<string, unknown>;
+  const allowedKeys = new Set([
+    "generationId", "capabilityId", "requirementId", "targetId",
+    "role", "assetIndex", "campaignType", "adFormat", "campaignObjective",
+    "demandGenFormat", "creativeKind", "aspectRatio", "mediaProvider",
+    "businessName", "productHint", "websiteUrl", "industry",
+    "businessModel", "targetAudience", "differentiator", "workflow",
+    "offer", "keyMessage", "serviceAreas", "referenceImageUrls", "referenceAssetIds",
+  ]);
+  for (const key of Object.keys(input)) {
+    if (!allowedKeys.has(key)) {
+      throw new AssetLibraryServiceError(`Unsupported creative provenance field: ${key}.`);
+    }
+  }
+
+  const stringLimits: Record<string, number> = {
+    generationId: 128,
+    capabilityId: 160,
+    requirementId: 160,
+    targetId: 160,
+    role: 80,
+    campaignType: 100,
+    adFormat: 120,
+    campaignObjective: 100,
+    demandGenFormat: 100,
+    aspectRatio: 32,
+    mediaProvider: 100,
+    businessName: 150,
+    productHint: 240,
+    websiteUrl: 2048,
+    industry: 120,
+    businessModel: 100,
+    targetAudience: 300,
+    differentiator: 300,
+    workflow: 300,
+    offer: 300,
+    keyMessage: 300,
+  };
+  const output: AssetCreativeProvenance = {};
+
+  for (const [key, maxLength] of Object.entries(stringLimits)) {
+    const raw = input[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== "string") {
+      throw new AssetLibraryServiceError(`creativeProvenance.${key} must be a string.`);
+    }
+    const normalized = raw.trim();
+    if (normalized.length > maxLength) {
+      throw new AssetLibraryServiceError(`creativeProvenance.${key} exceeds ${maxLength} characters.`);
+    }
+    if (normalized) {
+      (output as Record<string, unknown>)[key] = normalized;
+    }
+  }
+
+  if (output.websiteUrl) {
+    let parsedWebsiteUrl: URL;
+    try {
+      parsedWebsiteUrl = new URL(output.websiteUrl);
+    } catch {
+      throw new AssetLibraryServiceError("creativeProvenance.websiteUrl must be an HTTP or HTTPS URL.");
+    }
+    if (
+      (parsedWebsiteUrl.protocol !== "http:" && parsedWebsiteUrl.protocol !== "https:") ||
+      parsedWebsiteUrl.username ||
+      parsedWebsiteUrl.password
+    ) {
+      throw new AssetLibraryServiceError("creativeProvenance.websiteUrl must be an HTTP or HTTPS URL without credentials.");
+    }
+  }
+
+  if (input.assetIndex !== undefined && input.assetIndex !== null) {
+    if (!Number.isInteger(input.assetIndex) || Number(input.assetIndex) < 1 || Number(input.assetIndex) > 100) {
+      throw new AssetLibraryServiceError("creativeProvenance.assetIndex must be a whole number from 1 to 100.");
+    }
+    output.assetIndex = Number(input.assetIndex);
+  }
+
+  if (input.creativeKind !== undefined && input.creativeKind !== null) {
+    if (input.creativeKind !== "IMAGE" && input.creativeKind !== "VIDEO") {
+      throw new AssetLibraryServiceError("creativeProvenance.creativeKind must be IMAGE or VIDEO.");
+    }
+    output.creativeKind = input.creativeKind;
+  }
+
+  for (const arrayField of ["serviceAreas", "referenceImageUrls", "referenceAssetIds"] as const) {
+    const raw = input[arrayField];
+    if (raw === undefined || raw === null) continue;
+    if (!Array.isArray(raw)) {
+      throw new AssetLibraryServiceError(`creativeProvenance.${arrayField} must be an array.`);
+    }
+    const maxCount = arrayField === "referenceImageUrls"
+      ? 12
+      : arrayField === "referenceAssetIds"
+        ? 3
+        : 20;
+    if (raw.length > maxCount) {
+      throw new AssetLibraryServiceError(`creativeProvenance.${arrayField} may contain at most ${maxCount} entries.`);
+    }
+    const values = raw.map((item, index) => {
+      if (typeof item !== "string" || !item.trim() || item.trim().length > 2048) {
+        throw new AssetLibraryServiceError(`creativeProvenance.${arrayField}[${index}] is invalid.`);
+      }
+      const normalized = item.trim();
+      if (arrayField === "referenceAssetIds" && !/^[a-f0-9]{24}$/i.test(normalized)) {
+        throw new AssetLibraryServiceError(`creativeProvenance.referenceAssetIds[${index}] must be a valid Asset Library ID.`);
+      }
+      if (arrayField === "referenceImageUrls") {
+        let parsed: URL;
+        try {
+          parsed = new URL(normalized);
+        } catch {
+          throw new AssetLibraryServiceError(`creativeProvenance.referenceImageUrls[${index}] must be an HTTPS URL.`);
+        }
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+          throw new AssetLibraryServiceError(`creativeProvenance.referenceImageUrls[${index}] must be an HTTPS URL.`);
+        }
+      }
+      return normalized;
+    });
+    if (arrayField === "serviceAreas") output.serviceAreas = values;
+    else if (arrayField === "referenceImageUrls") output.referenceImageUrls = values;
+    else output.referenceAssetIds = values;
+  }
+
+  return output;
+}
+
+async function findAssetByIdempotencyKey(
+  ownerUserId: string,
+  idempotencyKey: string,
+): Promise<AssetDocument | null> {
+  return AssetModel.findOne({ ownerUserId, idempotencyKey })
+    .select("+storageProvider +storageKey")
+    .exec();
 }
 
 function requireValidAssetId(assetId: string): string {
@@ -860,6 +1052,11 @@ function toAssetResponse(
     originalFileName: asset.originalFileName ?? null,
     mimeType: asset.mimeType ?? null,
     sizeBytes: asset.sizeBytes ?? null,
+    durationSeconds: asset.durationSeconds ?? null,
+    creativeProvenance: asset.creativeProvenance ?? null,
+    versionGroupId: asset.versionGroupId ?? null,
+    versionNumber: asset.versionNumber ?? 1,
+    replacesAssetId: asset.replacesAssetId ?? null,
 
     width: asset.width ?? null,
     height: asset.height ?? null,
@@ -931,6 +1128,27 @@ async function findOwnedAsset(
 /* List assets                                                                */
 /* -------------------------------------------------------------------------- */
 
+export function buildAssetProvenanceFilters(
+  input: Pick<ListAssetsInput, "campaignType" | "adFormat" | "capabilityId" | "role">,
+): Record<string, RegExp> {
+  const filters: Record<string, RegExp> = {};
+  const provenanceFilters: Array<[string, string | undefined]> = [
+    ["creativeProvenance.campaignType", input.campaignType],
+    ["creativeProvenance.adFormat", input.adFormat],
+    ["creativeProvenance.capabilityId", input.capabilityId],
+    ["creativeProvenance.role", input.role],
+  ];
+
+  for (const [field, value] of provenanceFilters) {
+    const normalized = value?.trim();
+    if (normalized) {
+      filters[field] = new RegExp("^" + escapeRegex(normalized) + "$", "i");
+    }
+  }
+
+  return filters;
+}
+
 export async function listAssets(
   ownerUserId: string,
   input: ListAssetsInput = {},
@@ -971,6 +1189,8 @@ export async function listAssets(
     });
   }
 
+  Object.assign(filter, buildAssetProvenanceFilters(input));
+
   const search = input.search?.trim();
 
   if (search) {
@@ -991,6 +1211,18 @@ export async function listAssets(
       { "providerAsset.creativeId": expression },
       { "providerAsset.adId": expression },
       { "providerAsset.campaignId": expression },
+
+      { "creativeProvenance.generationId": expression },
+      { "creativeProvenance.campaignType": expression },
+      { "creativeProvenance.adFormat": expression },
+      { "creativeProvenance.capabilityId": expression },
+      { "creativeProvenance.requirementId": expression },
+      { "creativeProvenance.targetId": expression },
+      { "creativeProvenance.role": expression },
+      { "creativeProvenance.businessName": expression },
+      { "creativeProvenance.productHint": expression },
+      { "creativeProvenance.websiteUrl": expression },
+      { "creativeProvenance.industry": expression },
 
       { "providerCreative.creativeType": expression },
       { "providerCreative.primaryTexts": expression },
@@ -1413,16 +1645,91 @@ export async function createUploadedAsset(
   if (
     input.kind !== "IMAGE" &&
     input.kind !== "VIDEO" &&
-    input.kind !== "LOGO"
+    input.kind !== "LOGO" &&
+    input.kind !== "AUDIO"
   ) {
     throw new AssetLibraryServiceError(
-      "Uploaded files must be IMAGE, VIDEO or LOGO assets.",
+      "Uploaded files must be IMAGE, VIDEO, LOGO or AUDIO assets.",
     );
+  }
+
+  const durationSeconds = input.durationSeconds ?? null;
+  if (
+    durationSeconds !== null &&
+    (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 3600)
+  ) {
+    throw new AssetLibraryServiceError("Asset duration must be greater than 0 and no more than 3,600 seconds.");
   }
 
   const platformTargets = validatePlatformTargets(
     input.platformTargets,
   );
+  const creativeProvenance = normalizeAssetCreativeProvenance(input.creativeProvenance);
+  const origin = input.origin ?? "MANUAL";
+  const idempotencyKey = normalizeAssetIdempotencyKey(
+    input.idempotencyKey,
+    origin,
+  );
+
+  if (idempotencyKey) {
+    const existing = await findAssetByIdempotencyKey(
+      ownerUserId,
+      idempotencyKey,
+    );
+
+    if (existing) {
+      return toAssetResponse(existing);
+    }
+  }
+
+  let versionGroupId: string | null = null;
+  let versionNumber = 1;
+  let replacesAssetId: string | null = null;
+  if (input.replacesAssetId) {
+    const previous = await findOwnedAsset(
+      ownerUserId,
+      input.replacesAssetId,
+      true,
+    );
+
+    if (previous.kind !== input.kind) {
+      throw new AssetLibraryServiceError(
+        "A replacement must keep the same asset kind.",
+      );
+    }
+    if (!previous.storageKey || previous.storageProvider !== "LOCAL") {
+      throw new AssetLibraryServiceError(
+        "Only private AdSyntra uploads can be replaced. Provider-owned assets must be uploaded separately.",
+      );
+    }
+
+    versionGroupId = previous.versionGroupId || previous._id.toString();
+    if (previous.versionGroupId) {
+      const latestVersion = await AssetModel.findOne({
+        ownerUserId,
+        versionGroupId,
+      })
+        .sort({ versionNumber: -1, createdAt: -1 })
+        .exec();
+      if (
+        latestVersion &&
+        latestVersion._id.toString() !== previous._id.toString()
+      ) {
+        throw new AssetLibraryServiceError(
+          "This asset version has already been replaced. Open the latest version before uploading another replacement.",
+          409,
+        );
+      }
+    }
+
+    versionNumber = previous.versionNumber ?? 1;
+    previous.versionGroupId = versionGroupId;
+    previous.versionNumber = versionNumber;
+    await previous.save();
+
+    replacesAssetId = previous._id.toString();
+    versionNumber += 1;
+  }
 
   const storedFile = await persistAssetFile({
     ownerUserId,
@@ -1443,6 +1750,10 @@ export async function createUploadedAsset(
       originalFileName: input.originalFileName.trim(),
       mimeType: storedFile.mimeType,
       sizeBytes: input.buffer.length,
+      durationSeconds,
+      versionGroupId,
+      versionNumber,
+      replacesAssetId,
 
       width: input.width ?? null,
       height: input.height ?? null,
@@ -1450,14 +1761,24 @@ export async function createUploadedAsset(
 
       textContent: null,
 
-      origin: input.origin ?? "MANUAL",
+      origin,
+      idempotencyKey,
       reviewStatus:
-        input.kind === "LOGO" && (input.origin ?? "MANUAL") === "AI_STUDIO"
+        input.kind === "LOGO" && origin === "AI_STUDIO"
           ? "DRAFT"
           : "APPROVED",
-      reviewedAt: null,
-      reviewedByUserId: null,
+      // Saving reviewed AI Studio media is an explicit approval action.
+      // AI logo concepts retain their separate DRAFT review requirement.
+      reviewedAt:
+        origin === "AI_STUDIO" && input.kind !== "LOGO"
+          ? new Date()
+          : null,
+      reviewedByUserId:
+        origin === "AI_STUDIO" && input.kind !== "LOGO"
+          ? ownerUserId
+          : null,
       prompt,
+      creativeProvenance,
       platformTargets,
 
       googlePack: null,
@@ -1483,6 +1804,20 @@ export async function createUploadedAsset(
 
     return toAssetResponse(hydrated);
   } catch (error) {
+    const mongoError = error as { code?: number };
+    let existing: AssetDocument | null = null;
+
+    if (mongoError.code === 11000 && idempotencyKey) {
+      try {
+        existing = await findAssetByIdempotencyKey(
+          ownerUserId,
+          idempotencyKey,
+        );
+      } catch {
+        // Preserve the original write error after attempting storage cleanup.
+      }
+    }
+
     await deleteStoredAssetFile(
       storedFile.storageKey,
     ).catch((cleanupError) => {
@@ -1491,6 +1826,10 @@ export async function createUploadedAsset(
         cleanupError,
       );
     });
+
+    if (existing) {
+      return toAssetResponse(existing);
+    }
 
     throw error;
   }
@@ -1535,45 +1874,177 @@ export async function createTextAsset(
     );
   }
 
-  const created = await AssetModel.create({
-    ownerUserId,
-    name,
-    kind: "TEXT",
+  const origin = input.origin ?? "MANUAL";
+  const idempotencyKey = normalizeAssetIdempotencyKey(
+    input.idempotencyKey,
+    origin,
+  );
 
-    storageProvider: null,
-    storageKey: null,
+  if (idempotencyKey) {
+    const existing = await findAssetByIdempotencyKey(
+      ownerUserId,
+      idempotencyKey,
+    );
 
-    originalFileName: null,
-    mimeType: "text/plain",
+    if (existing) {
+      return toAssetResponse(existing);
+    }
+  }
 
-    sizeBytes: textContent
-      ? Buffer.byteLength(textContent, "utf8")
-      : null,
+  try {
+    const created = await AssetModel.create({
+      ownerUserId,
+      name,
+      kind: "TEXT",
 
-    width: null,
-    height: null,
-    aspectRatio: null,
+      storageProvider: null,
+      storageKey: null,
 
-    textContent: textContent || null,
+      originalFileName: null,
+      mimeType: "text/plain",
 
-    origin: input.origin ?? "MANUAL",
-    reviewStatus: "APPROVED",
-    reviewedAt: null,
-    reviewedByUserId: null,
-    prompt,
+      sizeBytes: textContent
+        ? Buffer.byteLength(textContent, "utf8")
+        : null,
 
-    platformTargets: validatePlatformTargets(
-      input.platformTargets,
-    ),
+      width: null,
+      height: null,
+      aspectRatio: null,
 
-    googlePack: input.googlePack ?? null,
+      textContent: textContent || null,
 
-    providerAsset: null,
-    providerCreative: null,
-    providerExtension: null,
-  });
+      origin,
+      idempotencyKey,
+      reviewStatus: "APPROVED",
+      reviewedAt: origin === "AI_STUDIO" ? new Date() : null,
+      reviewedByUserId: origin === "AI_STUDIO" ? ownerUserId : null,
+      prompt,
 
-  return toAssetResponse(created);
+      platformTargets: validatePlatformTargets(
+        input.platformTargets,
+      ),
+
+      googlePack: input.googlePack ?? null,
+
+      providerAsset: null,
+      providerCreative: null,
+      providerExtension: null,
+    });
+
+    return toAssetResponse(created);
+  } catch (error) {
+    const mongoError = error as { code?: number };
+
+    if (mongoError.code === 11000 && idempotencyKey) {
+      try {
+        const existing = await findAssetByIdempotencyKey(
+          ownerUserId,
+          idempotencyKey,
+        );
+
+        if (existing) {
+          return toAssetResponse(existing);
+        }
+      } catch {
+        // Preserve the original write error if the concurrent record lookup fails.
+      }
+    }
+
+    throw error;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Standalone Google Ads extension assets                                     */
+/* -------------------------------------------------------------------------- */
+
+export async function createExtensionAsset(
+  input: CreateExtensionAssetInput,
+): Promise<AssetResponse> {
+  const ownerUserId = requireOwnerUserId(input.ownerUserId);
+  const name = input.name?.trim();
+  const prompt = normalizeAssetPrompt(input.prompt);
+
+  if (!name) {
+    throw new AssetLibraryServiceError("Asset name is required.");
+  }
+  if (name.length > 150) {
+    throw new AssetLibraryServiceError("Asset name must not exceed 150 characters.");
+  }
+
+  const providerExtension = normalizeProviderExtension(input.providerExtension);
+  if (!providerExtension?.extensionType) {
+    throw new AssetLibraryServiceError("A Google Ads extension type is required.");
+  }
+
+  const extensionType = providerExtension.extensionType.toUpperCase();
+  if (
+    (extensionType === "CALLOUT" &&
+      (!providerExtension.text || providerExtension.text.length > 25)) ||
+    (extensionType === "STRUCTURED_SNIPPET" &&
+      (!providerExtension.header || providerExtension.values.length === 0)) ||
+    (extensionType === "SITELINK" &&
+      (!providerExtension.linkText || !providerExtension.finalUrl))
+  ) {
+    throw new AssetLibraryServiceError("The Google Ads extension is missing required content.");
+  }
+
+  if (!["CALLOUT", "STRUCTURED_SNIPPET", "SITELINK"].includes(extensionType)) {
+    throw new AssetLibraryServiceError("Only Callout, Structured Snippet and Sitelink extensions can be created here.");
+  }
+
+  const origin = input.origin ?? "MANUAL";
+  const idempotencyKey = normalizeAssetIdempotencyKey(input.idempotencyKey, origin);
+  if (idempotencyKey) {
+    const existing = await findAssetByIdempotencyKey(ownerUserId, idempotencyKey);
+    if (existing) return toAssetResponse(existing);
+  }
+
+  const extensionJson = JSON.stringify(providerExtension);
+  try {
+    const created = await AssetModel.create({
+      ownerUserId,
+      name,
+      kind: "EXTENSION",
+      storageProvider: null,
+      storageKey: null,
+      originalFileName: null,
+      mimeType: "application/json",
+      sizeBytes: Buffer.byteLength(extensionJson, "utf8"),
+      width: null,
+      height: null,
+      aspectRatio: null,
+      textContent:
+        providerExtension.text ??
+        providerExtension.linkText ??
+        (providerExtension.values.length ? providerExtension.values.join(", ") : null),
+      origin,
+      idempotencyKey,
+      reviewStatus: "APPROVED",
+      reviewedAt: origin === "AI_STUDIO" ? new Date() : null,
+      reviewedByUserId: origin === "AI_STUDIO" ? ownerUserId : null,
+      prompt,
+      platformTargets: validatePlatformTargets(
+        input.platformTargets ?? ["googleAds"],
+      ),
+      googlePack: null,
+      providerAsset: null,
+      providerCreative: null,
+      providerExtension,
+    });
+    return toAssetResponse(created);
+  } catch (error) {
+    const mongoError = error as { code?: number };
+    if (mongoError.code === 11000 && idempotencyKey) {
+      try {
+        const existing = await findAssetByIdempotencyKey(ownerUserId, idempotencyKey);
+        if (existing) return toAssetResponse(existing);
+      } catch {
+        // Preserve the original write error if a concurrent lookup fails.
+      }
+    }
+    throw error;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1591,6 +2062,29 @@ export async function getAsset(
   );
 
   return toAssetResponse(asset);
+}
+
+export async function getAssetVersions(
+  ownerUserId: string,
+  assetId: string,
+): Promise<AssetResponse[]> {
+  const owner = requireOwnerUserId(ownerUserId);
+  const selected = await findOwnedAsset(owner, assetId, true);
+  if (!selected.versionGroupId) {
+    return [toAssetResponse(selected)];
+  }
+
+  const versions = await AssetModel.find({
+    ownerUserId: owner,
+    versionGroupId: selected.versionGroupId,
+  })
+    .select("+storageProvider +storageKey")
+    .sort({ versionNumber: 1, createdAt: 1 })
+    .exec();
+
+  return versions.length
+    ? versions.map((asset) => toAssetResponse(asset))
+    : [toAssetResponse(selected)];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1624,9 +2118,23 @@ export async function getAssetContent(
     );
   }
 
-  const fileInfo = await getStoredAssetFileInfo(
-    asset.storageKey,
-  );
+  let fileInfo: Awaited<ReturnType<typeof getStoredAssetFileInfo>>;
+  try {
+    fileInfo = await getStoredAssetFileInfo(asset.storageKey);
+  } catch (error) {
+    const fileError = error as NodeJS.ErrnoException;
+    if (fileError?.code === "ENOENT") {
+      // MongoDB can retain an asset record after a local development storage
+      // directory is moved, cleaned or not mounted on this machine. Treat the
+      // missing binary as a normal missing-asset response, not an unexpected
+      // filesystem failure that leaks the absolute path into API logs.
+      throw new AssetLibraryServiceError(
+        "The media file for this asset is missing from local storage. Re-upload or regenerate the asset before using its preview.",
+        404,
+      );
+    }
+    throw error;
+  }
 
   if (!fileInfo.isFile) {
     throw new AssetLibraryServiceError(

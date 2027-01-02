@@ -49,7 +49,7 @@ test("Google Search exposes only bidding and performance options accepted by its
   );
   assert.deepEqual(
     search?.options?.biddingStrategies?.map((option) => option.value),
-    ["MANUAL_CPC", "MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE"],
+    ["MANUAL_CPC", "MAXIMIZE_CLICKS", "MAXIMIZE_CONVERSIONS", "MAXIMIZE_CONVERSION_VALUE", "TARGET_CPA", "TARGET_ROAS"],
   );
 });
 

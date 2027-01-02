@@ -16,15 +16,20 @@ import assetRouter from "./routes/asset.routes.js";
 import aiCreativeRouter from "./routes/ai-creative.routes.js";
 import audiencesRouter from "./routes/audiences.routes.js";
 import overviewRouter from './routes/overview.routes.js';
+import campaignInsightsRouter from "./routes/campaign-insights.routes.js";
+import aiDecisionEventsRouter from "./routes/ai-decision-events.routes.js";
 import conversionsRouter from './routes/conversions.routes.js';
+import metaPixelCreateRouter from './routes/meta-pixel-create.routes.js';
 
 import userSettingsRouter from "./routes/user-settings.routes.js";
 import billingRouter from "./routes/billing.routes.js";
 import campaignCapabilitiesRouter from "./routes/campaign-capabilities.routes.js";
 import campaignTemplatesRouter from "./routes/campaign-templates.routes.js";
 import onboardingRouter from "./routes/onboarding.routes.js";
+import onboardingAiCreativeRouter from "./routes/onboarding-ai-creative.routes.js";
 import metaAssetReadinessRoutes from "./routes/meta-asset-readiness.routes.js";
 import googleAssetReadinessRoutes from "./routes/google-asset-readiness.routes.js";
+
 
 // --------------------------------------------------
 // Runtime configuration
@@ -132,6 +137,7 @@ app.use(
       callback(null, false);
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    credentials: true,
     maxAge: 600,
   }),
 );
@@ -191,10 +197,15 @@ app.use("/api/auth/google-assets", googleAssetReadinessRoutes);
 app.use("/api/ai-creative", aiCreativeRouter);
 app.use("/api/audiences", audiencesRouter);
 app.use("/api/overview", overviewRouter);
+app.use("/api/campaign-insights", createLimiter("RATE_LIMIT_AI_PER_MIN", 15));
+app.use("/api/campaign-insights", campaignInsightsRouter);
+app.use("/api/ai-decision-events", aiDecisionEventsRouter);
 app.use("/api/conversions", conversionsRouter);
+app.use("/api/conversions/meta/pixels", metaPixelCreateRouter);
 app.use("/api/user-settings", userSettingsRouter);
 app.use("/api/billing", billingRouter);
 app.use("/api/onboarding", onboardingRouter);
+app.use("/api/onboarding", onboardingAiCreativeRouter);
 
 // --------------------------------------------------
 // 404 handler

@@ -215,7 +215,6 @@ GOOGLE_CLIENT_ID=YOUR_CLIENT_ID
 GOOGLE_CLIENT_SECRET=YOUR_CLIENT_SECRET
 GOOGLE_REDIRECT_URI=http://localhost:5000/api/auth/google/callback
 # Optional legacy compatibility only; developer tokens were sunset on 9 September 2026.
-GOOGLE_ADS_DEVELOPER_TOKEN=
 GOOGLE_ADS_CUSTOMER_ID=YOUR_CUSTOMER_ID
 PORT=5000
 ```
@@ -225,7 +224,7 @@ PORT=5000
 - `GOOGLE_CLIENT_ID`: OAuth client ID from Google Cloud.
 - `GOOGLE_CLIENT_SECRET`: OAuth client secret. Keep it server-side.
 - `GOOGLE_REDIRECT_URI`: Must exactly match the URI configured in Google Cloud.
-- `GOOGLE_ADS_DEVELOPER_TOKEN`: Optional legacy compatibility value. Google sunset developer tokens on 9 September 2026; API access is associated with the Google Cloud project that owns the OAuth client.
+- Google Ads API access: enable the API and obtain the appropriate API access for the Google Cloud project that owns `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. API access levels are project-scoped; the active API does not use a developer-token environment variable.
 - Platform MCC OAuth uses a separate callback: `http://localhost:5000/api/auth/google/platform/callback`. The platform refresh token is stored encrypted in MongoDB; never put it in `.env`.
 
 - `GOOGLE_ADS_CUSTOMER_ID`: Google Ads customer ID used for campaign/report requests.
@@ -1253,7 +1252,7 @@ Google Ads REST URL
 Headers
       |
       +--> Authorization: Bearer <access_token>
-      +--> developer-token: <developer_token>
+      +--> OAuth Bearer token + Cloud-project API access
       |
       v
 JSON body

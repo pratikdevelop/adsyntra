@@ -13,9 +13,202 @@ export type CampaignTemplateIndustry =
   | "REAL_ESTATE"
   | "SAAS"
   | "HOSPITALITY"
-  | "GENERAL";
+  | "GENERAL"
+  | "DIGITAL_MARKETING"
+  | "HR_SERVICES"
+  | "TRANSLATION"
+  | "ARCHITECTURE"
+  | "CONSTRUCTION"
+  | "HEALTHCARE"
+  | "LEGAL_SERVICES"
+  | "TRAVEL"
+  | "FASHION"
+  | "FOOD_AND_BEVERAGE"
+  | "BEAUTY"
+  | "SPORTS"
+  | "ENTERTAINMENT"
+  | "TECHNOLOGY"
+  | "FINANCIAL_SERVICES"
+  | "AUTOMOTIVE"
+  | "HOME_SERVICES"
+  | "PET_CARE"
+  | "LOGISTICS"
+  | "MANUFACTURING"
+  | "ENERGY"
+  | "AGRICULTURE"
+  | "TELECOMMUNICATIONS"
+  | "OTHER";
+
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
+export type CampaignTemplateVerticalId =
+  | "APPAREL_FASHION"
+  | "ECOMMERCE_GENERAL"
+  | "LOCAL_SERVICES"
+  | "HEALTHCARE"
+  | "BEAUTY_FITNESS"
+  | "EDUCATION"
+  | "REAL_ESTATE"
+  | "SAAS"
+  | "HOSPITALITY"
+  | "GENERAL_FALLBACK";
+export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
+
+export interface CampaignTemplateMessageAngle {
+  id: string;
+  label: string;
+  angle: string;
+  proofRequired: string[];
+}
+
+export interface CampaignTemplateAudienceSegment {
+  id: string;
+  label: string;
+  intent: string;
+  rationale: string;
+  exclusionsToConsider: string[];
+}
+
+export type GoogleKeywordMatchType = "BROAD" | "PHRASE" | "EXACT";
+
+export interface CampaignTemplateGoogleAdGroupPlan {
+  id: string;
+  name: string;
+  purpose: string;
+  rationale: string;
+  keywordThemes: string[];
+  /** Planning themes only; never copied into active provider targeting automatically. */
+  keywordThemesRecommendationOnly: true;
+  negativeKeywordThemes?: string[];
+  negativeKeywordRationale?: string;
+  /** Available match types are guidance; the advertiser chooses the applied type. */
+  matchTypeOptions?: GoogleKeywordMatchType[];
+  suggestedMatchType?: GoogleKeywordMatchType;
+  adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
+}
+
+export type CampaignTemplatePlaceholderInputKey =
+  | "businessName" | "industry" | "location" | "serviceAreas"
+  | "productOrService" | "targetCustomer" | "differentiator" | "workflow" | "offer";
+export interface CampaignTemplatePlaceholderInput {
+  token: string;
+  inputKey: CampaignTemplatePlaceholderInputKey;
+  inputLabel: string;
+  setupRequirementId: string;
+}
+
+export interface CampaignTemplateMarketingPlaybook {
+  schemaVersion: 1 | 2;
+  version?: string;
+  lifecycleStatus?: "ACTIVE" | "DEPRECATED";
+  subIndustry?: string;
+  supportedObjectives?: CampaignTemplateObjective[];
+  verticalId: CampaignTemplateVerticalId;
+  useCaseId: string;
+  useCaseLabel: string;
+  businessFit: {
+    summary: string;
+    productCategories: string[];
+    businessModels: string[];
+    notSuitableFor: string[];
+  };
+  strategy: {
+    businessProblem: string;
+    funnelStage: CampaignTemplateFunnelStage;
+    primaryAction: string;
+    whyThisFits: string;
+    whenToUse: string[];
+    whenNotToUse: string[];
+    messageAngles: CampaignTemplateMessageAngle[];
+  };
+  audienceSegments: CampaignTemplateAudienceSegment[];
+  providerPlans: {
+    googleAds?: {
+      availability: "SUPPORTED";
+      campaignType: string;
+      performanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
+      destinationIntent: string;
+      prerequisites: string[];
+      adGroups?: CampaignTemplateGoogleAdGroupPlan[];
+      assetGroup?: {
+        name: string;
+        purpose: string;
+        rationale: string;
+        searchThemeSuggestions: string[];
+      };
+    };
+    metaAds?: {
+      availability: "SUPPORTED" | "PREVIEW_ONLY" | "UNSUPPORTED";
+      objective: CampaignTemplateObjective;
+      optimizationGoal: string;
+      /** Destination used by the current template handoff when it is supported. */
+      destinationType?: "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP";
+      /** Formats that the current end-to-end provider workflow can launch from this template. */
+      supportedCreativeFormats?: CampaignCreativeFormat[];
+      /** Formats that may be planned or previewed but are not enabled for live launch from this template. */
+      previewOnlyCreativeFormats?: CampaignCreativeFormat[];
+      /** Full provider-native format requirements, split by launch support for accurate preview. */
+      supportedCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      previewOnlyCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      rationale: string;
+      destinationIntent: string;
+      prerequisites: string[];
+      limitation?: string;
+    };
+  };
+  creativePlan: {
+    concept: string;
+    copyApproach: string;
+    formatRecommendations: string[];
+    requiredAssets: string[];
+    destinationIntent: string;
+  };
+  setupRequirements: Array<{
+    id: string;
+    label: string;
+    whyNeeded: string;
+    requiredBeforeLaunch: boolean;
+    inputType: "ADVERTISER_INPUT" | "ACCOUNT_RESOURCE" | "OPTIONAL_CONFIRMATION";
+  }>;
+  /** Explicit mapping for every bracket token used in active playbook content. */
+  placeholderInputs?: CampaignTemplatePlaceholderInput[];
+  /** Actionable advertiser summary: when this template is the strongest fit. */
+  bestFor?: string[];
+  /** Actionable boundaries: when to pick a different workflow or objective. */
+  avoidIf?: string[];
+  /** Concrete items the advertiser must supply or verify before going live. */
+  mustCustomize?: string[];
+  /** Optional Google Search / PMax sitelink and callout copy starters. */
+  googleAssetsStarter?: {
+    sitelinks: Array<{ text: string; description?: string }>;
+    callouts: string[];
+  };
+  /** Optional Meta Feed short-hook and long-form primary text variations. */
+  metaCopyVariants?: Array<{
+    label: string;
+    primaryText: string;
+    headline: string;
+    angle: string;
+  }>;
+  /** Creative production specifications per ratio (no invented asset IDs). */
+  aspectRatioBriefs?: Array<{
+    ratio: "1:1" | "4:5" | "9:16" | "1.91:1";
+    placements: string;
+    guidance: string;
+  }>;
+  /** Safe, currency-aware starter bidding & daily budget guidance. */
+  budgetAndBiddingStarter?: {
+    googleBidding: string;
+    metaBidStrategy: string;
+    budgetNote: string;
+    policyNote?: string;
+  };
+  measurement: {
+    primaryOutcome: string;
+    supportingMetrics: string[];
+    trackingRequirements: string[];
+  };
+}
 
 export type GoogleAdsPlacementSuggestion =
   | "GOOGLE_SEARCH_NETWORK"
@@ -245,11 +438,34 @@ export interface GoogleCampaignAdTemplate {
   creativeFormats: CampaignCreativeFormatTemplate[];
 }
 
+export interface CampaignTemplateKeywordRequirement {
+  id: string;
+  kind: "KEYWORDS";
+  positiveThemes: string[];
+  negativeThemes: string[];
+  matchTypeOptions: GoogleKeywordMatchType[];
+  suggestedMatchType: GoogleKeywordMatchType;
+  recommendationOnly: true;
+  requiresAdvertiserReview: true;
+  rationale: string;
+}
+
 export interface GoogleAdGroupTemplate {
   id: string;
   name: string;
   description: string;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
+  /** Playbook rationale. Keyword themes remain recommendation-only. */
+  strategy?: {
+    purpose: string;
+    rationale: string;
+    keywordThemes: string[];
+    negativeKeywordThemes?: string[];
+    negativeKeywordRationale?: string;
+    recommendationOnly: true;
+  };
+  /** Present for Google Search only; never an active targeting payload. */
+  keywordRequirements?: CampaignTemplateKeywordRequirement[];
   ads: GoogleCampaignAdTemplate[];
 }
 
@@ -260,7 +476,9 @@ export interface GooglePerformanceMaxAssetGroupTemplate {
   longHeadlines: string[];
   descriptions: string[];
   businessName: string;
+  /** Performance Max search themes are not Search keywords and remain suggestions. */
   searchThemes: string[];
+  searchThemesRecommendationOnly?: true;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
   mediaRequirements: Array<{
     kind: "LANDSCAPE_IMAGE" | "SQUARE_IMAGE" | "PORTRAIT_IMAGE" | "LOGO";
@@ -326,7 +544,7 @@ export interface CampaignStarterTemplate {
   objective: CampaignTemplateObjective;
   providers: CampaignTemplateProvider[];
   googleCampaignType: string;
-  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS";
+  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
   metaOptimizationGoal: string;
   tags: string[];
   googleHeadlines: string[];
@@ -336,5 +554,9 @@ export interface CampaignStarterTemplate {
   metaHeadline: string;
   metaDescription: string;
   creative: CampaignCreativeBlueprint;
+  version: string;
+  lifecycleStatus: "ACTIVE" | "DEPRECATED";
+  /** Strategy-first playbook metadata. Optional only for deprecated legacy drafts. */
+  marketingPlaybook?: CampaignTemplateMarketingPlaybook;
   hierarchy: CampaignTemplateHierarchy;
 }

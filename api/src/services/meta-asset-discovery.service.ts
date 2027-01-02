@@ -242,6 +242,11 @@ const PERMISSION_DEFINITIONS = [
     purpose: "Discover Facebook Pages the connected user can access.",
   },
   {
+    name: "pages_manage_ads",
+    label: "Page ads management",
+    purpose: "Create and manage ads using a Facebook Page identity, including Lead Ads where this permission is required.",
+  },
+  {
     name: "pages_read_engagement",
     label: "Pages read engagement",
     purpose: "Read additional Page information and engagement-related metadata where allowed.",

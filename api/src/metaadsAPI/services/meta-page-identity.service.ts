@@ -1,4 +1,5 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 
 export interface MetaInstagramIdentity {
     id: string;
@@ -49,17 +50,14 @@ export class MetaPageIdentityLookupError extends Error {
 }
 
 function getMetaApiVersion(): string {
-    const version =
-        process.env.META_ADS_API_VERSION?.trim() || "v27.0";
-
-    if (!/^v\d+\.\d+$/.test(version)) {
+    try {
+        return getMetaGraphApiVersion();
+    } catch {
         throw new MetaPageIdentityLookupError(
-            "Invalid META_ADS_API_VERSION configuration.",
+            "Invalid Meta Graph API version configuration.",
             500,
         );
     }
-
-    return version;
 }
 
 export async function listMetaFacebookPages(

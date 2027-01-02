@@ -54,6 +54,8 @@ export interface CapabilityOption {
 export interface CampaignCapabilityDefinition {
   /** Stable internal identifier. Never send this ID to a provider API. */
   id: string;
+  /** Live-account QA result; null means this source workflow has not been live-verified. */
+  liveVerified: boolean | null;
   provider: CampaignProvider;
   label: string;
   /** Value currently used by AdSyntra's campaign builder. */

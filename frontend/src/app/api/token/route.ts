@@ -1,6 +1,5 @@
-import { NextResponse } from "next/server";
-import axios from "axios";
 import { auth } from "@clerk/nextjs/server";
+import { getSafeProxyError, logSafeProxyFailure, privateNoStoreJson } from "@/lib/api-proxy-response";
 
 
 export async function GET(request: Request) {
@@ -8,7 +7,7 @@ export async function GET(request: Request) {
         const { userId, getToken } = await auth();
 
         if (!userId) {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 { success: false, message: "Authentication required." },
                 { status: 401 }
             );
@@ -17,7 +16,7 @@ export async function GET(request: Request) {
         const token = await getToken();
 
         if (!token) {
-            return NextResponse.json(
+            return privateNoStoreJson(
                 {
                     success: false,
                     message: "Unable to retrieve authentication token.",
@@ -28,22 +27,17 @@ export async function GET(request: Request) {
 
 
 
-        return NextResponse.json({
-            token, userId
-        });
-    } catch (error) {
-
-        console.error("Token Fetch API Failed:", error);
-
-        return NextResponse.json(
-            {
-                success: false,
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Internal server error",
-            },
-            { status: 500 }
+        return privateNoStoreJson(
+            { token, userId },
+            { headers: { "Cache-Control": "private, no-store" } }
         );
+    } catch (error) {
+        const safeError = getSafeProxyError(
+            error,
+            "Unable to retrieve your authentication token.",
+            "Authentication token retrieval timed out.",
+        );
+        logSafeProxyFailure("Token fetch route failed.", error, safeError.status);
+        return privateNoStoreJson(safeError.body, { status: safeError.status });
     }
 }

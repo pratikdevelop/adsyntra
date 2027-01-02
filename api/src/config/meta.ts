@@ -47,9 +47,28 @@ export function getMetaProvisioningFeatureFlags(
   };
 }
 
-export function getMetaOAuthConfig(): MetaOAuthConfig {
+/**
+ * One API-version source for the production Meta Graph/Marketing API flow.
+ * META_GRAPH_API_VERSION is canonical; META_ADS_API_VERSION remains a
+ * backwards-compatible fallback for older deployments.
+ */
+export function getMetaGraphApiVersion(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
   const graphApiVersion =
-    process.env.META_GRAPH_API_VERSION?.trim() || "v26.0";
+    env.META_GRAPH_API_VERSION?.trim() ||
+    env.META_ADS_API_VERSION?.trim() ||
+    "v26.0";
+
+  if (!/^v\d+\.\d+$/.test(graphApiVersion)) {
+    throw new Error("META_GRAPH_API_VERSION must look like v26.0.");
+  }
+
+  return graphApiVersion;
+}
+
+export function getMetaOAuthConfig(): MetaOAuthConfig {
+  const graphApiVersion = getMetaGraphApiVersion();
 
   if (!/^v\d+\.\d+$/.test(graphApiVersion)) {
     throw new Error("META_GRAPH_API_VERSION must look like v26.0");

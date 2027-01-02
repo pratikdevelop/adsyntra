@@ -3,13 +3,13 @@ import type {
     CampaignCreativeCapability,
     CreativeAssetSelection,
     LibraryAsset,
-} from "./interfaces";
+} from "../interfaces/campaign-creation.interface";
 
 import type {
     CampaignExecutionMode,
     CreativeMediaType,
     CreativeTextField,
-} from "./type";
+} from "../types/campaign-creation.type";
 
 /* -------------------------------------------------------------------------- */
 /* Validation contracts                                                       */
@@ -704,13 +704,15 @@ export function validateCampaignCreative(
             }
         }
 
-        // Formats requiring the same aspect ratio across all cards.
-        if (
-            requirement.ordered &&
-            requirement.allowedAspectRatios?.length === 1
-        ) {
-            // A single allowed ratio already enforces this through
-            // the individual asset validation above.
+        const selectedAssetIds = validSelections.map(({ asset }) => asset.id);
+        if (requirement.ordered && new Set(selectedAssetIds).size !== selectedAssetIds.length) {
+            addIssue(
+                issues,
+                "ERROR",
+                "DUPLICATE_ASSET_SELECTION",
+                `${requirement.role} cards cannot reuse the same media asset multiple times.`,
+                requirement.id,
+            );
         }
     }
 

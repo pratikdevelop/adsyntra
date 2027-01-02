@@ -10,7 +10,26 @@ export type UserDefaultDateRange = "7d" | "30d" | "90d";
 export type UserDefaultProvider = "googleAds" | "metaAds" | "lastUsed";
 export type UserDefaultLandingPage = "overview" | "campaigns";
 
+export interface CampaignTemplateFinderPersonalization {
+    productOrService: string;
+    targetCustomer: string;
+    differentiator: string;
+    workflow: string;
+    offer: string;
+    locationOverride: string;
+}
+
+export interface CampaignTemplateFinderContext {
+    businessName: string;
+    businessDescription: string;
+    websiteUrl: string;
+    personalization: CampaignTemplateFinderPersonalization;
+}
+
 export interface UserPreferences {
+    /** Saved, user-entered Template Finder context; separate from verified onboarding Business Profile data. */
+    campaignTemplateFinder?: CampaignTemplateFinderContext;
+
     /** Legacy preference fields are retained for existing API consumers. */
     timezone?: string;
     currency?: string;
@@ -106,6 +125,20 @@ const userSchema = new Schema<User>(
         },
 
         preferences: {
+            campaignTemplateFinder: {
+                businessName: { type: String, trim: true, maxlength: 160 },
+                businessDescription: { type: String, trim: true, maxlength: 2000 },
+                websiteUrl: { type: String, trim: true, maxlength: 2048 },
+                personalization: {
+                    productOrService: { type: String, trim: true, maxlength: 180 },
+                    targetCustomer: { type: String, trim: true, maxlength: 180 },
+                    differentiator: { type: String, trim: true, maxlength: 180 },
+                    workflow: { type: String, trim: true, maxlength: 180 },
+                    offer: { type: String, trim: true, maxlength: 160 },
+                    locationOverride: { type: String, trim: true, maxlength: 160 },
+                },
+            },
+
             // Keep these legacy paths intact for compatibility.
             timezone: { type: String, trim: true, maxlength: 100 },
             currency: { type: String, trim: true, uppercase: true, minlength: 3, maxlength: 3 },

@@ -13,9 +13,114 @@ export type CampaignTemplateIndustry =
   | "REAL_ESTATE"
   | "SAAS"
   | "HOSPITALITY"
-  | "GENERAL";
+  | "HEALTHCARE"
+  | "BEAUTY"
+  | "SPORTS"
+  | "FOOD_AND_BEVERAGE"
+  | "TRAVEL"
+  | "AUTOMOTIVE"
+  | "HOME_SERVICES"
+  | "FINANCIAL_SERVICES"
+  | "LEGAL_SERVICES"
+  | "PET_CARE"
+  | "GENERAL"
+  | "OTHER";
 
 export type CampaignTemplateProvider = "googleAds" | "metaAds";
+export type CampaignTemplateVerticalId =
+  | "APPAREL_FASHION"
+  | "ECOMMERCE_GENERAL"
+  | "LOCAL_SERVICES"
+  | "HEALTHCARE"
+  | "BEAUTY_FITNESS"
+  | "EDUCATION"
+  | "REAL_ESTATE"
+  | "SAAS"
+  | "HOSPITALITY"
+  | "GENERAL_FALLBACK";
+export type CampaignTemplateFunnelStage = "DISCOVERY" | "CONSIDERATION" | "CONVERSION";
+export interface CampaignTemplateMessageAngle { id: string; label: string; angle: string; proofRequired: string[]; }
+export interface CampaignTemplateAudienceSegment { id: string; label: string; intent: string; rationale: string; exclusionsToConsider: string[]; }
+export type GoogleKeywordMatchType = "BROAD" | "PHRASE" | "EXACT";
+
+export interface CampaignTemplateGoogleAdGroupPlan {
+  id: string; name: string; purpose: string; rationale: string; keywordThemes: string[];
+  keywordThemesRecommendationOnly: true; negativeKeywordThemes?: string[]; negativeKeywordRationale?: string;
+  matchTypeOptions?: GoogleKeywordMatchType[]; suggestedMatchType?: GoogleKeywordMatchType;
+  adVariantMode: "SINGLE_AD" | "COPY_VARIANTS";
+}
+export type CampaignTemplatePlaceholderInputKey =
+  | "businessName" | "industry" | "location" | "serviceAreas"
+  | "productOrService" | "targetCustomer" | "differentiator" | "workflow" | "offer";
+export interface CampaignTemplatePlaceholderInput {
+  token: string;
+  inputKey: CampaignTemplatePlaceholderInputKey;
+  inputLabel: string;
+  setupRequirementId: string;
+}
+export interface CampaignTemplateMarketingPlaybook {
+  schemaVersion: 1 | 2;
+  version?: string; lifecycleStatus?: "ACTIVE" | "DEPRECATED"; subIndustry?: string;
+  supportedObjectives?: CampaignTemplateObjective[];
+  verticalId: CampaignTemplateVerticalId;
+  useCaseId: string;
+  useCaseLabel: string;
+  businessFit: { summary: string; productCategories: string[]; businessModels: string[]; notSuitableFor: string[] };
+  strategy: {
+    businessProblem: string; funnelStage: CampaignTemplateFunnelStage; primaryAction: string;
+    whyThisFits: string; whenToUse: string[]; whenNotToUse: string[]; messageAngles: CampaignTemplateMessageAngle[];
+  };
+  audienceSegments: CampaignTemplateAudienceSegment[];
+  providerPlans: {
+    googleAds?: {
+      availability: "SUPPORTED"; campaignType: string;
+      performanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
+      destinationIntent: string; prerequisites: string[]; adGroups?: CampaignTemplateGoogleAdGroupPlan[];
+      assetGroup?: { name: string; purpose: string; rationale: string; searchThemeSuggestions: string[] };
+    };
+    metaAds?: {
+      availability: "SUPPORTED" | "PREVIEW_ONLY" | "UNSUPPORTED";
+      objective: CampaignTemplateObjective; optimizationGoal: string;
+      destinationType?: "WEBSITE" | "INSTANT_FORM" | "MESSAGING" | "APP";
+      supportedCreativeFormats?: CampaignCreativeFormat[];
+      previewOnlyCreativeFormats?: CampaignCreativeFormat[];
+      supportedCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      previewOnlyCreativeFormatDetails?: CampaignCreativeFormatTemplate[];
+      rationale: string; destinationIntent: string; prerequisites: string[]; limitation?: string;
+    };
+  };
+  creativePlan: { concept: string; copyApproach: string; formatRecommendations: string[]; requiredAssets: string[]; destinationIntent: string };
+  setupRequirements: Array<{
+    id: string; label: string; whyNeeded: string; requiredBeforeLaunch: boolean;
+    inputType: "ADVERTISER_INPUT" | "ACCOUNT_RESOURCE" | "OPTIONAL_CONFIRMATION";
+  }>;
+  placeholderInputs?: CampaignTemplatePlaceholderInput[];
+  bestFor?: string[];
+  avoidIf?: string[];
+  mustCustomize?: string[];
+  googleAssetsStarter?: {
+    sitelinks: Array<{ text: string; description?: string }>;
+    callouts: string[];
+  };
+  metaCopyVariants?: Array<{
+    label: string;
+    primaryText: string;
+    headline: string;
+    angle: string;
+  }>;
+  aspectRatioBriefs?: Array<{
+    ratio: "1:1" | "4:5" | "9:16" | "1.91:1";
+    placements: string;
+    guidance: string;
+  }>;
+  budgetAndBiddingStarter?: {
+    googleBidding: string;
+    metaBidStrategy: string;
+    budgetNote: string;
+    policyNote?: string;
+  };
+  measurement: { primaryOutcome: string; supportingMetrics: string[]; trackingRequirements: string[] };
+}
 
 export type GoogleAdsPlacementSuggestion =
   | "GOOGLE_SEARCH_NETWORK"
@@ -246,11 +351,25 @@ export interface GoogleCampaignAdTemplate {
   creativeFormats: CampaignCreativeFormatTemplate[];
 }
 
+export interface CampaignTemplateKeywordRequirement {
+  id: string;
+  kind: "KEYWORDS";
+  positiveThemes: string[];
+  negativeThemes: string[];
+  matchTypeOptions: GoogleKeywordMatchType[];
+  suggestedMatchType: GoogleKeywordMatchType;
+  recommendationOnly: true;
+  requiresAdvertiserReview: true;
+  rationale: string;
+}
+
 export interface GoogleAdGroupTemplate {
   id: string;
   name: string;
   description: string;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
+  strategy?: { purpose: string; rationale: string; keywordThemes: string[]; negativeKeywordThemes?: string[]; negativeKeywordRationale?: string; recommendationOnly: true };
+  keywordRequirements?: CampaignTemplateKeywordRequirement[];
   ads: GoogleCampaignAdTemplate[];
 }
 
@@ -262,6 +381,7 @@ export interface GooglePerformanceMaxAssetGroupTemplate {
   descriptions: string[];
   businessName: string;
   searchThemes: string[];
+  searchThemesRecommendationOnly?: true;
   targetingSuggestions: GoogleAdsTargetingSuggestions;
   mediaRequirements: Array<{
     kind: "LANDSCAPE_IMAGE" | "SQUARE_IMAGE" | "PORTRAIT_IMAGE" | "LOGO";
@@ -327,7 +447,7 @@ export interface CampaignStarterTemplate {
   objective: CampaignTemplateObjective;
   providers: CampaignTemplateProvider[];
   googleCampaignType: string;
-  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS";
+  googlePerformanceGoal: "CONVERSIONS" | "CLICKS" | "IMPRESSIONS" | "CONVERSION_VALUE";
   metaOptimizationGoal: string;
   tags: string[];
   googleHeadlines: string[];
@@ -337,6 +457,9 @@ export interface CampaignStarterTemplate {
   metaHeadline: string;
   metaDescription: string;
   creative: CampaignCreativeBlueprint;
+  version: string;
+  lifecycleStatus: "ACTIVE" | "DEPRECATED";
+  marketingPlaybook?: CampaignTemplateMarketingPlaybook;
   hierarchy: CampaignTemplateHierarchy;
 }
 
@@ -363,18 +486,49 @@ export interface CampaignTemplatePersonalizationData {
     workflow?: string;
     offer?: string;
   };
+  /**
+   * Where AI-assisted values came from, keyed by field. Only fields the advertiser
+   * accepted from an AI suggestion appear here; manually typed fields never do.
+   */
+  provenance?: CampaignTemplatePersonalizationProvenance;
 }
 
-export interface CampaignTemplateHandoffPayload {
-  version: 1;
+interface CampaignTemplateHandoffPayloadBase {
   templateId: string;
   templateName: string;
   hierarchy: CampaignTemplateHierarchy;
   creativeFormats: CampaignCreativeFormatSummary[];
-  /** Optional to keep older session-storage handoffs backward compatible. */
   personalization?: CampaignTemplatePersonalizationData;
-  /** Builder prefill fields stay in session storage instead of inflating the URL. */
   builderParams?: Record<string, string>;
+}
+
+export type CampaignTemplateHandoffPayload =
+  | (CampaignTemplateHandoffPayloadBase & {
+      version: 1;
+      marketingPlaybook?: CampaignTemplateMarketingPlaybook;
+    })
+  | (CampaignTemplateHandoffPayloadBase & {
+      version: 2;
+      marketingPlaybook: CampaignTemplateMarketingPlaybook & {
+        schemaVersion: 2;
+        version: string;
+        lifecycleStatus: "ACTIVE" | "DEPRECATED";
+        subIndustry: string;
+        supportedObjectives: CampaignTemplateObjective[];
+      };
+    });
+
+
+export type CampaignTemplateRecommendationSource = "AI_ASSISTED" | "KEYWORD_RULES";
+
+export interface CampaignTemplateRecommendation {
+  templateId: string;
+  rank: number;
+  source: CampaignTemplateRecommendationSource;
+  fitReason: string;
+  matchedSignals: string[];
+  requiredInputs: string[];
+  provenance: string[];
 }
 
 export interface CampaignTemplateSearchResult {
@@ -382,7 +536,9 @@ export interface CampaignTemplateSearchResult {
   matching: {
     industry: CampaignTemplateIndustry;
     industryLabel: string;
-    method: "KEYWORD_RULES";
+    verticalId: CampaignTemplateVerticalId | null;
+    method: "KEYWORD_RULES" | "AI_ASSISTED";
+    explanation: string;
   };
   filters: {
     objective: CampaignTemplateObjective | null;
@@ -391,6 +547,7 @@ export interface CampaignTemplateSearchResult {
   };
   totalCount: number;
   templates: CampaignStarterTemplate[];
+  recommendations: CampaignTemplateRecommendation[];
 }
 
 export const CAMPAIGN_TEMPLATE_INDUSTRY_LABELS: Record<CampaignTemplateIndustry, string> = {
@@ -400,5 +557,68 @@ export const CAMPAIGN_TEMPLATE_INDUSTRY_LABELS: Record<CampaignTemplateIndustry,
   REAL_ESTATE: "Real estate",
   SAAS: "Software & SaaS",
   HOSPITALITY: "Hospitality",
+  HEALTHCARE: "Healthcare",
+  BEAUTY: "Beauty & salon",
+  SPORTS: "Fitness & sports",
+  FOOD_AND_BEVERAGE: "Food & beverage",
+  TRAVEL: "Travel",
+  AUTOMOTIVE: "Automotive",
+  HOME_SERVICES: "Home services",
+  FINANCIAL_SERVICES: "Financial services",
+  LEGAL_SERVICES: "Legal services",
+  PET_CARE: "Pet care",
   GENERAL: "All businesses",
+  OTHER: "Other",
 };
+
+
+export type CampaignTemplatePersonalizationField =
+  | "productOrService"
+  | "targetCustomer"
+  | "differentiator"
+  | "workflow"
+  | "offer"
+  | "locationOverride";
+
+export type CampaignTemplatePersonalizationSuggestionStatus =
+  | "PROFILE_INFORMATION"
+  | "WEBSITE_EVIDENCE"
+  | "AI_HYPOTHESIS"
+  | "CONFIRMATION_REQUIRED"
+  | "NOT_FOUND";
+
+export interface CampaignTemplatePersonalizationSuggestionSource {
+  type: "BUSINESS_PROFILE" | "USER_INPUT" | "WEBSITE";
+  title: string | null;
+  url?: string;
+  excerpt: string;
+  retrievedAt: string;
+}
+
+export interface CampaignTemplatePersonalizationSuggestion {
+  field: CampaignTemplatePersonalizationField;
+  suggestedValue: string | null;
+  status: CampaignTemplatePersonalizationSuggestionStatus;
+  explanation: string;
+  sources: CampaignTemplatePersonalizationSuggestionSource[];
+  requiresConfirmation: boolean;
+}
+
+export interface CampaignTemplatePersonalizationSuggestionsResponse {
+  status: "COMPLETE" | "PARTIAL" | "INSUFFICIENT_EVIDENCE";
+  suggestions: CampaignTemplatePersonalizationSuggestion[];
+  limitations: string[];
+}
+
+export type CampaignTemplatePersonalizationProvenanceStatus =
+  | CampaignTemplatePersonalizationSuggestionStatus
+  | "USER_INPUT";
+
+export interface CampaignTemplatePersonalizationProvenanceEntry {
+  status: CampaignTemplatePersonalizationProvenanceStatus;
+  sources: Array<{ title: string | null; url?: string }>;
+}
+
+export type CampaignTemplatePersonalizationProvenance = Partial<
+  Record<CampaignTemplatePersonalizationField, CampaignTemplatePersonalizationProvenanceEntry>
+>;

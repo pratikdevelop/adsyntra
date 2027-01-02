@@ -1,5 +1,8 @@
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
-import { META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
+import { getMetaGraphApiVersion } from "../../config/meta.js";
+import { getAccessiblePageAccessToken } from "./meta-instant-form-lookups.service.js";
+import { evaluateMetaLiveCreationSupport } from "../../campaign-capabilities/campaign-capability.enforcement.js";
+import { META_RESTRICTED_AUDIENCE_CATEGORIES, META_SPECIAL_AD_CATEGORY_COUNTRY_CODES } from "./meta-special-ad-category.constants.js";
 
 export interface MetaAdsCreationContext {
   adAccountId: string;
@@ -227,6 +230,28 @@ export class MetaAdsCampaignCreationError extends Error {
     super(message);
     this.name = "MetaAdsCampaignCreationError";
   }
+}
+
+export function isRetryableMetaAdSetFailure(
+  creationStatus: string | null | undefined,
+  lastError: string | null | undefined,
+  existingCampaignId?: string | null,
+  hasAdSet?: boolean,
+): boolean {
+  const message = String(lastError ?? "");
+  if (creationStatus === "partial") {
+    if (/during ad set/i.test(message)) return true;
+    // A saved Meta Campaign with no saved Ad Set is an unambiguous missing
+    // resource. Never infer this when the resource inventory is unavailable.
+    return Boolean(existingCampaignId?.trim()) && hasAdSet === false;
+  }
+  if (creationStatus !== "needs_attention") return false;
+  if (!/\bobjective is not defined\b/i.test(message)) return false;
+  // The known pre-request ReferenceError is retryable only when it happened
+  // in the Ad Set stage, or when the stored message names no stage at all
+  // (for example a bare "ReferenceError: objective is not defined").
+  const failedStage = /\bduring\s+([a-z][a-z -]*?)\s*:/i.exec(message)?.[1]?.trim().toLowerCase();
+  return failedStage === undefined || failedStage === "ad set";
 }
 
 function toMetaMinorCurrencyUnits(amount: number, currency: string): string {
@@ -642,7 +667,6 @@ const META_PLACEMENT_OPTIONS = {
     "stream",
     "story",
     "explore",
-    "explore_home",
     "reels",
     "profile_feed",
     "ig_search",
@@ -859,19 +883,14 @@ function normalizeAdAccountId(value: string): string {
 }
 
 function getMetaApiVersion(): string {
-  const version =
-    process.env.META_GRAPH_API_VERSION?.trim() ||
-    process.env.META_ADS_API_VERSION?.trim() ||
-    "v26.0";
-
-  if (!/^v\d+\.\d+$/.test(version)) {
+  try {
+    return getMetaGraphApiVersion();
+  } catch {
     throw new MetaAdsCampaignCreationError(
-      "Invalid META_GRAPH_API_VERSION (or legacy META_ADS_API_VERSION). Expected a version such as v26.0.",
+      "Invalid Meta Graph API version configuration.",
       500,
     );
   }
-
-  return version;
 }
 
 export interface MetaAdsBillingCapabilities {
@@ -1258,11 +1277,8 @@ function validateCreateCampaignInput(
     }
   }
 
-  console.log(
-    "Validated Meta Ads Campaign Input:",
-    input,
-    "Normalized:",
-  );
+  // Do not log raw campaign input: it may contain advertiser copy,
+  // destination URLs, audience configuration and provider resource IDs.
 
   // 10. Campaign schedule
   const campaignSchedule = normalizeMetaSchedule(
@@ -1437,7 +1453,20 @@ function normalizeMetaFlexibleSpec(
   });
 }
 
-function normalizeMetaGeoLocations(
+export function getMetaCityRadiusValidationError(radius: unknown, distanceUnit: unknown, fieldName = "City radius"): string | null {
+  if (distanceUnit !== "kilometer" && distanceUnit !== "mile") {
+    return fieldName + " must use kilometer or mile.";
+  }
+  const min = distanceUnit === "mile" ? 10 : 17;
+  const max = distanceUnit === "mile" ? 50 : 80;
+  if (typeof radius !== "number" || !Number.isFinite(radius) || radius < min || radius > max) {
+    return fieldName + " must be between " + min + " and " + max + " " +
+      (distanceUnit === "mile" ? "miles" : "kilometers") + " (Meta city targeting supports 17–80 km or 10–50 miles).";
+  }
+  return null;
+}
+
+export function normalizeMetaGeoLocations(
   // value: MetaGeoLocations | MetaExcludedGeoLocations | undefined,
   value: any,
   fieldName: string,
@@ -1552,16 +1581,14 @@ function normalizeMetaGeoLocations(
         );
       }
 
-      if (
-        hasRadius &&
-        (!Number.isFinite(city.radius) ||
-          city.radius! <= 0 ||
-          !["mile", "kilometer"].includes(city.distance_unit!))
-      ) {
-        throw new MetaAdsCampaignCreationError(
-          "City radius must be positive and use mile or kilometer.",
-          400,
-        );
+      if (hasRadius) {
+        const radiusError = getMetaCityRadiusValidationError(city.radius, city.distance_unit);
+        if (radiusError) {
+          throw new MetaAdsCampaignCreationError(
+            fieldName + ".cities: " + radiusError,
+            400,
+          );
+        }
       }
 
       return {
@@ -1682,6 +1709,38 @@ function normalizeMetaGeoLocations(
     }
 
     normalized.location_types = types;
+  }
+
+  // AdSyntra passes country context returned by Meta's own location search.
+  // This internal metadata is used only for validation and is deliberately not
+  // copied into the provider request below.
+  const rawCountryContexts = value._adSyntraCountryContexts;
+  const countryContextCodes = new Set<string>();
+  if (rawCountryContexts !== undefined) {
+    if (!Array.isArray(rawCountryContexts)) {
+      throw new MetaAdsCampaignCreationError(
+        `${fieldName} contains invalid internal location country context.`,
+        400,
+      );
+    }
+    for (const context of rawCountryContexts) {
+      if (!context || typeof context !== "object" || Array.isArray(context)) continue;
+      const code = String((context as Record<string, unknown>).countryCode ?? "").trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code)) countryContextCodes.add(code);
+    }
+  }
+  const countryWideTargets = new Set<string>(normalized.countries ?? []);
+  const overlappingCountryCodes = [...countryContextCodes].filter((code) => countryWideTargets.has(code));
+  const hasNarrowerTargets = Boolean(
+    normalized.regions?.length ||
+    normalized.cities?.length ||
+    normalized.zips?.length
+  );
+  if (hasNarrowerTargets && overlappingCountryCodes.length > 0) {
+    throw new MetaAdsCampaignCreationError(
+      `${fieldName} overlaps: country-wide target(s) ${overlappingCountryCodes.join(", ")} already include one or more selected regions, cities or postal locations in the same country. Keep either the country-wide target or the narrower locations, not both. Meta rejects overlapping geo targets (1487756).`,
+      400,
+    );
   }
 
   // 8. At least one included geographic selection is required
@@ -2529,16 +2588,8 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  const restrictedCategories = [
-    "HOUSING",
-    "EMPLOYMENT",
-    "CREDIT",
-  ];
-
-  const hasRestrictedCategory = (
-    input.specialAdCategories ?? []
-  ).some((category) =>
-    restrictedCategories.includes(category.toUpperCase()),
+  const hasRestrictedCategory = (input.specialAdCategories ?? []).some((category) =>
+    META_RESTRICTED_AUDIENCE_CATEGORIES.has(category.toUpperCase()),
   );
 
   const hasRelaxableTargeting = Boolean(
@@ -2990,30 +3041,15 @@ export async function createMetaAdsAdSet(
     );
   }
 
-  console.info("[META AD SET REQUEST DIAGNOSTICS]", {
+  console.info("[META AD SET REQUEST]", {
+    provider: "metaAds",
     apiVersion: context.apiVersion,
-    adAccountId: context.adAccountId,
-    campaignId,
-    name,
-
+    mode: input.validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective: input.campaignObjective,
     optimizationGoal,
     billingEvent,
-
-    destinationType:
-      objectiveValidation.destinationType ?? null,
-
+    destinationType: objectiveValidation.destinationType ?? null,
     budgetLevel,
-    bidStrategy: bidStrategy ?? null,
-
-    targeting: normalizedTargeting,
-
-    promotedObject: input.promoted_object ?? null,
-
-    startTime: normalizedSchedule.startTime ?? null,
-    endTime: normalizedSchedule.endTime ?? null,
-
-    dailyBudgetMinorUnits: dailyBudgetMinorUnits ?? null,
-    lifetimeBudgetMinorUnits: lifetimeBudgetMinorUnits ?? null,
   });
   // 11. Call Meta API
   let response: Response;
@@ -3223,6 +3259,31 @@ export async function createMetaAdsAdCreative(
       400,
     );
   }
+  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page Post ID must be a string when supplied explicitly.",
+      400,
+    );
+  }
+  const normalizedExistingPagePostId = typeof input.existingPostId === "string"
+    ? input.existingPostId.trim()
+    : "";
+
+  if (normalizedExistingPagePostId) {
+    const postMatch = /^(\d+)_(\d+)$/.exec(normalizedExistingPagePostId);
+    if (!postMatch) {
+      throw new MetaAdsCampaignCreationError(
+        "Existing post ID must use the PageID_PostID format.",
+        400,
+      );
+    }
+    if (postMatch[1] !== pageId) {
+      throw new MetaAdsCampaignCreationError(
+        "Existing post does not belong to the selected Facebook Page.",
+        400,
+      );
+    }
+  }
 
   // 3. Validate optional Instagram Actor ID
   const instagramActorId = input.instagramActorId?.trim();
@@ -3230,6 +3291,13 @@ export async function createMetaAdsAdCreative(
   if (instagramActorId && !/^\d+$/.test(instagramActorId)) {
     throw new MetaAdsCampaignCreationError(
       "Instagram Actor ID must be numeric.",
+      400,
+    );
+  }
+
+  if (normalizedExistingPagePostId && (creativeFormat !== "SINGLE_IMAGE" || destinationType !== "WEBSITE")) {
+    throw new MetaAdsCampaignCreationError(
+      "Existing Page-post mode currently supports Single Image format with a Website destination.",
       400,
     );
   }
@@ -3275,7 +3343,7 @@ export async function createMetaAdsAdCreative(
       app_destination_page_id: pageId,
       ...(whatsappNumber && { whatsapp_number: whatsappNumber }),
     };
-    if (existingPostId) {
+    if (normalizedExistingPagePostId) {
       throw new MetaAdsCampaignCreationError("Messaging ads must use a new Single Image or Single Video creative; existing Page-post mode is not supported.", 400);
     }
   }
@@ -3285,25 +3353,15 @@ export async function createMetaAdsAdCreative(
   const headline = input.headline?.trim();
   const description = input.description?.trim();
 
-  if (!primaryText || !headline) {
+  if (!normalizedExistingPagePostId && (!primaryText || !headline)) {
     throw new MetaAdsCampaignCreationError(
-      "Primary text and headline are required.",
+      "Primary text and headline are required when creating a new Page post creative.",
       400,
     );
   }
 
-  // 5. Validate image and destination.
-  // Existing Page-post mode is available only when a caller explicitly
-  // supplies an existingPostId. Never silently substitute a demo Page Post.
-  if (input.existingPostId !== undefined && input.existingPostId !== null && typeof input.existingPostId !== "string") {
-    throw new MetaAdsCampaignCreationError(
-      "Existing Page Post ID must be a string when supplied explicitly.",
-      400,
-    );
-  }
-  const existingPostId = typeof input.existingPostId === "string"
-    ? input.existingPostId.trim()
-    : "";
+  // Existing Page-post mode is explicit opt-in. The selected post supplies
+  // its own copy, media, destination and CTA through object_story_id.
   const normalizedCarouselCards = creativeFormat === "CAROUSEL"
     ? normalizeMetaCarouselCards(input.carouselCards)
     : undefined;
@@ -3314,21 +3372,21 @@ export async function createMetaAdsAdCreative(
   let videoThumbnailUrl: string | undefined;
   let destinationUrl: string | undefined;
 
-  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CAROUSEL" || creativeFormat === "CATALOG_TEMPLATE") && existingPostId) {
+  if ((creativeFormat === "SINGLE_VIDEO" || creativeFormat === "CAROUSEL" || creativeFormat === "CATALOG_TEMPLATE") && normalizedExistingPagePostId) {
     throw new MetaAdsCampaignCreationError(
       "Existing Page-post mode cannot be combined with a new Single Video creative.",
       400,
     );
   }
 
-  if (["INSTANT_FORM", "APP_STORE"].includes(destinationType) && existingPostId) {
+  if (["INSTANT_FORM", "APP_STORE"].includes(destinationType) && normalizedExistingPagePostId) {
     throw new MetaAdsCampaignCreationError(
       "Instant Form and App Install ads must use a new destination-specific Ad Creative; existing Page-post mode is not supported.",
       400,
     );
   }
 
-  if (!existingPostId) {
+  if (!normalizedExistingPagePostId) {
     const validationOnlyMode = input.validateOnly ?? true;
     if (creativeFormat === "CATALOG_TEMPLATE") {
       destinationUrl = validateMetaHttpsUrl(input.destinationUrl, "Catalog website destination URL");
@@ -3457,9 +3515,9 @@ export async function createMetaAdsAdCreative(
     form.set("product_set_id", suppliedProductSetId!);
   }
 
-  if (existingPostId) {
+  if (normalizedExistingPagePostId) {
     // Existing Page post creative
-    const match = /^(\d+)_(\d+)$/.exec(existingPostId);
+    const match = /^(\d+)_(\d+)$/.exec(normalizedExistingPagePostId);
 
     if (!match) {
       throw new MetaAdsCampaignCreationError(
@@ -3475,11 +3533,12 @@ export async function createMetaAdsAdCreative(
       );
     }
 
-    form.set("object_story_id", existingPostId);
+    form.set("object_story_id", normalizedExistingPagePostId);
 
-    console.info("[META CREATIVE EXISTING POST MODE]", {
-      pageId,
-      existingPostId,
+    console.info("[META CREATIVE REQUEST]", {
+      provider: "metaAds",
+      format: creativeFormat,
+      mode: "EXISTING_PAGE_POST",
     });
   } else {
     // New unpublished Page post creative
@@ -3883,34 +3942,41 @@ export async function createMetaAdsCampaignForUser(
   const creativeFormat = String(input.creative.format ?? "").trim().toUpperCase();
   const isCatalogDynamicProductAd = creativeFormat === "CATALOG_TEMPLATE";
 
-  // The service layer is a second safety boundary. During this test phase,
-  // live Meta mutations are restricted to the explicitly enabled Catalog DPA
-  // workflow. Validation-only requests remain available without this flag.
+  // The service layer is a second safety boundary. The live matrix and its
+  // default-off format flags remain authoritative at the provider boundary.
   if (!validateOnly) {
-    if (!isCatalogDynamicProductAd) {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Ads creation is currently restricted to Meta Catalog Dynamic Product Ads.",
-        403,
-      );
-    }
-    if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
-      throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
-        403,
-      );
+    if (isCatalogDynamicProductAd) {
+      if (process.env.META_CATALOG_LIVE_CREATION_ENABLED?.trim().toLowerCase() !== "true") {
+        throw new MetaAdsCampaignCreationError(
+          "Live Meta Catalog creation is disabled on the API server. Set META_CATALOG_LIVE_CREATION_ENABLED=true to explicitly enable controlled testing.",
+          403,
+        );
+      }
+    } else {
+      const support = evaluateMetaLiveCreationSupport(input);
+      if (!support.allowed) {
+        throw new MetaAdsCampaignCreationError(
+          support.reason ?? "This Meta Campaign configuration is not enabled for live creation.",
+          403,
+        );
+      }
     }
     if (confirm !== true) {
       throw new MetaAdsCampaignCreationError(
-        "Live Meta Catalog creation requires confirm:true.",
+        "Live Meta Ads creation requires confirm:true.",
         400,
       );
     }
   }
 
-  console.info("[META ADS CAMPAIGN BUNDLE INPUT]", {
-    userId,
-    selectedAccountId,
-    input,
+  // Keep logs operational and low-sensitivity. Never log advertiser copy,
+  // destination URLs, targeting, Page IDs or raw provider request payloads.
+  console.info("[META ADS CAMPAIGN BUNDLE REQUEST]", {
+    provider: "metaAds",
+    mode: validateOnly ? "VALIDATE_ONLY" : "LIVE_CREATE",
+    objective: input.campaign.objective,
+    creativeFormat,
+    destinationType: input.creative.destinationType ?? null,
   });
 
   const budgetLevel = input.campaign.budgetLevel ?? "CAMPAIGN";
@@ -4013,10 +4079,43 @@ export async function createMetaAdsCampaignForUser(
   }
 
   // Resolve credentials only after local configuration and live-mode guards pass.
-  const context = await getMetaAdsCreationContext(
+  // Meta's Lead Ads creation flow requires a Page Access Token for the
+  // Ad Set, Ad Creative and Ad operations. Resolve it from the authenticated
+  // identity and use it only in this in-memory bundle execution context.
+  let context = await getMetaAdsCreationContext(
     userId,
     selectedAccountId,
   );
+  if (input.creative.destinationType === "INSTANT_FORM") {
+    const pageId = input.creative.pageId?.trim() ?? "";
+    if (!/^\d+$/.test(pageId)) {
+      throw new MetaAdsCampaignCreationError(
+        "A numeric Facebook Page ID is required for a Meta Instant Form Lead Ad.",
+        400,
+      );
+    }
+    try {
+      const pageAccessToken = await getAccessiblePageAccessToken(
+        userId,
+        pageId,
+        context.apiVersion,
+      );
+      context = { ...context, accessToken: pageAccessToken };
+    } catch (error) {
+      const record = error && typeof error === "object"
+        ? error as Record<string, unknown>
+        : null;
+      const statusCode = typeof record?.statusCode === "number"
+        ? record.statusCode
+        : 502;
+      throw new MetaAdsCampaignCreationError(
+        error instanceof Error
+          ? error.message
+          : "Unable to resolve a Page Access Token for the selected Meta Lead Ad.",
+        statusCode,
+      );
+    }
+  }
 
   const adSetInput = {
     ...input.adSet,
@@ -4087,6 +4186,16 @@ export async function createMetaAdsCampaignForUser(
   }
 
   // LIVE CREATION FLOW
+  // Preflight the Ad Set locally before creating the Campaign resource. This
+  // catches malformed/overlapping targeting before a partial provider object
+  // can be left behind. createMetaAdsAdSet(validateOnly:true) performs local
+  // validation only and does not send a Graph API mutation.
+  await createMetaAdsAdSet(context, {
+    ...adSetInput,
+    campaignId: "1",
+    validateOnly: true,
+  });
+
   // Every created object remains PAUSED.
   const partialResult: {
     campaign?: MetaAdsCampaignCreationResult;

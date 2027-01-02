@@ -27,8 +27,6 @@ router.get("/access", async (req: Request, res: Response) => {
   }
 
   try {
-    const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
-
     const selectedAccount = await AdAccountModel.findOne({
       userId,
       provider: "googleAds",
@@ -41,7 +39,6 @@ router.get("/access", async (req: Request, res: Response) => {
     const accessToken = await getProviderAccessToken(userId, "googleAds");
     const result = await discoverGoogleAdsAccessReadiness(
       accessToken,
-      developerToken,
       selectedAccount
         ? {
             externalAccountId: selectedAccount.externalAccountId,

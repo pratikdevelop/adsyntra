@@ -20,6 +20,7 @@ import axios, {
   type AxiosError,
   type AxiosInstance,
 } from "axios";
+import { getClientApiBaseUrl } from "@/lib/api-base-url";
 
 /* -------------------------------------------------------------------------- */
 /* Asset types                                                                */
@@ -28,6 +29,7 @@ import axios, {
 export type AssetKind =
   | "IMAGE"
   | "VIDEO"
+  | "AUDIO"
   | "LOGO"
   | "TEXT"
   | "CTA"
@@ -43,6 +45,7 @@ export type AssetOrigin =
   | "META_ADS";
 
 export type AssetProvider = "googleAds" | "metaAds";
+export type AssetReviewStatus = "DRAFT" | "APPROVED" | "REJECTED";
 
 export type GoogleAdsAssetFilter =
   | "ALL"
@@ -199,6 +202,35 @@ export interface ProviderAssetReference {
   syncedAt: string;
 }
 
+export interface AssetCreativeProvenance {
+  generationId?: string | null;
+  capabilityId?: string | null;
+  requirementId?: string | null;
+  targetId?: string | null;
+  role?: string | null;
+  assetIndex?: number | null;
+  campaignType?: string | null;
+  adFormat?: string | null;
+  campaignObjective?: string | null;
+  demandGenFormat?: string | null;
+  creativeKind?: "IMAGE" | "VIDEO" | null;
+  aspectRatio?: string | null;
+  mediaProvider?: string | null;
+  businessName?: string | null;
+  productHint?: string | null;
+  websiteUrl?: string | null;
+  industry?: string | null;
+  businessModel?: string | null;
+  targetAudience?: string | null;
+  differentiator?: string | null;
+  workflow?: string | null;
+  offer?: string | null;
+  keyMessage?: string | null;
+  serviceAreas?: string[];
+  referenceImageUrls?: string[];
+  referenceAssetIds?: string[];
+}
+
 /* -------------------------------------------------------------------------- */
 /* Library asset                                                              */
 /* -------------------------------------------------------------------------- */
@@ -211,6 +243,11 @@ export interface LibraryAsset {
   originalFileName: string | null;
   mimeType: string | null;
   sizeBytes: number | null;
+  durationSeconds: number | null;
+  versionGroupId: string | null;
+  versionNumber: number;
+  replacesAssetId: string | null;
+  creativeProvenance: AssetCreativeProvenance | null;
 
   width: number | null;
   height: number | null;
@@ -219,6 +256,9 @@ export interface LibraryAsset {
   textContent: string | null;
 
   origin: AssetOrigin;
+  reviewStatus: AssetReviewStatus;
+  reviewedAt: string | null;
+  reviewedByUserId: string | null;
   prompt: string | null;
 
   platformTargets: AssetProvider[];
@@ -313,10 +353,7 @@ interface ApiErrorPayload {
 /* Axios instance                                                             */
 /* -------------------------------------------------------------------------- */
 
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  "http://localhost:5000"
-).replace(/\/+$/, "");
+const API_BASE_URL = getClientApiBaseUrl();
 
 /**
  * Create a per-request axios instance bound to a Clerk bearer token.
@@ -377,6 +414,10 @@ export async function listAssets(
     origin?: AssetOrigin;
     provider?: AssetProvider;
     providerAccountId?: string;
+    campaignType?: string;
+    adFormat?: string;
+    capabilityId?: string;
+    role?: string;
   } = {},
 ): Promise<AssetListResponse> {
   const client = createClient(token);
@@ -404,6 +445,18 @@ export async function listAssets(
 
   if (options.providerAccountId?.trim()) {
     params.providerAccountId = options.providerAccountId.trim();
+  }
+  if (options.campaignType?.trim()) {
+    params.campaignType = options.campaignType.trim();
+  }
+  if (options.adFormat?.trim()) {
+    params.adFormat = options.adFormat.trim();
+  }
+  if (options.capabilityId?.trim()) {
+    params.capabilityId = options.capabilityId.trim();
+  }
+  if (options.role?.trim()) {
+    params.role = options.role.trim();
   }
 
   try {
@@ -533,17 +586,21 @@ export async function fetchMetaAdsAssets(
 /* -------------------------------------------------------------------------- */
 
 /**
- * Upload an image, logo or video file into AdSyntra-owned storage.
+ * Upload an image, logo, video or audio file into AdSyntra-owned storage.
  */
 export async function uploadAsset(
   token: string,
   input: {
     name: string;
-    kind: "IMAGE" | "VIDEO" | "LOGO";
+    kind: "IMAGE" | "VIDEO" | "LOGO" | "AUDIO";
     file: File;
+    durationSeconds?: number;
+    replacesAssetId?: string;
+    creativeProvenance?: AssetCreativeProvenance;
     origin?: AssetOrigin;
     prompt?: string;
     platformTargets?: AssetProvider[];
+    idempotencyKey?: string;
   },
 ): Promise<AssetMutationResponse> {
   if (!input.file) {
@@ -558,6 +615,19 @@ export async function uploadAsset(
   form.append("name", input.name);
   form.append("kind", input.kind);
   form.append("origin", input.origin ?? "MANUAL");
+  if (input.durationSeconds !== undefined) {
+    form.append("durationSeconds", String(input.durationSeconds));
+  }
+  if (input.replacesAssetId) {
+    form.append("replacesAssetId", input.replacesAssetId);
+  }
+  if (input.creativeProvenance) {
+    form.append("creativeProvenance", JSON.stringify(input.creativeProvenance));
+  }
+
+  if (input.idempotencyKey) {
+    form.append("idempotencyKey", input.idempotencyKey);
+  }
 
   if (input.prompt) {
     form.append("prompt", input.prompt);
@@ -599,6 +669,7 @@ export async function createTextAsset(
     prompt?: string;
     platformTargets?: AssetProvider[];
     googlePack?: GoogleCreativePack | null;
+    idempotencyKey?: string;
   },
 ): Promise<AssetMutationResponse> {
   const client = createClient(token);
@@ -610,6 +681,7 @@ export async function createTextAsset(
     prompt: input.prompt,
     platformTargets: input.platformTargets ?? [],
     googlePack: input.googlePack ?? null,
+    idempotencyKey: input.idempotencyKey,
   };
 
   try {
@@ -618,6 +690,39 @@ export async function createTextAsset(
       body,
     );
 
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/**
+ * Create a standalone Google Ads extension asset (for example, a Callout).
+ */
+export async function createExtensionAsset(
+  token: string,
+  input: {
+    name: string;
+    providerExtension: ProviderExtensionContent;
+    origin?: AssetOrigin;
+    prompt?: string;
+    platformTargets?: AssetProvider[];
+    idempotencyKey?: string;
+  },
+): Promise<AssetMutationResponse> {
+  const client = createClient(token);
+  try {
+    const { data } = await client.post<AssetMutationResponse>(
+      "/api/assets/extension",
+      {
+        name: input.name,
+        providerExtension: input.providerExtension,
+        origin: input.origin ?? "MANUAL",
+        prompt: input.prompt,
+        platformTargets: input.platformTargets ?? ["googleAds"],
+        idempotencyKey: input.idempotencyKey,
+      },
+    );
     return data;
   } catch (error) {
     throw toApiError(error);
@@ -650,6 +755,65 @@ export async function getAsset(
       },
     );
 
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+export async function listAssetVersions(
+  token: string,
+  assetId: string,
+): Promise<{
+  success: boolean;
+  versions: LibraryAsset[];
+}> {
+  const client = createClient(token);
+
+  try {
+    const { data } = await client.get<{
+      success: boolean;
+      versions: LibraryAsset[];
+    }>(
+      `/api/assets/${encodeURIComponent(assetId)}/versions`,
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Asset version history                                                      */
+/* -------------------------------------------------------------------------- */
+
+export async function getAssetVersions(
+  token: string,
+  assetId: string,
+): Promise<{
+  success: boolean;
+  versions: LibraryAsset[];
+}> {
+  const client = createClient(token);
+
+  try {
+    const { data } = await client.get<{
+      success: boolean;
+      versions: LibraryAsset[];
+    }>(
+      `/api/assets/${encodeURIComponent(assetId)}/versions`,
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      },
+    );
     return data;
   } catch (error) {
     throw toApiError(error);
@@ -709,6 +873,28 @@ export async function deleteAsset(
       `/api/assets/${encodeURIComponent(assetId)}`,
     );
 
+    return data;
+  } catch (error) {
+    throw toApiError(error);
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Review AI-generated logo                                                    */
+/* -------------------------------------------------------------------------- */
+
+export async function reviewAsset(
+  token: string,
+  assetId: string,
+  status: Exclude<AssetReviewStatus, "DRAFT">,
+): Promise<AssetMutationResponse> {
+  const client = createClient(token);
+
+  try {
+    const { data } = await client.post<AssetMutationResponse>(
+      `/api/assets/${encodeURIComponent(assetId)}/review`,
+      { status },
+    );
     return data;
   } catch (error) {
     throw toApiError(error);

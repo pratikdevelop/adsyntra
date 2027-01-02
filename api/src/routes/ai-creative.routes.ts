@@ -6,6 +6,11 @@ import { getAuth } from "@clerk/express";
 import {
     generateCreativeVariations,
 } from "../services/ai-creative.service.js";
+import { AssetLibraryServiceError } from "../services/asset-library.service.js";
+import { AiModelError } from "../ai/ai-model.adapter.js";
+import { createPerUserAiLimiter } from "../utils/ai-usage-limits.js";
+import { researchBusinessWebsiteCached } from "../ai-campaign-setup/evidence/cached-website-research.js";
+import { getCreativeCapabilityRegistry } from "../creative-capabilities/creative-capability.registry.js";
 
 import type {
     GenerateCreativeBody,
@@ -98,6 +103,57 @@ function classifyCreativeError(
         error instanceof Error
             ? error.message
             : "An unexpected creative generation error occurred.";
+    const statusCode = error && typeof error === "object" && "statusCode" in error
+        ? Number((error as { statusCode?: unknown }).statusCode)
+        : 0;
+    const providerErrorCode =
+        error && typeof error === "object" && "code" in error && typeof error.code === "string"
+            ? error.code
+            : "";
+    if (
+        statusCode === 503 &&
+        (providerErrorCode === "AI_IMAGE_PROVIDER_TIMEOUT" ||
+            providerErrorCode === "AI_IMAGE_PROVIDER_COOLDOWN" ||
+            providerErrorCode === "AI_IMAGE_PROVIDER_INSUFFICIENT_BALANCE")
+    ) {
+        return {
+            category: "PROVIDER",
+            statusCode: 503,
+            code: providerErrorCode,
+            // These two errors are created locally and contain no provider payload,
+            // prompt, reference URL or credential.
+            message,
+        };
+    }
+    if (
+        error instanceof AiModelError ||
+        statusCode === 429 ||
+        statusCode === 502 ||
+        statusCode === 503 ||
+        statusCode === 504
+    ) {
+        const busy = error instanceof AiModelError && error.code === "BUSY";
+        const rateLimited = statusCode === 429 ||
+            (error instanceof AiModelError && error.code === "RATE_LIMITED");
+        return {
+            category: "PROVIDER",
+            statusCode: rateLimited ? 429 : statusCode || 503,
+            code: rateLimited
+                ? "AI_PROVIDER_RATE_LIMITED"
+                : busy
+                    ? "AI_MODEL_BUSY"
+                    : error instanceof AiModelError
+                        ? `AI_MODEL_${error.code}`
+                        : "AI_PROVIDER_UNAVAILABLE",
+            message: rateLimited
+                ? "AI generation is temporarily rate-limited. Please wait briefly and retry."
+                : busy
+                    ? "AI generation is busy. Please retry shortly."
+                    : statusCode === 504
+                        ? "AI generation took too long. Please retry."
+                        : "AI generation is temporarily unavailable. Please retry.",
+        };
+    }
 
     // Configuration errors originate from the backend environment.
     // They should never be reported as client-side validation errors.
@@ -110,7 +166,16 @@ function classifyCreativeError(
             category: "CONFIGURATION",
             statusCode: 503,
             code: "AI_CREATIVE_CONFIGURATION_ERROR",
-            message,
+            message: "AI creative generation is temporarily unavailable. Please retry shortly.",
+        };
+    }
+
+    if (error instanceof AssetLibraryServiceError) {
+        return {
+            category: "VALIDATION",
+            statusCode: error.statusCode,
+            code: "AI_CREATIVE_REFERENCE_ERROR",
+            message: error.message,
         };
     }
 
@@ -125,17 +190,42 @@ function classifyCreativeError(
         /^Unsupported Google Ads aspect ratio/i,
         /^Unsupported Google Ads campaign type/i,
         /^Unsupported Google Demand Gen format/i,
+        /^Unsupported campaign objective/i,
         /^numberOfVariations must/i,
+        /^copyOptionCount must/i,
         /^Creative style must/i,
         /^Platforms must/i,
         /^One or more selected platforms/i,
         /^Brand website URL must/i,
         /^Only HTTP and HTTPS URLs/i,
+        /^brandContext/i,
+        /^Each saved reference asset ID/i,
+        /^Each brand reference image URL/i,
+        /^Brand reference images must/i,
+        /^Brand colors must/i,
+        /^Select up to 3 total/i,
+        /^Add the business website before/i,
+        /^Only saved image and logo assets/i,
+        /^Review and approve this saved image asset/i,
+        /^Saved visual references must/i,
+        /^Saved reference images must/i,
+        /^The saved reference image file/i,
+        /^One or more selected visual references/i,
+        /^Choose either media-only or copy-only/i,
+        /^Select Image or Video mode/i,
+        /^Video creatives support/i,
+        /^Generate one AI video per request/i,
+        /^Media-only generation is available only/i,
+        /^Video mode can request only/i,
+        /^Switch to Video mode/i,
 
         // Campaign-aware validation
         /^creativeTargets must/i,
         /^assetRequests must/i,
         /^One or more creative targets are invalid/i,
+        /^Invalid template target ID/i,
+        /^Invalid template ad context/i,
+        /^Template ad context does not match/i,
         /^Unsupported AI creative capability/i,
         /^Creative target .* does not match/i,
         /^Select .* in platforms/i,
@@ -143,18 +233,26 @@ function classifyCreativeError(
         /^Invalid provider objective/i,
         /^A generation request can contain at most/i,
         /^creativeTargets are required/i,
+        /^Media asset requests cannot/i,
         /^Image asset requests cannot/i,
         /^One or more asset generation requests are invalid/i,
-        /^Asset request .* references a capability/i,
+        /^Asset request .* references a (capability|template ad target)/i,
         /^Unsupported asset requirement/i,
+        /^.* requires (IMAGE|VIDEO) media generation/i,
         /^Only IMAGE asset generation/i,
         /^Unsupported asset aspect ratio/i,
         /does not support aspect ratio/i,
+        /has an invalid one-based asset index/i,
+        /^A targeted asset regeneration/i,
+        /^targetedAssetRegeneration must/i,
+        /^assetIndexStart is only supported/i,
         /requires between/i,
         /^Duplicate asset request/i,
         /^A single generation request can generate at most/i,
         /requires an asset request for/i,
         /^textOnly must/i,
+        /^mediaOnly must/i,
+        /^includeGoogleExtensions must/i,
         /^Supply a business name before generating an AI logo concept/i,
     ];
 
@@ -209,6 +307,17 @@ function sendCreativeError(
                 : String(error),
     });
 
+    const retryAfterSeconds = error && typeof error === "object" && "retryAfterSeconds" in error
+        ? Number((error as { retryAfterSeconds?: unknown }).retryAfterSeconds)
+        : Number.NaN;
+    if (classified.statusCode === 503 || classified.statusCode === 429) {
+        res.setHeader(
+            "Retry-After",
+            String(Number.isFinite(retryAfterSeconds)
+                ? Math.ceil(retryAfterSeconds)
+                : classified.statusCode === 503 ? 2 : 1),
+        );
+    }
     res.status(classified.statusCode).json({
         success: false,
         code: classified.code,
@@ -233,7 +342,7 @@ function hasValidGeneratedAssets(
             return false;
         }
 
-        return (
+        const hasValidCore =
             typeof asset.id === "string" &&
             typeof asset.generationId === "string" &&
             typeof asset.capabilityId === "string" &&
@@ -241,8 +350,20 @@ function hasValidGeneratedAssets(
             typeof asset.role === "string" &&
             typeof asset.assetIndex === "number" &&
             typeof asset.name === "string" &&
-            typeof asset.media.url === "string"
-        );
+            typeof asset.media.url === "string";
+        if (!hasValidCore) return false;
+
+        const mediaType = asset.mediaType ?? "IMAGE";
+        if (mediaType !== "IMAGE" && mediaType !== "VIDEO") return false;
+        if (mediaType === "VIDEO") {
+            if (!Array.isArray(asset.motionSceneMedia) || asset.motionSceneMedia.length < 1) {
+                return false;
+            }
+            return asset.motionSceneMedia.every((frame: unknown) =>
+                isRecord(frame) && typeof frame.url === "string" && frame.url.length > 0
+            );
+        }
+        return true;
     });
 }
 
@@ -332,12 +453,160 @@ function hasValidVariations(
 
 const router = Router();
 
+const aiCreativeGenerationLimiter = createPerUserAiLimiter({
+    limit: 6,
+    message: "Too many AI creative generation requests. Please wait before retrying.",
+});
+
+const aiWebsiteContextResearchLimiter = createPerUserAiLimiter({
+    limit: 4,
+    message: "Too many website research requests. Please wait before trying again.",
+});
+
+/* -------------------------------------------------------------------------- */
+/* POST /api/ai-creative/website-context                                      */
+/* -------------------------------------------------------------------------- */
+
+router.get(
+    "/capabilities",
+    (req: Request, res: Response): void => {
+        if (!getAuthenticatedUserId(req)) {
+            res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication required.",
+            });
+            return;
+        }
+        res.setHeader("Cache-Control", "private, no-store");
+        res.status(200).json({
+            success: true,
+            data: getCreativeCapabilityRegistry(),
+        });
+    },
+);
+
+router.post(
+    "/website-context",
+    aiWebsiteContextResearchLimiter,
+    async (req: Request, res: Response): Promise<void> => {
+        const userId = getAuthenticatedUserId(req);
+        if (!userId) {
+            res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication required.",
+            });
+            return;
+        }
+
+        const websiteUrl = typeof req.body?.websiteUrl === "string"
+            ? req.body.websiteUrl.trim()
+            : "";
+        if (!websiteUrl || websiteUrl.length > 2048) {
+            res.status(400).json({
+                success: false,
+                code: "WEBSITE_URL_REQUIRED",
+                message: "Enter a website URL of 2,048 characters or fewer.",
+            });
+            return;
+        }
+
+        try {
+            const research = await researchBusinessWebsiteCached({
+                ownerUserId: userId,
+                websiteUrl,
+            });
+            const productMap = new Map<string, {
+                type: string;
+                name: string;
+                description: string | null;
+                url: string | null;
+                price: string | null;
+                currency: string | null;
+                brand: string | null;
+                category: string | null;
+            }>();
+            const imageMap = new Map<string, {
+                url: string;
+                alt: string | null;
+                source: string;
+                pageTitle: string | null;
+            }>();
+            const brandColors: string[] = [];
+
+            for (const page of research.pages) {
+                for (const item of page.structuredItems) {
+                    if (item.name && ["Product", "Service", "SoftwareApplication"].includes(item.type)) {
+                        const key = item.url || `${item.type}:${item.name.toLowerCase()}`;
+                        if (!productMap.has(key)) {
+                            productMap.set(key, {
+                                type: item.type,
+                                name: item.name,
+                                description: item.description,
+                                url: item.url,
+                                price: item.price,
+                                currency: item.currency,
+                                brand: item.brand,
+                                category: item.category,
+                            });
+                        }
+                    }
+                }
+                for (const candidate of page.images ?? []) {
+                    if (!imageMap.has(candidate.url)) {
+                        imageMap.set(candidate.url, {
+                            ...candidate,
+                            pageTitle: page.title,
+                        });
+                    }
+                }
+                for (const color of page.brandColors ?? []) {
+                    if (!brandColors.includes(color)) brandColors.push(color);
+                }
+            }
+
+            const homePage = research.pages.find((page) => page.kind === "WEBSITE_HOME") ?? research.pages[0];
+            const products = [...productMap.values()].slice(0, 20);
+            const imageCandidates = [...imageMap.values()].slice(0, 48);
+            const siteDescription = homePage?.description
+                ?? (homePage?.textExcerpt ? homePage.textExcerpt.slice(0, 700) : null);
+
+            res.status(200).json({
+                success: true,
+                websiteUrl: research.websiteUrl,
+                status: research.status,
+                robots: research.robots,
+                pagesAnalyzed: research.pages.length,
+                siteTitle: homePage?.title ?? null,
+                siteDescription,
+                suggestedProductOrService: products.slice(0, 5)
+                    .map((item) => item.name)
+                    .join(", ") || null,
+                productCandidates: products,
+                imageCandidates,
+                brandColors: brandColors.slice(0, 8),
+                limitations: research.limitations,
+            });
+        } catch (error) {
+            res.status(400).json({
+                success: false,
+                code: "WEBSITE_RESEARCH_FAILED",
+                message: error instanceof Error
+                    ? error.message.slice(0, 300)
+                    : "The website could not be researched safely.",
+            });
+        }
+    },
+);
+
 /* -------------------------------------------------------------------------- */
 /* POST /api/ai-creative/generate                                             */
 /* -------------------------------------------------------------------------- */
 
 router.post(
     "/generate",
+    aiCreativeGenerationLimiter,
     async (
         req: Request,
         res: Response,
@@ -470,6 +739,12 @@ router.post(
                 );
             }
 
+            if (result.failedMediaCount > 0) {
+                messageParts.push(
+                    `${result.failedMediaCount} requested video render(s) failed. Generated ad copy is preserved and can still be saved to the Asset Library.`,
+                );
+            }
+
             // Campaign asset results
             if (result.requestedAssetCount > 0) {
                 if (result.failedAssetCount === 0) {
@@ -513,7 +788,7 @@ router.post(
             }
 
             const containsTextOnlyVariation = result.variations.some(
-                (variation) => !variation.media && !variation.url,
+                (variation) => !variation.media && !variation.url && !variation.mediaGenerationError,
             );
 
             if (containsTextOnlyVariation) {
@@ -543,6 +818,7 @@ router.post(
                 requestedCount: result.requestedCount,
                 generatedCount: result.generatedCount,
                 failedCount: result.failedCount,
+                failedMediaCount: result.failedMediaCount,
 
                 partialSuccess: result.partialSuccess,
 
@@ -562,6 +838,7 @@ router.post(
                 ...(result.brandIdentity
                     ? { brandIdentity: result.brandIdentity }
                     : {}),
+                instructionSummary: result.instructionSummary,
 
                 message,
             };

@@ -15,6 +15,7 @@ export interface CampaignProviderLaunchInput {
 export interface CampaignExecutionOptions {
     validateOnly: boolean;
     confirm: boolean;
+    requestId?: string;
 }
 export interface CreateCampaignRequest {
     name: string;
@@ -25,7 +26,7 @@ export interface CreateCampaignRequest {
     platforms: AdvertisingProvider[];
     providers: Partial<Record<AdvertisingProvider, CampaignProviderLaunchInput>>;
     execution: CampaignExecutionOptions;
-
+    onboardingRunId?: string;
 }
 
 export class CampaignRequestValidationError extends Error {
@@ -134,6 +135,16 @@ export function parseCreateCampaignRequest(
         optionalString(value["websiteUrl"], "websiteUrl", 2048),
     );
     const description = optionalString(value["description"], "description", 5000);
+    const onboardingRunId = optionalString(
+        value["onboardingRunId"],
+        "onboardingRunId",
+        24,
+    );
+    if (onboardingRunId && !/^[a-f\d]{24}$/i.test(onboardingRunId)) {
+        throw new CampaignRequestValidationError(
+            "onboardingRunId must be a valid onboarding run ID.",
+        );
+    }
 
     // ==========================================
     // CAMPAIGN EXECUTION OPTIONS
@@ -164,6 +175,11 @@ export function parseCreateCampaignRequest(
             rawExecution["confirm"] === undefined
                 ? false
                 : rawExecution["confirm"];
+        const requestId = optionalString(
+            rawExecution["requestId"],
+            "execution.requestId",
+            200,
+        );
 
         if (
             typeof validateOnly !== "boolean" ||
@@ -183,6 +199,7 @@ export function parseCreateCampaignRequest(
         execution = {
             validateOnly,
             confirm,
+            ...(requestId ? { requestId } : {}),
         };
     }
 
@@ -289,5 +306,6 @@ export function parseCreateCampaignRequest(
         platforms,
         providers,
         execution,
+        ...(onboardingRunId ? { onboardingRunId } : {}),
     };
 }

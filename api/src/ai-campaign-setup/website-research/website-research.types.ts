@@ -1,4 +1,4 @@
-import type { AiCampaignSetupEvidenceSource } from "../../../../AdSyntra_AI_Campaign_Setup_Phase2/AdSyntra/api/src/ai-campaign-setup/ai-campaign-setup.types.js";
+import type { AiCampaignSetupEvidenceSource } from "../ai-campaign-setup.types.js";
 
 export type WebsiteResearchStatus =
   | "NOT_PROVIDED"
@@ -32,6 +32,13 @@ export interface ExtractedStructuredItem {
   currency: string | null;
   brand: string | null;
   category: string | null;
+  imageUrls?: string[];
+}
+
+export interface WebsiteImageCandidate {
+  url: string;
+  alt: string | null;
+  source: "OPEN_GRAPH" | "IMAGE" | "STRUCTURED_DATA";
 }
 
 export interface WebsiteResearchPage {
@@ -44,6 +51,8 @@ export interface WebsiteResearchPage {
   headings: string[];
   textExcerpt: string;
   structuredItems: ExtractedStructuredItem[];
+  images?: WebsiteImageCandidate[];
+  brandColors?: string[];
 }
 
 export interface WebsiteResearchResult {

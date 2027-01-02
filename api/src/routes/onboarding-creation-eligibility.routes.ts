@@ -91,7 +91,7 @@ function metaExistingAdAccounts(accounts: unknown[]): MetaExistingAdAccount[] {
     const rawStatus = record.accountStatus ?? record.account_status ?? record.status;
     const status = typeof rawStatus === "number" && Number.isInteger(rawStatus)
       ? rawStatus
-      : typeof rawStatus === "string" && /^\\d+$/.test(rawStatus.trim())
+      : typeof rawStatus === "string" && /^\d+$/.test(rawStatus.trim())
         ? Number(rawStatus.trim())
         : null;
     return { name: accountName(account), status };
@@ -161,7 +161,7 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       return res.status(409).json({ success: false, message: "Save your business profile before checking provider account eligibility." });
     }
 
-    const connection = await getUserConnection(userId);
+    const connection = await getUserConnection(userId, { includeTokens: false });
     const providers: Partial<Record<"google" | "meta", ProviderAccountCreationEligibility>> = {};
 
     if (run.selectedProviders.includes("google")) {
@@ -170,7 +170,6 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
       const snapshots = googleAccountSnapshots(accounts);
       const discoveryCompleted = (run.discoveredProviders ?? []).includes("google");
       const manager = snapshots.find(isGoogleManagerCandidate);
-      const developerToken = process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim() || undefined;
       const apiAccessLevel = getGoogleAdsApiAccessLevel();
       let managerValidation: GoogleManagerValidation | null = null;
 
@@ -188,7 +187,6 @@ router.get("/runs/:runId/creation-eligibility", async (req: Request, res: Respon
             const accessToken = await getProviderAccessToken(userId, "googleAds");
             managerValidation = await validateGoogleManagerCanCreateClient({
               accessToken,
-              developerToken,
               managerCustomerId: manager.id,
               apiAccessLevel,
               profile: {

@@ -1,6 +1,7 @@
 # AdSyntra Campaign Capability Registry — Phase 1
 
-**Source snapshot reviewed:** 25 November 2026  
+**Original Phase 1 source snapshot:** 25 November 2026  
+**Current PRA-26 implementation update:** 18 December 2026  
 **Registry version:** 1.0.0  
 **Providers in scope:** Google Ads and Meta Ads
 
@@ -36,14 +37,14 @@ The registry does not create provider campaigns, perform account discovery, or r
 | Google Hotel | Blocked by external prerequisite | Complete Hotel workflow is not connected; Hotel Center link/access is separate and must be verified. |
 | Google App | Not implemented | Store identity validation is present; App Campaign execution is not connected. |
 | Google Classic Video | Read/report only | Current builder explicitly labels the type read/report only; no campaign write workflow is connected. |
-| Meta Campaign | Partial | Campaign → Ad Set → Creative → Ad orchestration exists, but the project backlog records the META-01 hard-coded existing-post fallback and incomplete video/carousel/catalog pipelines. |
+| Meta Campaign | Partial | META-01 existing-post fallback is fixed in source. A guarded live subset now supports new Single Image Website Sales/Traffic and Page-owned Instant Form Leads after account/Page/permission/resource checks and explicit confirmation; created resources remain PAUSED. Video/Carousel remain preview-only, and Catalog DPA retains its separate environment gate. Meta create stays PARTIAL overall. |
 
 General campaign list/read/rename/status/delete actions are represented separately from full provider-native configuration editing. A rename action is not equivalent to an editable campaign configuration flow.
 
 ## Important distinctions
 
 1. `IMPLEMENTED_IN_SOURCE` means the relevant implementation path was found in this ZIP. It is not a claim of successful live provider execution.
-2. `PARTIAL` means part of the feature exists but the end-to-end path has gaps or a known blocker.
+2. `PARTIAL` means only explicitly allowlisted sub-paths may be executable; the full provider capability still has end-to-end gaps. Runtime gates must validate the exact objective, optimization, destination, creative format, account, Page and permission prerequisites.
 3. `NOT_IMPLEMENTED` means a complete AdSyntra workflow was not found in the supplied source snapshot.
 4. `BLOCKED_EXTERNAL` means an account, permission, provider link, website or other external prerequisite is needed in addition to the implementation gap.
 5. `READ_ONLY` means the current product path is for reading/reporting, not creating.
@@ -57,9 +58,12 @@ The existing frontend file:
 
 continues to define creative formats, media requirements and text limits. The new backend registry defines campaign-level operations, provider types, hierarchy, feature status, prerequisites and provider-specific option sets. These are intentionally separate registries with separate purposes.
 
-## Current non-goals
+## Current enforcement
 
-- No campaign creation route is changed to reject or allow operations based on the registry yet.
+- Campaign creation routes and the Meta service-layer boundary consume the capability gate. A `PARTIAL` provider remains blocked by default; Meta has a narrow, configuration-aware exception for new Single Image Website Sales/Traffic and Page-owned Instant Form Lead Ads.
+- Meta live creation requires `confirm:true`; the supported route creates Campaign/Ad Set/Creative/Ad resources in PAUSED state. Video, Carousel and other unlisted Meta objective/destination combinations remain blocked for live creation.
+- Meta Catalog Dynamic Product Ads keep their own `META_CATALOG_LIVE_CREATION_ENABLED=true` server-side gate and Catalog/Product Set compatibility checks.
+- Source code being present is not provider certification. Meta Login for Business scopes, App Review/Advanced Access, selected account/Page/Form/Pixel ownership and a real authorized provider run remain release prerequisites.
 - No existing campaign form option is removed or disabled in this phase.
 - No provider API calls are made by registry endpoints.
 - No database model or campaign persistence schema is changed.

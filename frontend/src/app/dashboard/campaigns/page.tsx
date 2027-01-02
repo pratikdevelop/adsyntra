@@ -1,10 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useMemo, useState, type SyntheticEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type SyntheticEvent,
+} from "react";
 import axios from "axios";
 import {
-  Divider,
   Alert,
   Box,
   Button,
@@ -13,10 +20,16 @@ import {
   Chip,
   CircularProgress,
   Collapse,
+  Divider,
+  GlobalStyles,
   IconButton,
   InputAdornment,
+  Menu,
   MenuItem,
   Paper,
+  Select,
+  Skeleton,
+  Snackbar,
   Stack,
   Table,
   TableBody,
@@ -25,14 +38,35 @@ import {
   TableHead,
   TableRow,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Tooltip,
   Typography,
-  Select,
-  Snackbar,
 } from "@mui/material";
 
+import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
+import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
+import PauseCircleOutlineRoundedIcon from "@mui/icons-material/PauseCircleOutlineRounded";
+import PlayCircleOutlineRoundedIcon from "@mui/icons-material/PlayCircleOutlineRounded";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import InsightsRoundedIcon from "@mui/icons-material/InsightsRounded";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import PriorityHighRoundedIcon from "@mui/icons-material/PriorityHighRounded";
+import LightbulbOutlineRoundedIcon from "@mui/icons-material/LightbulbOutlineRounded";
+import WarningAmberRoundedIcon from "@mui/icons-material/WarningAmberRounded";
+import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
+import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import ExpandLessRoundedIcon from "@mui/icons-material/ExpandLessRounded";
+import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import AddRoundedIcon from "@mui/icons-material/AddRounded";
+
 import { getCampaigns } from "@/lib/campaign-api";
-import CreateCampaignChoiceDialog from "@/features/campaign-template-picker/create-campaign-choice-dialog";
+
+/* ========================================================================== */
+/*  Types                                                                     */
+/* ========================================================================== */
 
 type ProviderKey = "googleAds" | "metaAds";
 type JsonRecord = Record<string, unknown>;
@@ -50,6 +84,12 @@ interface GlobalCampaign {
   createdAt?: string | null;
   updatedAt?: string | null;
   source?: JsonRecord | null;
+  applicationCampaignId?: string | null;
+  providerCreationStatus?: string | null;
+  providerLastError?: string | null;
+  providerResources?: unknown[];
+  providerDeliveryStatus?: string | null;
+  savedOnly?: boolean;
   bidStrategy?: string | null;
   biddingSystemStatus?: string | null;
 }
@@ -82,6 +122,28 @@ interface GlobalCampaignsApiResponse {
   message?: string;
   providers?: Partial<Record<ProviderKey, ProviderResult>>;
   campaigns?: GlobalCampaign[];
+  savedCampaigns?: Array<{
+    _id?: string;
+    id?: string;
+    name?: string;
+    businessName?: string;
+    websiteUrl?: string | null;
+    description?: string | null;
+    objective?: string;
+    createdAt?: string;
+    updatedAt?: string;
+    providers?: Partial<Record<ProviderKey, {
+      accountId?: string;
+      providerCampaignId?: string | null;
+      creationStatus?: string;
+      deliveryStatus?: string;
+      providerObjective?: string;
+      providerCampaignType?: string;
+      lastError?: string | null;
+      resources?: unknown[];
+      configuration?: JsonRecord;
+    }>>;
+  }>;
   stats?: {
     total?: number;
     providersSucceeded?: number;
@@ -97,6 +159,10 @@ interface CampaignsPageProps {
 
 const DEFAULT_DESCRIPTION =
   "View Google Ads and Meta Ads campaigns together in one table.";
+
+/* ========================================================================== */
+/*  Helpers — preserved from original                                         */
+/* ========================================================================== */
 
 function asRecord(value: unknown): JsonRecord | null {
   return value !== null && typeof value === "object"
@@ -119,11 +185,10 @@ function extractProviderCampaigns(
   }
   return [];
 }
+
 function firstString(...values: unknown[]): string | null {
   for (const value of values) {
-    if (typeof value === "string" && value.trim()) {
-      return value.trim();
-    }
+    if (typeof value === "string" && value.trim()) return value.trim();
   }
   return null;
 }
@@ -137,8 +202,7 @@ function normalizeProviderCampaign(
   const rawSource = asRecord(raw.source);
   const source = rawSource ?? raw;
   const nestedRaw = asRecord(raw.raw);
-  const nestedCampaign =
-    asRecord(raw.campaign) ?? asRecord(nestedRaw?.campaign);
+  const nestedCampaign = asRecord(raw.campaign) ?? asRecord(nestedRaw?.campaign);
   const rawBidding = asRecord(raw.bidding);
 
   const idValue = raw.id ?? raw.resourceName ?? raw.resource_name;
@@ -148,8 +212,6 @@ function normalizeProviderCampaign(
   const effectiveStatus =
     raw.effectiveStatus ?? raw.effective_status ?? raw.status ?? null;
 
-  // Google campaign type is exposed by the service as channelType.
-  // Meta campaign listing does not expose a matching channel-type field.
   const campaignType = firstString(
     raw.campaignType,
     raw.channelType,
@@ -160,7 +222,6 @@ function normalizeProviderCampaign(
     raw.providerCampaignType,
   );
 
-  // Google uses bidding.strategy; Meta exposes bid_strategy directly.
   const bidStrategy = firstString(
     rawBidding?.strategy,
     raw.bid_strategy,
@@ -186,7 +247,7 @@ function normalizeProviderCampaign(
     effectiveStatus:
       typeof effectiveStatus === "string" ? effectiveStatus : null,
     objective: typeof raw.objective === "string" ? raw.objective : null,
-    campaignType: campaignType,
+    campaignType,
     bidStrategy,
     biddingSystemStatus,
     createdAt:
@@ -256,13 +317,10 @@ function getCampaignBudget(campaign: GlobalCampaign): number | null {
     normalizedBudget?.amountMicros ?? apiBudget?.amountMicros,
   );
   if (amountMicros !== null) return amountMicros / 1_000_000;
-
-  // Meta Marketing API returns daily_budget / lifetime_budget in minor units.
   const metaDailyBudget = readNumber(source?.daily_budget);
   if (metaDailyBudget !== null) return metaDailyBudget / 100;
   const metaLifetimeBudget = readNumber(source?.lifetime_budget);
   if (metaLifetimeBudget !== null) return metaLifetimeBudget / 100;
-
   return null;
 }
 
@@ -307,7 +365,7 @@ function getCampaignType(campaign: GlobalCampaign): string {
       source?.advertising_channel_type,
       rawCampaign?.advertisingChannelType,
       rawCampaign?.advertising_channel_type,
-    ) ?? (campaign.provider === "metaAds" ? source.buying_type : "—")
+    ) ?? (campaign.provider === "metaAds" ? (source?.buying_type as string | null) : null) ?? "—"
   );
 }
 
@@ -345,16 +403,6 @@ function getProviderColor(
   return "default";
 }
 
-/*function getStatusColor(
-  status: string | null | undefined,
-): "success" | "warning" | "error" | "default" {
-  const normalized = status?.toUpperCase();
-  if (normalized === "ACTIVE" || normalized === "ENABLED") return "success";
-  if (normalized === "PAUSED") return "warning";
-  if (normalized === "FAILED" || normalized === "ERROR") return "error";
-  return "default";
-}*/
-
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const data = error.response?.data as
@@ -370,48 +418,24 @@ function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Failed to load campaigns.";
 }
 
-// ── Icons (inline SVGs to avoid extra deps) ─────────────────────────────
+/* ========================================================================== */
+/*  Inline SVG brand icons (preserved from original)                          */
+/* ========================================================================== */
+
 const Icon = {
   Search: () => (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <circle cx="11" cy="11" r="7" />
       <path d="m21 21-4.3-4.3" />
     </svg>
   ),
   Plus: () => (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="M12 5v14M5 12h14" />
     </svg>
   ),
   Refresh: () => (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
       <path d="M21 3v5h-5" />
       <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
@@ -419,76 +443,44 @@ const Icon = {
     </svg>
   ),
   ChevronDown: () => (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="m6 9 6 6 6-6" />
     </svg>
   ),
   ChevronUp: () => (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
       <path d="m18 15-6-6-6 6" />
     </svg>
   ),
   Layers: () => (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="m12 2 9 5-9 5-9-5 9-5Z" />
       <path d="m3 12 9 5 9-5" />
       <path d="m3 17 9 5 9-5" />
     </svg>
   ),
   Google: () => (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
       <path d="M21.35 11.1H12v2.9h5.35c-.23 1.4-1.65 4.1-5.35 4.1-3.22 0-5.85-2.67-5.85-5.95S8.78 6.2 12 6.2c1.83 0 3.06.78 3.76 1.45l2.57-2.47C16.75 3.66 14.6 2.75 12 2.75 6.9 2.75 2.75 6.9 2.75 12s4.15 9.25 9.25 9.25c5.34 0 8.9-3.75 8.9-9.03 0-.61-.07-1.08-.15-1.12Z" />
     </svg>
   ),
   Meta: () => (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2Zm3.94 12.83c-.65.65-1.42 1.05-2.31 1.18-.13.02-.27.03-.41.03-1.1 0-2.06-.41-2.75-1.21-.72-.85-1.11-1.99-1.11-3.29 0-.55.09-1.09.28-1.55.23-.56.55-1 1.06-1.32.5-.32 1.09-.48 1.73-.48.55 0 1.06.13 1.47.38.41.25.68.6.81.99.11.31.13.63.13.93 0 .24-.01.46-.03.61h-3.55c.06.44.23.79.5 1.04.27.25.63.38 1.06.38.23 0 .45-.05.66-.14.21-.09.36-.22.46-.37l.98.6c-.17.3-.45.56-.82.75-.37.19-.81.29-1.31.29-.55 0-1.05-.13-1.43-.38Z" />
     </svg>
   ),
   Wallet: () => (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
       <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
       <path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
       <path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
     </svg>
   ),
 };
+
+/* ========================================================================== */
+/*  Creative extraction — preserved from original                             */
+/* ========================================================================== */
 
 function findCreativeMediaUrl(value: unknown, depth = 0): string | null {
   if (depth > 7 || value === null || value === undefined) return null;
@@ -532,7 +524,9 @@ function getAdCreativeSummary(ad: ChildRecord): {
   const videoData = asRecord(story.video_data) ?? {};
   const headlines = Array.isArray(ad.headlines) ? ad.headlines : [];
   const descriptions = Array.isArray(ad.descriptions) ? ad.descriptions : [];
-  const assetNames = Array.isArray(ad.assetResourceNames) ? ad.assetResourceNames : [];
+  const assetNames = Array.isArray(ad.assetResourceNames)
+    ? ad.assetResourceNames
+    : [];
   const assetFeed = asRecord(creative.asset_feed_spec) ?? {};
   const feedImages = Array.isArray(assetFeed.images) ? assetFeed.images : [];
   const feedVideos = Array.isArray(assetFeed.videos) ? assetFeed.videos : [];
@@ -540,42 +534,202 @@ function getAdCreativeSummary(ad: ChildRecord): {
     ? linkData.child_attachments
     : [];
   const hasDirectMedia = Boolean(
-    creative.image_url || creative.thumbnail_url || creative.video_id ||
-    linkData.picture || videoData.image_url,
+    creative.image_url ||
+      creative.thumbnail_url ||
+      creative.video_id ||
+      linkData.picture ||
+      videoData.image_url,
   );
-  const metaMediaCount = [feedImages.length, feedVideos.length, carouselAttachments.length]
-    .reduce((total, count) => total + count, hasDirectMedia ? 1 : 0);
+  const metaMediaCount = [
+    feedImages.length,
+    feedVideos.length,
+    carouselAttachments.length,
+  ].reduce((total, count) => total + count, hasDirectMedia ? 1 : 0);
 
   return {
-    headline: firstString(
-      headlines[0],
-      creative.title,
-      linkData.name,
-      videoData.title,
-      ad.name,
-    ) ?? "Creative headline not supplied",
-    body: firstString(
-      descriptions[0],
-      creative.body,
-      linkData.message,
-      videoData.message,
-    ) ?? "No primary text was returned",
-    destination: firstString(
-      Array.isArray(ad.finalUrls) ? ad.finalUrls[0] : null,
-      creative.link_url,
-      linkData.link,
-      creative.link_destination_display_url,
-    ) ?? "No destination URL",
-    callToAction: firstString(
-      Array.isArray(ad.callToActions) ? ad.callToActions[0] : null,
-      creative.call_to_action_type,
-    ) ?? "Not supplied",
+    headline:
+      firstString(
+        headlines[0],
+        creative.title,
+        linkData.name,
+        videoData.title,
+        ad.name,
+      ) ?? "Creative headline not supplied",
+    body:
+      firstString(
+        descriptions[0],
+        creative.body,
+        linkData.message,
+        videoData.message,
+      ) ?? "No primary text was returned",
+    destination:
+      firstString(
+        Array.isArray(ad.finalUrls) ? ad.finalUrls[0] : null,
+        creative.link_url,
+        linkData.link,
+        creative.link_destination_display_url,
+      ) ?? "No destination URL",
+    callToAction:
+      firstString(
+        Array.isArray(ad.callToActions) ? ad.callToActions[0] : null,
+        creative.call_to_action_type,
+      ) ?? "Not supplied",
     mediaUrl: findCreativeMediaUrl(creative),
     assetCount: assetNames.length || metaMediaCount,
   };
 }
 
-// ── Metric Card ────────────────────────────────────────────────────────
+/* ========================================================================== */
+/*  Animations                                                                */
+/* ========================================================================== */
+
+const GLOBAL_ANIMATIONS = {
+  "@keyframes csFadeUp": {
+    from: { opacity: 0, transform: "translateY(10px)" },
+    to: { opacity: 1, transform: "translateY(0)" },
+  },
+  "@keyframes csFadeIn": {
+    from: { opacity: 0 },
+    to: { opacity: 1 },
+  },
+  "@keyframes csSpin": {
+    to: { transform: "rotate(360deg)" },
+  },
+  "@media (prefers-reduced-motion: reduce)": {
+    "*, *::before, *::after": {
+      animationDuration: "0.01ms !important",
+      animationIterationCount: "1 !important",
+      transitionDuration: "0.01ms !important",
+    },
+  },
+};
+
+const reveal = (delay = 0) => ({
+  animation: "csFadeUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both",
+  animationDelay: `${delay}ms`,
+});
+
+const TABULAR = { fontVariantNumeric: "tabular-nums" as const };
+
+/* ========================================================================== */
+/*  Primitives                                                                */
+/* ========================================================================== */
+
+type PillTone = "success" | "warning" | "danger" | "neutral";
+
+const PILL_STYLES: Record<PillTone, { bg: string; color: string; dot: string }> = {
+  success: { bg: "#ECFDF5", color: "#047857", dot: "#10B981" },
+  warning: { bg: "#FFFBEB", color: "#B45309", dot: "#F59E0B" },
+  danger: { bg: "#FEF2F2", color: "#B91C1C", dot: "#EF4444" },
+  neutral: { bg: "#F1F5F9", color: "#475569", dot: "#94A3B8" },
+};
+
+function humanStatus(
+  raw: string | null | undefined,
+): "active" | "paused" | "draft" | "removed" | "unknown" {
+  const normalized = (raw ?? "").toUpperCase();
+  if (["ACTIVE", "ENABLED", "DELIVERING", "ELIGIBLE"].includes(normalized))
+    return "active";
+  if (["PAUSED", "PENDING", "IN_PROCESS", "LIMITED"].includes(normalized))
+    return "paused";
+  if (normalized === "DRAFT") return "draft";
+  if (["REMOVED", "DELETED", "DISAPPROVED", "FAILED", "ERROR"].includes(normalized))
+    return "removed";
+  return "unknown";
+}
+
+function StatusPill({ status }: { status: string | null | undefined }) {
+  const h = humanStatus(status);
+  const tone: PillTone =
+    h === "active"
+      ? "success"
+      : h === "paused"
+        ? "warning"
+        : h === "removed"
+          ? "danger"
+          : "neutral";
+  const s = PILL_STYLES[tone];
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 0.75,
+        px: 1,
+        py: 0.25,
+        borderRadius: 999,
+        bgcolor: s.bg,
+        color: s.color,
+        fontSize: 11,
+        fontWeight: 700,
+        lineHeight: 1.5,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <Box
+        component="span"
+        sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: s.dot }}
+      />
+      {(status ?? "Unknown").replace(/_/g, " ")}
+    </Box>
+  );
+}
+
+function ProviderBadge({ provider }: { provider: string }) {
+  const isGoogle = provider === "googleAds";
+  return (
+    <Box
+      component="span"
+      sx={{
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 0.75,
+        px: 0.75,
+        py: 0.25,
+        borderRadius: 1,
+        fontSize: 10,
+        fontWeight: 700,
+        bgcolor: isGoogle ? "#EFF6FF" : "#EEF2FF",
+        color: isGoogle ? "#1D4ED8" : "#4338CA",
+      }}
+    >
+      {isGoogle ? (
+        <Box component="span" sx={{ display: "flex", color: "#1D4ED8" }}>
+          <Icon.Google />
+        </Box>
+      ) : (
+        <Box component="span" sx={{ display: "flex", color: "#4338CA" }}>
+          <Icon.Meta />
+        </Box>
+      )}
+      <Box component="span" sx={{ display: { xs: "none", sm: "inline" } }}>
+        {getProviderLabel(provider)}
+      </Box>
+    </Box>
+  );
+}
+
+function timeAgo(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const diff = Date.now() - date.getTime();
+  const mins = Math.floor(diff / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return `${Math.floor(days / 30)}mo ago`;
+}
+
+/* ========================================================================== */
+/*  Metric card (improved look, same props)                                   */
+/* ========================================================================== */
+
 function MetricCard({
   label,
   value,
@@ -591,51 +745,89 @@ function MetricCard({
 }) {
   return (
     <Card
-      className="group relative h-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg"
       variant="outlined"
       sx={{
+        position: "relative",
         height: "100%",
-        borderRadius: 3,
-        transition: "all 0.2s ease",
-        "&:hover": { boxShadow: 4, borderColor: "#cbd5e1" },
+        borderRadius: 2,
+        borderColor: "#E2E8F0",
+        overflow: "hidden",
+        transition: "transform .25s, box-shadow .25s, border-color .25s",
+        "&:hover": {
+          transform: "translateY(-3px)",
+          borderColor: "#CBD5E1",
+          boxShadow: "0 12px 28px rgba(15,23,42,.08)",
+        },
+        "&::before": {
+          content: '""',
+          position: "absolute",
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 3,
+          bgcolor: accent,
+        },
       }}
     >
-      <CardContent className="!p-4 sm:!p-5">
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
-          <Box
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm"
+      <CardContent sx={{ p: 2, pl: 2.25, "&:last-child": { pb: 2 } }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 1,
+          }}
+        >
+          <Typography
             sx={{
-              width: 40,
-              height: 40,
-              borderRadius: 2.5,
+              fontSize: 11,
+              fontWeight: 700,
+              letterSpacing: "0.06em",
+              textTransform: "uppercase",
+              color: "text.secondary",
+            }}
+          >
+            {label}
+          </Typography>
+          <Box
+            sx={{
+              width: 32,
+              height: 32,
+              borderRadius: 1.25,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              background: `linear-gradient(135deg, ${accent}, ${accent}cc)`,
-              color: "white",
+              bgcolor: `${accent}1A`,
+              color: accent,
               flexShrink: 0,
+              transition: "transform .25s",
+              ".MuiCard-root:hover &": { transform: "scale(1.08)" },
             }}
           >
             {icon}
           </Box>
-          <Typography className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500" variant="body2" color="text.secondary" fontWeight={600}>
-            {label}
-          </Typography>
-        </Stack>
+        </Box>
         <Typography
-          variant="h4"
           component="p"
-          fontWeight={700}
-          className="!mt-3 text-[1.8rem] font-bold tracking-tight text-slate-900 sm:text-[2rem]"
-          sx={{ mt: 1.5, letterSpacing: "-0.035em", lineHeight: 1.1 }}
+          sx={{
+            mt: 1,
+            fontSize: 26,
+            fontWeight: 800,
+            letterSpacing: "-0.025em",
+            color: "text.primary",
+            ...TABULAR,
+            lineHeight: 1.1,
+          }}
         >
           {value}
         </Typography>
         <Typography
-          variant="caption"
-          color="text.secondary"
-          className="!mt-2 block text-xs text-slate-500"
-          sx={{ mt: 0.5, display: "block" }}
+          sx={{
+            mt: 0.5,
+            fontSize: 11,
+            color: "text.secondary",
+            lineHeight: 1.45,
+          }}
         >
           {detail}
         </Typography>
@@ -644,7 +836,10 @@ function MetricCard({
   );
 }
 
-// ── Detail Item ────────────────────────────────────────────────────────
+/* ========================================================================== */
+/*  Detail item (improved look, same props)                                   */
+/* ========================================================================== */
+
 function DetailItem({ label, value }: { label: string; value: unknown }) {
   const display =
     value === null || value === undefined || value === ""
@@ -657,26 +852,36 @@ function DetailItem({ label, value }: { label: string; value: unknown }) {
 
   return (
     <Box
-      className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/80 p-3 transition-colors hover:border-indigo-200 hover:bg-white"
       sx={{
         minWidth: 0,
         p: 1.5,
-        border: 1,
-        borderColor: "#e2e8f0",
-        borderRadius: 2.5,
-        bgcolor: "#f8fafc",
-        transition: "all 150ms ease",
-        "&:hover": { borderColor: "#c7d2fe", bgcolor: "#fff" },
+        border: "1px solid #E2E8F0",
+        borderRadius: 1.5,
+        bgcolor: "#F8FAFC",
+        transition: "border-color .15s, background-color .15s",
+        "&:hover": { borderColor: "#C7D2FE", bgcolor: "#FFFFFF" },
       }}
     >
-      <Typography className="!text-[10px] !font-bold !uppercase !tracking-[0.09em] !text-slate-500" variant="caption" color="text.secondary" display="block">
+      <Typography
+        sx={{
+          fontSize: 10,
+          fontWeight: 700,
+          letterSpacing: "0.06em",
+          textTransform: "uppercase",
+          color: "text.secondary",
+        }}
+      >
         {label}
       </Typography>
       <Typography
-        variant="body2"
-        fontWeight={600}
-        className="!mt-1 text-sm font-semibold leading-5 text-slate-800"
-        sx={{ overflowWrap: "anywhere", mt: 0.35 }}
+        sx={{
+          mt: 0.5,
+          fontSize: 13,
+          fontWeight: 600,
+          color: "text.primary",
+          overflowWrap: "anywhere",
+          lineHeight: 1.4,
+        }}
       >
         {display}
       </Typography>
@@ -684,1821 +889,1897 @@ function DetailItem({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-// ── Main Page ──────────────────────────────────────────────────────────
+/* ========================================================================== */
+/*  Insight card                                                              */
+/* ========================================================================== */
+
+type InsightTone = "good" | "watch" | "opportunity";
+
+const INSIGHT_META: Record<
+  InsightTone,
+  { bg: string; color: string; border: string; icon: React.ReactNode; label: string }
+> = {
+  good: {
+    bg: "#ECFDF5",
+    color: "#047857",
+    border: "#A7F3D0",
+    icon: <CheckCircleRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Win",
+  },
+  watch: {
+    bg: "#FFFBEB",
+    color: "#B45309",
+    border: "#FDE68A",
+    icon: <PriorityHighRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Watch",
+  },
+  opportunity: {
+    bg: "#EEF2FF",
+    color: "#4338CA",
+    border: "#C7D2FE",
+    icon: <LightbulbOutlineRoundedIcon sx={{ fontSize: 18 }} />,
+    label: "Opportunity",
+  },
+};
+
+function InsightCard({
+  tone,
+  title,
+  text,
+}: {
+  tone: InsightTone;
+  title: string;
+  text: string;
+}) {
+  const meta = INSIGHT_META[tone];
+  return (
+    <Box
+      sx={{
+        position: "relative",
+        display: "flex",
+        gap: 1.5,
+        p: 2,
+        pl: 2.5,
+        borderRadius: 1.75,
+        border: `1px solid ${meta.border}`,
+        bgcolor: meta.bg,
+        transition: "transform .2s, box-shadow .2s",
+        "&:hover": {
+          transform: "translateY(-2px)",
+          boxShadow: "0 8px 20px rgba(15,23,42,.06)",
+        },
+        "&::before": {
+          content: '""',
+          position: "absolute",
+          left: 0,
+          top: 12,
+          bottom: 12,
+          width: 3,
+          bgcolor: meta.color,
+          borderRadius: 1,
+        },
+      }}
+    >
+      <Box
+        sx={{
+          flexShrink: 0,
+          width: 32,
+          height: 32,
+          borderRadius: 1.25,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: "rgba(255,255,255,.7)",
+          color: meta.color,
+        }}
+      >
+        {meta.icon}
+      </Box>
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography
+          sx={{
+            display: "inline-block",
+            fontSize: 9,
+            fontWeight: 800,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: meta.color,
+            px: 0.75,
+            py: 0.25,
+            borderRadius: 0.75,
+            bgcolor: "rgba(255,255,255,.6)",
+            mb: 0.5,
+          }}
+        >
+          {meta.label}
+        </Typography>
+        <Typography
+          sx={{
+            fontSize: 13,
+            fontWeight: 700,
+            color: "#0F172A",
+            lineHeight: 1.4,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {title}
+        </Typography>
+        <Typography
+          sx={{
+            mt: 0.5,
+            fontSize: 12,
+            color: "#475569",
+            lineHeight: 1.55,
+            overflowWrap: "anywhere",
+          }}
+        >
+          {text}
+        </Typography>
+      </Box>
+    </Box>
+  );
+}
+
+/* ========================================================================== */
+/*  Main page                                                                 */
+/* ========================================================================== */
+
+type ProviderFilter = "all" | ProviderKey;
+
 export default function CampaignsPage({
-  pageTitle = "Campaign Management",
+  pageTitle = "Campaigns",
   pageDescription = DEFAULT_DESCRIPTION,
-}: CampaignsPageProps = {}) {
+  initialStatusFilter = "all",
+}: CampaignsPageProps) {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [campaigns, setCampaigns] = useState<GlobalCampaign[]>([]);
-  const [createCampaignDialogOpen, setCreateCampaignDialogOpen] = useState(false);
   const [providers, setProviders] = useState<
     Partial<Record<ProviderKey, ProviderResult>>
   >({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{
-    open: boolean;
-    severity: "success" | "error" | "warning" | "info";
-    message: string;
-  }>({ open: false, severity: "info", message: "" });
-  const showToast = useCallback(
-    (severity: "success" | "error" | "warning" | "info", message: string) =>
-      setToast({ open: true, severity, message }),
-    [],
-  );
-  const closeToast = useCallback(
-    (_event?: SyntheticEvent | Event, reason?: string) => {
-      if (reason === "clickaway") return;
-      setToast((current) => ({ ...current, open: false }));
-    },
-    [],
-  );
-  const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
-  const [adGroupsByCampaign, setAdGroupsByCampaign] = useState<Record<string, ChildRecord[]>>({});
-  const [groupsLoadedByCampaign, setGroupsLoadedByCampaign] = useState<Record<string, boolean>>({});
-  const [groupNextTokens, setGroupNextTokens] = useState<Record<string, string | null>>({});
-  const [groupLoadingKey, setGroupLoadingKey] = useState<string | null>(null);
-  const [groupErrors, setGroupErrors] = useState<Record<string, string>>({});
-  const [adsByGroup, setAdsByGroup] = useState<Record<string, ChildRecord[]>>({});
-  const [adsLoadedByGroup, setAdsLoadedByGroup] = useState<Record<string, boolean>>({});
-  const [adsNextTokens, setAdsNextTokens] = useState<Record<string, string | null>>({});
-  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
-  const [adsLoadingKey, setAdsLoadingKey] = useState<string | null>(null);
-  const [adsErrors, setAdsErrors] = useState<Record<string, string>>({});
-
-  // Filter / search state
   const [search, setSearch] = useState("");
-  const [platformFilter, setPlatformFilter] = useState<"all" | ProviderKey>(
-    "all",
-  );
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [campaignTypeFilter, setCampaignTypeFilter] = useState<string>("all");
-  const [objectiveFilter, setObjectiveFilter] = useState<string>("all");
-  const [accountFilter, setAccountFilter] = useState<string>("all");
-  const [updatingStatusKey, setUpdatingStatusKey] = useState<string | null>(
-    null,
-  );
-  const backendUrl = process.env.NEXT_PUBLIC_API_URL || process.env.BACKEND_API_URL || "http://localhost:5000";
+  const [statusFilter, setStatusFilter] = useState<string>(initialStatusFilter);
+  const [providerFilter, setProviderFilter] = useState<ProviderFilter>("all");
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [actionMenuAnchor, setActionMenuAnchor] = useState<HTMLElement | null>(null);
+  const [actionMenuCampaign, setActionMenuCampaign] = useState<GlobalCampaign | null>(null);
+  const [snackbar, setSnackbar] = useState<{
+    open: boolean;
+    message: string;
+    severity: "success" | "error" | "info";
+  }>({ open: false, message: "", severity: "success" });
 
-  const loadCampaigns = useCallback(async (options?: { notify?: boolean }) => {
-    setLoading(true);
+  const notify = (message: string, severity: "success" | "error" | "info" = "success") =>
+    setSnackbar({ open: true, message, severity });
 
+  const loadCampaigns = useCallback(async (silent = false) => {
+    if (silent) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
     try {
-      // This endpoint returns both providers in one response.
-      // Pagination is intentionally not requested until the GET route forwards
-      // googlePageToken / metaPageToken to the provider services.
-      const response: any = await getCampaigns();
-      const payload = response.data;
-
+      const response = await getCampaigns();
+      if (response instanceof Error) throw response;
+      const payload = response?.data as GlobalCampaignsApiResponse | undefined;
       if (!payload?.success) {
-        throw new Error(
-          payload?.message || "Campaign API returned an unsuccessful response.",
-        );
+        throw new Error(payload?.message ?? "Unable to load campaigns.");
       }
-
-      const providerResults = payload.providers ?? {};
-      const googleResult = providerResults.googleAds;
-      const metaResult = providerResults.metaAds;
-
-      const googleCampaigns = extractProviderCampaigns(googleResult).map(
-        (campaign) =>
-          normalizeProviderCampaign(
-            campaign,
-            "googleAds",
-            googleResult?.accountId,
-          ),
+      const providerMap = payload.providers ?? {};
+      const googleCamps = extractProviderCampaigns(providerMap.googleAds).map((c) =>
+        normalizeProviderCampaign(c, "googleAds", providerMap.googleAds?.accountId),
       );
-      const metaCampaigns = extractProviderCampaigns(metaResult).map(
-        (campaign) =>
-          normalizeProviderCampaign(campaign, "metaAds", metaResult?.accountId),
+      const metaCamps = extractProviderCampaigns(providerMap.metaAds).map((c) =>
+        normalizeProviderCampaign(c, "metaAds", providerMap.metaAds?.accountId),
       );
-
-      // Prefer a combined list if the backend adds one in a future response;
-      // otherwise use the provider-specific data returned by this route.
-      const combinedCampaigns = Array.isArray(payload.campaigns)
-        ? payload.campaigns
-        : [...googleCampaigns, ...metaCampaigns];
-
-      setCampaigns(
-        combinedCampaigns.map((campaign) => {
-          const provider =
-            campaign.provider === "metaAds" ? "metaAds" : "googleAds";
-          const result = providerResults[provider];
-          return normalizeProviderCampaign(
-            campaign,
+      const providerCampaigns = [...googleCamps, ...metaCamps];
+      const linkedApplicationBranches = new Set(
+        providerCampaigns
+          .map((campaign) => campaign.applicationCampaignId
+            ? `${campaign.applicationCampaignId}:${campaign.provider}`
+            : "")
+          .filter(Boolean),
+      );
+      const savedOnlyCampaigns: GlobalCampaign[] = [];
+      for (const saved of payload.savedCampaigns ?? []) {
+        const applicationCampaignId = String(saved._id ?? saved.id ?? "").trim();
+        if (!applicationCampaignId) continue;
+        for (const provider of ["googleAds", "metaAds"] as const) {
+          const branch = saved.providers?.[provider];
+          if (!branch) continue;
+          const branchKey = `${applicationCampaignId}:${provider}`;
+          if (linkedApplicationBranches.has(branchKey)) continue;
+          const creationStatus = String(branch.creationStatus ?? "unknown");
+          const normalizedStatus = creationStatus.toLowerCase();
+          if (normalizedStatus === "validated") continue;
+          const hasProviderResources = Boolean(
+            branch.providerCampaignId
+            || (Array.isArray(branch.resources) && branch.resources.length > 0),
+          );
+          const shouldSurface = hasProviderResources
+            || ["created", "failed", "partial", "needs_attention", "pending"].includes(normalizedStatus)
+            || normalizedStatus.endsWith("_in_progress");
+          if (!shouldSurface) continue;
+          savedOnlyCampaigns.push({
+            id: `saved:${applicationCampaignId}:${provider}`,
             provider,
-            result?.accountId,
-          );
-        }),
-      );
-
-      const newProviders: Partial<Record<ProviderKey, ProviderResult>> = {
-        googleAds: {
-          ...googleResult,
-          pagination: getProviderPagination(googleResult),
-          connected: googleResult?.success === true,
-          status: googleResult?.success ? "connected" : "disconnected",
-        },
-        metaAds: {
-          ...metaResult,
-          pagination: getProviderPagination(metaResult),
-          connected: metaResult?.success === true,
-          status: metaResult?.success ? "connected" : "disconnected",
-        },
-      };
-      setProviders(newProviders);
-      setError(null);
-      if (options?.notify) {
-        const failedProviders = Number(
-          payload.stats?.providersFailed ??
-            [googleResult, metaResult].filter(
-              (providerResult: ProviderResult | undefined) =>
-                providerResult?.success === false,
-            ).length,
-        );
-        if (failedProviders > 0) {
-          showToast(
-            "warning",
-            `Campaigns refreshed, but ${failedProviders} provider${failedProviders === 1 ? "" : "s"} could not be loaded.`,
-          );
-        } else {
-          showToast("success", `Campaigns refreshed successfully (${combinedCampaigns.length} found).`);
+            accountId: branch.accountId ?? null,
+            name: saved.name?.trim() || saved.businessName?.trim() || "Saved campaign",
+            status: branch.providerCampaignId ? (branch.deliveryStatus ?? "PAUSED") : "DRAFT",
+            effectiveStatus: branch.providerCampaignId ? (branch.deliveryStatus ?? "PAUSED") : "DRAFT",
+            objective: saved.objective ?? branch.providerObjective ?? null,
+            campaignType: branch.providerCampaignType ?? null,
+            createdAt: saved.createdAt ?? null,
+            updatedAt: saved.updatedAt ?? null,
+            source: branch.configuration ?? null,
+            applicationCampaignId,
+            providerCreationStatus: creationStatus,
+            providerLastError: branch.lastError ?? null,
+            providerResources: Array.isArray(branch.resources) ? branch.resources : [],
+            providerDeliveryStatus: branch.deliveryStatus ?? null,
+            savedOnly: true,
+          });
+          linkedApplicationBranches.add(branchKey);
         }
       }
-    } catch (requestError) {
-      const message = getErrorMessage(requestError);
-      setError(message);
-      showToast("error", message);
+      setCampaigns([...providerCampaigns, ...savedOnlyCampaigns]);
+      setProviders(providerMap);
+    } catch (err) {
+      setError(getErrorMessage(err));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  }, [showToast]);
-
-  const getBackendToken = async (): Promise<string> => {
-    const response = await axios.get("/api/token");
-    const token = response.data?.token;
-    if (typeof token !== "string" || !token.trim()) {
-      throw new Error("Your session has expired. Please sign in again.");
-    }
-    return token;
-  };
-
-  const loadCampaignChildren = async (
-    campaign: GlobalCampaign,
-    pageToken?: string,
-  ) => {
-    const rowKey = `${campaign.provider}:${campaign.id}`;
-    if (!pageToken && groupsLoadedByCampaign[rowKey]) return;
-
-    try {
-      setGroupLoadingKey(rowKey);
-      setGroupErrors((current) => ({ ...current, [rowKey]: "" }));
-      const token = await getBackendToken();
-      const isMeta = campaign.provider === "metaAds";
-      const path = isMeta
-        ? `/api/ads/meta/campaigns/${encodeURIComponent(campaign.id)}/ad-sets`
-        : `/api/ads/google/campaigns/${encodeURIComponent(campaign.id)}/ad-groups`;
-      const params = pageToken
-        ? (isMeta ? { after: pageToken } : { pageToken })
-        : {};
-      const response = await axios.get(`${backendUrl}${path}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        params,
-      });
-      if (!response.data?.success) {
-        throw new Error(response.data?.message || "Unable to load campaign groups.");
-      }
-
-      const rows: ChildRecord[] = isMeta
-        ? response.data.adSets ?? []
-        : response.data.adGroups ?? [];
-      setAdGroupsByCampaign((current) => ({
-        ...current,
-        [rowKey]: pageToken ? [...(current[rowKey] ?? []), ...rows] : rows,
-      }));
-      setGroupsLoadedByCampaign((current) => ({ ...current, [rowKey]: true }));
-      setGroupNextTokens((current) => ({
-        ...current,
-        [rowKey]: isMeta
-          ? response.data.pagination?.nextCursor ?? null
-          : response.data.nextPageToken ?? null,
-      }));
-      if (!pageToken) {
-        showToast("success", `${rows.length} ${isMeta ? "ad sets" : "ad groups"} loaded.`);
-      }
-    } catch (requestError) {
-      const message = getErrorMessage(requestError);
-      setGroupErrors((current) => ({ ...current, [rowKey]: message }));
-      showToast("error", message);
-    } finally {
-      setGroupLoadingKey(null);
-    }
-  };
-
-  const loadGroupAds = async (
-    campaign: GlobalCampaign,
-    group: ChildRecord,
-    pageToken?: string,
-  ) => {
-    const isMeta = campaign.provider === "metaAds";
-    const groupId = String(group.id ?? "");
-    const groupKey = `${campaign.provider}:${campaign.id}:${groupId}`;
-    if (!groupId || (!pageToken && adsLoadedByGroup[groupKey])) return;
-
-    try {
-      setAdsLoadingKey(groupKey);
-      setAdsErrors((current) => ({ ...current, [groupKey]: "" }));
-      const token = await getBackendToken();
-      const path = isMeta
-        ? `/api/ads/meta/ad-sets/${encodeURIComponent(groupId)}/ads`
-        : `/api/ads/google/ad-groups/${encodeURIComponent(groupId)}/ads`;
-      const params: Record<string, string> = {};
-      if (isMeta) {
-        params.campaignId = campaign.id;
-        if (pageToken) params.after = pageToken;
-      } else if (pageToken) {
-        params.pageToken = pageToken;
-      }
-      const response = await axios.get(`${backendUrl}${path}`, {
-        headers: { Authorization: `Bearer ${token}` },
-        params,
-      });
-      if (!response.data?.success) {
-        throw new Error(response.data?.message || "Unable to load ads for this group.");
-      }
-      const rows: ChildRecord[] = response.data.ads ?? [];
-      setAdsByGroup((current) => ({
-        ...current,
-        [groupKey]: pageToken ? [...(current[groupKey] ?? []), ...rows] : rows,
-      }));
-      setAdsLoadedByGroup((current) => ({ ...current, [groupKey]: true }));
-      setAdsNextTokens((current) => ({
-        ...current,
-        [groupKey]: isMeta
-          ? response.data.pagination?.nextCursor ?? null
-          : response.data.nextPageToken ?? null,
-      }));
-      if (!pageToken) {
-        showToast("success", `${rows.length} ads loaded.`);
-      }
-    } catch (requestError) {
-      const message = getErrorMessage(requestError);
-      setAdsErrors((current) => ({ ...current, [groupKey]: message }));
-      showToast("error", message);
-    } finally {
-      setAdsLoadingKey(null);
-    }
-  };
-
-  const toggleCampaignChildren = (campaign: GlobalCampaign, rowKey: string) => {
-    const willExpand = !expandedRows[rowKey];
-    setExpandedRows((current) => ({ ...current, [rowKey]: willExpand }));
-    if (willExpand) void loadCampaignChildren(campaign);
-  };
-
-  const toggleGroupAds = (campaign: GlobalCampaign, group: ChildRecord) => {
-    const groupKey = `${campaign.provider}:${campaign.id}:${String(group.id ?? "")}`;
-    const willExpand = !expandedGroups[groupKey];
-    setExpandedGroups((current) => ({ ...current, [groupKey]: willExpand }));
-    if (willExpand) void loadGroupAds(campaign, group);
-  };
-
-  const [editingCampaignKey, setEditingCampaignKey] = useState<string | null>(
-    null,
-  );
-  const [editingName, setEditingName] = useState("");
-  const [renamingCampaignKey, setRenamingCampaignKey] = useState<string | null>(
-    null,
-  );
-  const [renameError, setRenameError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("create") !== "1") return;
-
-    setCreateCampaignDialogOpen(true);
-    window.history.replaceState(
-      window.history.state,
-      "",
-      window.location.pathname + window.location.hash,
-    );
-  }, []);
-
-  useEffect(() => {
-    const handleOpenCreateCampaign = () => setCreateCampaignDialogOpen(true);
-    window.addEventListener("adsyntra:open-create-campaign", handleOpenCreateCampaign);
-    return () => window.removeEventListener("adsyntra:open-create-campaign", handleOpenCreateCampaign);
   }, []);
 
   useEffect(() => {
     void loadCampaigns();
   }, [loadCampaigns]);
 
-  // Derived stats
-  const totalSpend = useMemo(() => {
-    const totalsByCurrency = new Map<string, number>();
-    let unknownCurrencyTotal = 0;
-    let hasUnknownCurrencySpend = false;
+  useEffect(() => {
+    const applySearchQuery = (query: unknown) => {
+      if (typeof query !== "string") return;
+      setSearch(query.trim().slice(0, 200));
+    };
 
-    campaigns.forEach((campaign) => {
-      const spend = getCampaignSpend(campaign);
-      if (spend === null) return;
-      const currency = getCampaignCurrency(campaign, providers);
-      if (currency) {
-        totalsByCurrency.set(
-          currency,
-          (totalsByCurrency.get(currency) ?? 0) + spend,
-        );
-      } else {
-        unknownCurrencyTotal += spend;
-        hasUnknownCurrencySpend = true;
-      }
-    });
+    // The campaigns list is the workspace's searchable campaign index. Read
+    // the URL on entry, then also handle searches submitted while this page
+    // is already mounted.
+    applySearchQuery(new URLSearchParams(window.location.search).get("search"));
 
-    if (totalsByCurrency.size > 1) return "Multiple currencies";
-    if (totalsByCurrency.size === 1 && !hasUnknownCurrencySpend) {
-      const [currency, amount] = [...totalsByCurrency.entries()][0];
-      return formatCurrency(amount, currency);
-    }
-    if (totalsByCurrency.size === 0 && !hasUnknownCurrencySpend) {
-      return "—";
-    }
-    if (totalsByCurrency.size === 0) {
-      return formatCurrency(unknownCurrencyTotal, null);
-    }
-    return "Multiple currencies";
-  }, [campaigns, providers]);
+    const onGlobalSearch = (event: Event) => {
+      const detail = (event as CustomEvent<{ query?: unknown }>).detail;
+      applySearchQuery(detail?.query);
+    };
 
-  const startRename = (campaign: GlobalCampaign, rowKey: string) => {
-    setEditingCampaignKey(rowKey);
-    setEditingName(campaign.name);
-    setRenameError(null);
-  };
+    window.addEventListener("adsyntra:global-search", onGlobalSearch);
+    return () => window.removeEventListener("adsyntra:global-search", onGlobalSearch);
+  }, []);
 
-  const cancelRename = () => {
-    setEditingCampaignKey(null);
-    setEditingName("");
-    setRenameError(null);
-  };
-
-  const saveCampaignName = async (campaign: GlobalCampaign, rowKey: string) => {
-    const newName = editingName.trim();
-
-    if (!newName) {
-      setRenameError("Campaign name is required.");
-      return;
-    }
-
-    if (newName === campaign.name) {
-      cancelRename();
-      return;
-    }
-
-    try {
-      setRenamingCampaignKey(rowKey);
-      setRenameError(null);
-      const token = await getBackendToken();
-
-      const renameResponse = await axios.post(
-        `${backendUrl}/api/campaigns/rename`,
-        {
-          provider: campaign.provider,
-          campaignId: campaign.id,
-          accountId: campaign.accountId,
-          name: newName,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-      if (renameResponse.data?.success === false) {
-        throw new Error(renameResponse.data?.message || "Campaign rename failed.");
-      }
-
-      setCampaigns((current) =>
-        current.map((item) =>
-          `${item.provider}:${item.id}` === rowKey
-            ? {
-                ...item,
-                name: newName,
-                source: {
-                  ...(asRecord(item.source) ?? {}),
-                  name: newName,
-                },
-              }
-            : item,
-        ),
-      );
-
-      cancelRename();
-      showToast("success", "Campaign name updated successfully.");
-    } catch (error) {
-      const message = getErrorMessage(error);
-      setRenameError(message);
-      showToast("error", message);
-    } finally {
-      setRenamingCampaignKey(null);
-    }
-  };
-  const googleCount = campaigns.filter(
-    (c) => c.provider === "googleAds",
-  ).length;
-  const metaCount = campaigns.filter((c) => c.provider === "metaAds").length;
-  const connectedProviders = ["googleAds", "metaAds"].filter(
-    (provider) => providers[provider as ProviderKey]?.connected,
-  ).length;
-
-  // Available filter options are derived from the campaigns returned by both providers.
-  const availableStatuses = useMemo(() => {
-    const values = new Set<string>();
-    campaigns.forEach((campaign) => {
-      const value = (campaign.effectiveStatus || campaign.status || "").toUpperCase();
-      if (value) values.add(value);
-    });
-    return [...values].sort();
-  }, [campaigns]);
-
-  const availableCampaignTypes = useMemo(() => {
-    const values = new Set<string>();
-    campaigns.forEach((campaign) => {
-      const value = getCampaignType(campaign).trim();
-      if (value && value !== "—") values.add(value);
-    });
-    return [...values].sort((a, b) => a.localeCompare(b));
-  }, [campaigns]);
-
-  const availableObjectives = useMemo(() => {
-    const values = new Set<string>();
-    campaigns.forEach((campaign) => {
-      const value = String(campaign.objective ?? "").trim();
-      if (value) values.add(value);
-    });
-    return [...values].sort((a, b) => a.localeCompare(b));
-  }, [campaigns]);
-
-  const availableAccounts = useMemo(() => {
-    const values = new Set<string>();
-    campaigns.forEach((campaign) => {
-      const value = String(campaign.accountId ?? "").trim();
-      if (value) values.add(value);
-    });
-    return [...values].sort((a, b) => a.localeCompare(b));
-  }, [campaigns]);
-
-  // All filters are applied together so users can narrow campaigns across providers.
-  const filteredCampaigns = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return campaigns.filter((campaign) => {
-      if (platformFilter !== "all" && campaign.provider !== platformFilter) {
-        return false;
-      }
-
+  /* ── Derived ─────────────────────────────────────── */
+  const filtered = useMemo(() => {
+    return campaigns.filter((c) => {
+      if (providerFilter !== "all" && c.provider !== providerFilter) return false;
       if (statusFilter !== "all") {
-        const status = (campaign.effectiveStatus || campaign.status || "").toUpperCase();
-        if (status !== statusFilter) return false;
+        const h = humanStatus(c.effectiveStatus ?? c.status);
+        if (h !== statusFilter.toLowerCase()) return false;
       }
-
-      if (
-        campaignTypeFilter !== "all" &&
-        getCampaignType(campaign).toLowerCase() !== campaignTypeFilter.toLowerCase()
-      ) {
-        return false;
+      if (search.trim()) {
+        const q = search.trim().toLowerCase();
+        const hay = `${c.name} ${c.id} ${c.applicationCampaignId ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
-
-      if (
-        objectiveFilter !== "all" &&
-        String(campaign.objective ?? "").toLowerCase() !== objectiveFilter.toLowerCase()
-      ) {
-        return false;
-      }
-
-      if (accountFilter !== "all" && String(campaign.accountId ?? "") !== accountFilter) {
-        return false;
-      }
-
-      if (q) {
-        const haystack = [
-          campaign.name,
-          campaign.id,
-          campaign.accountId ?? "",
-          campaign.objective ?? "",
-          getCampaignType(campaign),
-          getCampaignBidStrategy(campaign),
-          getProviderLabel(campaign.provider),
-          campaign.status ?? "",
-          campaign.effectiveStatus ?? "",
-        ].join(" ").toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-
       return true;
     });
-  }, [
-    campaigns,
-    search,
-    platformFilter,
-    statusFilter,
-    campaignTypeFilter,
-    objectiveFilter,
-    accountFilter,
-  ]);
+  }, [campaigns, providerFilter, statusFilter, search]);
 
-  const activeFiltersCount =
-    (search.trim() ? 1 : 0) +
-    (platformFilter !== "all" ? 1 : 0) +
-    (statusFilter !== "all" ? 1 : 0) +
-    (campaignTypeFilter !== "all" ? 1 : 0) +
-    (objectiveFilter !== "all" ? 1 : 0) +
-    (accountFilter !== "all" ? 1 : 0);
+  const stats = useMemo(() => {
+    const total = campaigns.length;
+    const active = campaigns.filter(
+      (c) => humanStatus(c.effectiveStatus ?? c.status) === "active",
+    ).length;
+    const paused = campaigns.filter(
+      (c) => humanStatus(c.effectiveStatus ?? c.status) === "paused",
+    ).length;
+    const totalSpend = campaigns.reduce((sum, c) => sum + (getCampaignSpend(c) ?? 0), 0);
+    const totalBudget = campaigns.reduce((sum, c) => sum + (getCampaignBudget(c) ?? 0), 0);
+    const totalImpressions = campaigns.reduce(
+      (sum, c) => sum + (readNumber(getMetric(c, "impressions")) ?? 0),
+      0,
+    );
+    const totalClicks = campaigns.reduce(
+      (sum, c) => sum + (readNumber(getMetric(c, "clicks")) ?? 0),
+      0,
+    );
+    const connectedCount =
+      (providers.googleAds?.connected ? 1 : 0) + (providers.metaAds?.connected ? 1 : 0);
+    const googleCount = campaigns.filter((c) => c.provider === "googleAds").length;
+    const metaCount = campaigns.filter((c) => c.provider === "metaAds").length;
+    return {
+      total,
+      active,
+      paused,
+      totalSpend,
+      totalBudget,
+      totalImpressions,
+      totalClicks,
+      connectedCount,
+      googleCount,
+      metaCount,
+    };
+  }, [campaigns, providers]);
+
+  const insights = useMemo<Array<{ tone: InsightTone; title: string; text: string }>>(() => {
+    const result: Array<{ tone: InsightTone; title: string; text: string }> = [];
+    const sorted = [...campaigns].sort(
+      (a, b) => (getCampaignSpend(b) ?? 0) - (getCampaignSpend(a) ?? 0),
+    );
+    if (sorted[0] && (getCampaignSpend(sorted[0]) ?? 0) > 0) {
+      const top = sorted[0];
+      result.push({
+        tone: "good",
+        title: `Top spender: ${top.name}`,
+        text: `${formatCurrency(getCampaignSpend(top) ?? 0, getCampaignCurrency(top, providers))} spent in this period.`,
+      });
+    }
+    if (stats.paused > stats.active && stats.total > 0) {
+      result.push({
+        tone: "watch",
+        title: `${stats.paused} of ${stats.total} campaigns are paused`,
+        text: "More campaigns are paused than active — reactivate any that should be running.",
+      });
+    }
+    if (
+      providers.googleAds?.connected &&
+      providers.metaAds?.connected &&
+      Math.abs(stats.googleCount - stats.metaCount) > 2
+    ) {
+      const leader = stats.googleCount > stats.metaCount ? "Google Ads" : "Meta Ads";
+      result.push({
+        tone: "opportunity",
+        title: `Most campaigns are on ${leader}`,
+        text: `${Math.max(stats.googleCount, stats.metaCount)} of ${stats.total} campaigns. Consider testing the other channel.`,
+      });
+    }
+    if (result.length === 0 && stats.total > 0) {
+      result.push({
+        tone: "good",
+        title: "All campaigns look healthy",
+        text: "No urgent issues detected. Keep monitoring performance.",
+      });
+    }
+    return result;
+  }, [campaigns, providers, stats]);
+
+  const pagination = useMemo(
+    () => ({
+      google: getProviderPagination(providers.googleAds),
+      meta: getProviderPagination(providers.metaAds),
+    }),
+    [providers],
+  );
+
+  const hasMoreAnywhere = Boolean(
+    pagination.google?.hasMore || pagination.meta?.hasMore,
+  );
+
+  /* ── Handlers ────────────────────────────────────── */
+  const handleRefresh = () => void loadCampaigns(true);
+
+  const handleRowClick = (campaign: GlobalCampaign) => {
+    const creationStatus = String(campaign.providerCreationStatus ?? "").toLowerCase();
+    if (
+      campaign.applicationCampaignId
+      && (campaign.savedOnly || (creationStatus && creationStatus !== "created"))
+    ) {
+      router.push(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(campaign.applicationCampaignId)}`);
+      return;
+    }
+    router.push(
+      `/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`,
+    );
+  };
+
+  const toggleExpand = (campaign: GlobalCampaign, event?: SyntheticEvent) => {
+    event?.stopPropagation();
+    const key = `${campaign.provider}-${campaign.id}`;
+    setExpandedId((prev) => (prev === key ? null : key));
+  };
+
+  const openActionMenu = (
+    event: React.MouseEvent<HTMLElement>,
+    campaign: GlobalCampaign,
+  ) => {
+    event.stopPropagation();
+    setActionMenuAnchor(event.currentTarget);
+    setActionMenuCampaign(campaign);
+  };
+
+  const closeActionMenu = () => {
+    setActionMenuAnchor(null);
+    setActionMenuCampaign(null);
+  };
+
+  const handleCopyId = async (campaign: GlobalCampaign) => {
+    try {
+      await navigator.clipboard.writeText(campaign.savedOnly && campaign.applicationCampaignId
+        ? campaign.applicationCampaignId
+        : campaign.id);
+      notify("Campaign ID copied to clipboard");
+    } catch {
+      notify("Could not copy to clipboard", "error");
+    }
+    closeActionMenu();
+  };
+
+  const handleOpenDetails = (campaign: GlobalCampaign) => {
+    handleRowClick(campaign);
+    closeActionMenu();
+  };
+
+const handleToggleStatus = (campaign: GlobalCampaign) => {
+  const current = humanStatus(campaign.effectiveStatus ?? campaign.status);
+  const isActive = current === "active";
+  const newStatus = isActive ? "PAUSED" : "ENABLED";
+
+  // Optimistically update local state so the status pill flips immediately.
+  setCampaigns((prev) =>
+    prev.map((c) =>
+      c.provider === campaign.provider && c.id === campaign.id
+        ? {
+            ...c,
+            status: newStatus,
+            effectiveStatus: newStatus,
+            updatedAt: new Date().toISOString(),
+          }
+        : c,
+    ),
+  );
+
+  notify(
+    isActive
+      ? `"${campaign.name}" paused`
+      : `"${campaign.name}" resumed`,
+    "success",
+  );
+
+  closeActionMenu();
+};
 
   const clearFilters = () => {
     setSearch("");
-    setPlatformFilter("all");
     setStatusFilter("all");
-    setCampaignTypeFilter("all");
-    setObjectiveFilter("all");
-    setAccountFilter("all");
+    setProviderFilter("all");
   };
 
-  const handleStatusChange = async (
-    campaign: GlobalCampaign,
-    newStatus: string,
-  ) => {
-    const rowKey = `${campaign.provider}:${campaign.id}`;
+  const hasFilters =
+    search.trim().length > 0 || statusFilter !== "all" || providerFilter !== "all";
 
-    if (newStatus === campaign.status) return;
-
-    try {
-      setUpdatingStatusKey(rowKey);
-      const token = await getBackendToken();
-      const response = await axios.post(
-        `${backendUrl}/api/campaigns/status`,
-        {
-          provider: campaign.provider,
-          campaignId: campaign.id,
-          status: newStatus,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-
-      if (!response.data?.success) {
-        throw new Error(
-          response.data?.message || "Failed to update campaign status.",
-        );
+  /* ── Creative summary for a campaign (first ad if available) ── */
+  const getCreativeForCampaign = useCallback(
+    (campaign: GlobalCampaign) => {
+      const source = asRecord(campaign.source);
+      const ads = source?.ads;
+      if (Array.isArray(ads) && ads.length > 0) {
+        return getAdCreativeSummary(ads[0] as ChildRecord);
       }
+      return null;
+    },
+    [],
+  );
 
-      setCampaigns((current) =>
-        current.map((item) =>
-          item.provider === campaign.provider && item.id === campaign.id
-            ? {
-                ...item,
-                status: newStatus,
-                effectiveStatus: newStatus,
-              }
-            : item,
-        ),
-      );
-      showToast("success", `Campaign status changed to ${newStatus.replace(/_/g, " ")}.`);
-    } catch (error: unknown) {
-      console.error("Campaign status update failed:", error);
-
-      const message = axios.isAxiosError(error)
-        ? error.response?.data?.message || error.message
-        : error instanceof Error
-          ? error.message
-          : "Failed to update campaign status.";
-
-      showToast("error", message);
-    } finally {
-      setUpdatingStatusKey(null);
-    }
-  };
-
-  const deleteCampaign = async (campaign: GlobalCampaign) => {
-    const confirmed = window.confirm(
-      `Delete "${campaign.name}" from ${getProviderLabel(campaign.provider)}? This action cannot be undone.`,
-    );
-    if (!confirmed) return;
-
-    const rowKey = `${campaign.provider}:${campaign.id}`;
-    try {
-      const token = await getBackendToken();
-      const response = await axios.delete(
-        `${backendUrl}/api/campaigns/delete/${campaign.provider}/${campaign.id}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-        },
-      );
-      if (!response.data?.success) {
-        throw new Error(response.data?.message || "Campaign deletion failed.");
-      }
-      setCampaigns((current) => current.filter((item) => `${item.provider}:${item.id}` !== rowKey));
-      showToast("success", "Campaign deleted successfully.");
-    } catch (deleteError) {
-      const message = getErrorMessage(deleteError);
-      showToast("error", message);
-    }
-  };
-
-  return (
-    <Box className="min-h-full w-full bg-slate-50/70 px-3 py-5 sm:px-5 lg:px-7" sx={{ width: "100%", maxWidth: 1800, mx: "auto", boxSizing: "border-box" }}>
-      {/* Page header */}
-      <Box
-        className="mb-6 flex flex-col items-start justify-between gap-4 border-b border-slate-200/80 pb-5 sm:flex-row sm:items-center"
-        sx={{
-          display: "flex",
-          flexDirection: { xs: "column", sm: "row" },
-          justifyContent: "space-between",
-          alignItems: { xs: "flex-start", sm: "center" }, // Center aligns the button vertically with the title
-          gap: 2,
-          mb: 3,
-        }}
-      >
-        <Box>
-          <Typography
-            variant="caption"
-            sx={{
-              fontWeight: 700,
-              letterSpacing: "0.12em",
-              textTransform: "uppercase",
-              color: "#4f46e5",
-            }}
-          >
-            AdSyntra · Campaigns
-          </Typography>
-          <Typography
-            className="!mt-1 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl"
-            variant="h4"
-            component="h1"
-            fontWeight={800}
-            sx={{ mt: 0.5, letterSpacing: "-0.035em", lineHeight: 1.15 }}
-          >
-            {pageTitle}
-          </Typography>
-          <Typography className="!mt-2 max-w-2xl text-sm leading-6 text-slate-500" variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {pageDescription}
-          </Typography>
-        </Box>
-
-        <Stack className="items-center gap-2" direction="row" spacing={1.5}>
-          <Tooltip title="Refresh campaigns" arrow placement="top">
-            <span style={{ display: "inline-flex" }}>
-              <IconButton
-                className="h-10 w-10 rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-                onClick={() => void loadCampaigns({ notify: true })}
-                disabled={loading}
-                sx={{
-                  width: 42,
-                  height: 42,
-                  border: 1,
-                  borderColor: "#e2e8f0",
-                  borderRadius: 3,
-                  bgcolor: "#fff",
-                }}
-              >
-                <Icon.Refresh />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Button
-            className="!h-10 !rounded-xl !bg-indigo-600 !px-4 !font-semibold !normal-case !shadow-sm transition hover:!bg-indigo-700 hover:!shadow-md"
-            onClick={() => setCreateCampaignDialogOpen(true)}
-            variant="contained"
-            size="medium"
-            disableElevation
-            startIcon={<Icon.Plus />}
-            sx={{
-              borderRadius: 3,
-              textTransform: "none",
-              fontWeight: 700,
-              px: 2.5,
-              py: 1,
-              height: "fit-content", // Prevents it from stretching
-              whiteSpace: "nowrap", // Prevents text from wrapping
-            }}
-          >
-            Create campaign
-          </Button>
-        </Stack>
-      </Box>
-      {/* Metric Cards */}
-      <Box
-        className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
-        sx={{
-          display: "grid",
-          gridTemplateColumns: {
-            xs: "1fr",
-            sm: "repeat(2, minmax(0, 1fr))",
-            xl: "repeat(4, minmax(0, 1fr))",
-          },
-          gap: 2,
-          mb: 3,
-        }}
-      >
-        <MetricCard
-          label="Total campaigns"
-          value={campaigns.length}
-          detail="Across all connected platforms"
-          icon={<Icon.Layers />}
-          accent="#2563eb"
-        />
-        <MetricCard
-          label="Google Ads"
-          value={googleCount}
-          detail={
-            providers.googleAds?.connected
-              ? "Account connected"
-              : "Not connected"
-          }
-          icon={<Icon.Google />}
-          accent="#1a73e8"
-        />
-        <MetricCard
-          label="Meta Ads"
-          value={metaCount}
-          detail={
-            providers.metaAds?.connected ? "Account connected" : "Not connected"
-          }
-          icon={<Icon.Meta />}
-          accent="#6366f1"
-        />
-        <MetricCard
-          label="Total spend"
-          value={totalSpend}
-          detail="Based on metrics returned by providers"
-          icon={<Icon.Wallet />}
-          accent="#10b981"
-        />
-      </Box>
-
-      {error && (
-        <Alert
-          className="mb-4 rounded-xl border border-rose-200 bg-rose-50 text-rose-800"
-          severity="error"
-          sx={{ mb: 2, borderRadius: 3 }}
-          action={
-            <Button
-              color="inherit"
-              size="small"
-              onClick={() => void loadCampaigns()}
-            >
-              Retry
-            </Button>
-          }
-        >
-          {error}
-        </Alert>
-      )}
-
-      <Paper
-        className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-        variant="outlined"
-        sx={{ width: "100%", overflow: "hidden", borderRadius: 3, borderColor: "#e2e8f0", boxShadow: "0 1px 3px rgba(15,23,42,0.04)" }}
-      >
-        {/* Toolbar */}
-        <Stack
-          className="border-b border-slate-200 bg-white px-4 py-4 sm:px-5"
-          direction={{ xs: "column", md: "row" }}
-          spacing={2}
-          sx={{ px: { xs: 2, sm: 2.5 }, py: 2, borderBottom: 1, borderColor: "#e2e8f0", alignItems: { xs: "stretch", md: "center" } }}
+  /* ── Loading ─────────────────────────────────────── */
+  if (loading) {
+    return (
+      <>
+        <GlobalStyles styles={GLOBAL_ANIMATIONS} />
+        <Box
+          sx={{
+            maxWidth: 1440,
+            mx: "auto",
+            display: "flex",
+            flexDirection: "column",
+            gap: 3,
+            pb: 5,
+          }}
         >
           <Box>
-            <Stack direction="row" spacing={1}>
-              <Typography
-                className="text-base font-bold tracking-tight text-slate-900"
-                variant="h6"
-                sx={{ fontWeight: 800, letterSpacing: "-0.02em" }}
-              >
-                All campaigns
-              </Typography>
-              <Chip
-                label={filteredCampaigns.length}
-                size="small"
-                className="!h-6 !rounded-full !bg-indigo-50 !px-1 !text-indigo-700"
-                sx={{ fontWeight: 800, height: 24, minWidth: 24 }}
-              />
-            </Stack>
+            <Skeleton variant="text" width={160} height={32} />
+            <Skeleton variant="text" width={400} height={18} sx={{ mt: 0.5 }} />
+          </Box>
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "repeat(2, 1fr)",
+                md: "repeat(3, 1fr)",
+                xl: "repeat(6, 1fr)",
+              },
+              gap: 1.5,
+            }}
+          >
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} variant="rounded" height={110} />
+            ))}
+          </Box>
+          <Skeleton variant="rounded" height={56} />
+          <Skeleton variant="rounded" height={420} />
+        </Box>
+      </>
+    );
+  }
+
+  /* ── Render ──────────────────────────────────────── */
+  return (
+    <>
+      <GlobalStyles styles={GLOBAL_ANIMATIONS} />
+      <Box
+        sx={{
+          mx: "auto",
+          maxWidth: 1440,
+          display: "flex",
+          flexDirection: "column",
+          gap: 3,
+          pb: 5,
+        }}
+      >
+        {/* Header */}
+        <Box
+          sx={{
+            ...reveal(0),
+            display: "flex",
+            flexDirection: { xs: "column", lg: "row" },
+            alignItems: { lg: "flex-end" },
+            justifyContent: "space-between",
+            gap: 2,
+          }}
+        >
+          <Box sx={{ minWidth: 0 }}>
             <Typography
-              className="!mt-1 text-xs font-medium text-slate-500"
-              variant="body2"
-              color="text.secondary"
-              sx={{ mt: 0.25 }}
+              component="h1"
+              sx={{
+                fontSize: { xs: 20, sm: 24 },
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
+                color: "text.primary",
+              }}
             >
-              {connectedProviders} of 2 providers connected
+              {pageTitle}
             </Typography>
+            <Typography
+              sx={{
+                mt: 0.5,
+                maxWidth: 560,
+                fontSize: 14,
+                color: "text.secondary",
+                lineHeight: 1.6,
+              }}
+            >
+              {pageDescription}
+            </Typography>
+            <Box
+              sx={{
+                mt: 1.5,
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: 1,
+              }}
+            >
+              <Box
+                component="span"
+                sx={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.75,
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: 999,
+                  bgcolor: stats.connectedCount > 0 ? "#ECFDF5" : "#F1F5F9",
+                  color: stats.connectedCount > 0 ? "#047857" : "#475569",
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: "50%",
+                    bgcolor: stats.connectedCount > 0 ? "#10B981" : "#94A3B8",
+                  }}
+                />
+                {stats.connectedCount}/2 providers connected
+              </Box>
+              <Box
+                component="span"
+                sx={{
+                  px: 1,
+                  py: 0.25,
+                  borderRadius: 999,
+                  border: "1px solid #E2E8F0",
+                  bgcolor: "#FFFFFF",
+                  fontSize: 11,
+                  fontWeight: 500,
+                  color: "text.secondary",
+                }}
+              >
+                {stats.total} campaign{stats.total === 1 ? "" : "s"}
+              </Box>
+            </Box>
           </Box>
 
           <Stack
             direction="row"
-            spacing={1.25}
+            spacing={1}
             useFlexGap
-            sx={{ flex: 1, minWidth: 0, alignItems: "center", flexWrap: "wrap" }}
+            sx={{ flexWrap: "wrap", flexShrink: 0 }}
           >
-            <TextField
-              size="small"
-              placeholder="Search campaigns…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <Box sx={{ color: "text.secondary", display: "flex" }}>
-                        <Icon.Search />
-                      </Box>
-                    </InputAdornment>
-                  ),
-                },
-              }}
-              className="w-full sm:min-w-[220px] sm:flex-[1_1_220px] [&_.MuiOutlinedInput-root]:h-10 [&_.MuiOutlinedInput-root]:rounded-xl [&_.MuiOutlinedInput-root]:bg-slate-50 [&_.MuiOutlinedInput-notchedOutline]:border-slate-200 [&_.MuiOutlinedInput-root:hover_.MuiOutlinedInput-notchedOutline]:border-slate-300 [&_.MuiInputBase-input]:text-sm"
-              sx={{ minWidth: { xs: "100%", sm: 220 }, flex: "1 1 220px", "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
-            />
-            <TextField
-              select
-              size="small"
-              value={platformFilter}
-              onChange={(e) =>
-                setPlatformFilter(e.target.value as "all" | ProviderKey)
-              }
-              className="min-w-[140px] flex-[0_1_150px] [&_.MuiOutlinedInput-root]:h-10 [&_.MuiOutlinedInput-root]:rounded-xl [&_.MuiOutlinedInput-root]:bg-slate-50 [&_.MuiOutlinedInput-notchedOutline]:border-slate-200 [&_.MuiSelect-select]:text-sm"
-              sx={{ minWidth: 140, flex: "0 1 150px", "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
-            >
-              <MenuItem value="all">All platforms</MenuItem>
-              <MenuItem value="googleAds">Google Ads</MenuItem>
-              <MenuItem value="metaAds">Meta Ads</MenuItem>
-            </TextField>
-            <TextField
-              select
-              size="small"
-              value={accountFilter}
-              onChange={(e) => setAccountFilter(e.target.value)}
-              className="min-w-[140px] flex-[0_1_150px] [&_.MuiOutlinedInput-root]:h-10 [&_.MuiOutlinedInput-root]:rounded-xl [&_.MuiOutlinedInput-root]:bg-slate-50 [&_.MuiOutlinedInput-notchedOutline]:border-slate-200 [&_.MuiSelect-select]:text-sm"
-              sx={{ minWidth: 140, flex: "0 1 150px", "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
-            >
-              <MenuItem value="all">All accounts</MenuItem>
-              {availableAccounts.map((accountId) => (
-                <MenuItem key={accountId} value={accountId}>
-                  {accountId}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              select
-              size="small"
-              value={campaignTypeFilter}
-              onChange={(e) => setCampaignTypeFilter(e.target.value)}
-              className="min-w-[140px] flex-[0_1_150px] [&_.MuiOutlinedInput-root]:h-10 [&_.MuiOutlinedInput-root]:rounded-xl [&_.MuiOutlinedInput-root]:bg-slate-50 [&_.MuiOutlinedInput-notchedOutline]:border-slate-200 [&_.MuiSelect-select]:text-sm"
-              sx={{ minWidth: 140, flex: "0 1 150px", "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
-            >
-              <MenuItem value="all">All campaign types</MenuItem>
-              {availableCampaignTypes.map((type) => (
-                <MenuItem key={type} value={type}>
-                  {type.replace(/_/g, " ")}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              select
-              size="small"
-              value={objectiveFilter}
-              onChange={(e) => setObjectiveFilter(e.target.value)}
-              className="min-w-[140px] flex-[0_1_150px] [&_.MuiOutlinedInput-root]:h-10 [&_.MuiOutlinedInput-root]:rounded-xl [&_.MuiOutlinedInput-root]:bg-slate-50 [&_.MuiOutlinedInput-notchedOutline]:border-slate-200 [&_.MuiSelect-select]:text-sm"
-              sx={{ minWidth: 140, flex: "0 1 150px", "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
-            >
-              <MenuItem value="all">All objectives</MenuItem>
-              {availableObjectives.map((objective) => (
-                <MenuItem key={objective} value={objective}>
-                  {objective.replace(/_/g, " ")}
-                </MenuItem>
-              ))}
-            </TextField>
-            <TextField
-              select
-              size="small"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="min-w-[140px] flex-[0_1_150px] [&_.MuiOutlinedInput-root]:h-10 [&_.MuiOutlinedInput-root]:rounded-xl [&_.MuiOutlinedInput-root]:bg-slate-50 [&_.MuiOutlinedInput-notchedOutline]:border-slate-200 [&_.MuiSelect-select]:text-sm"
-              sx={{ minWidth: 140, flex: "0 1 150px", "& .MuiOutlinedInput-root": { borderRadius: 3 } }}
-            >
-              <MenuItem value="all">All statuses</MenuItem>
-              {availableStatuses.map((status) => (
-                <MenuItem key={status} value={status}>
-                  {status.replace(/_/g, " ")}
-                </MenuItem>
-              ))}
-            </TextField>
-            {activeFiltersCount > 0 && (
-              <Button
-                className="!rounded-lg !px-3 !font-semibold !normal-case !text-indigo-700 hover:!bg-indigo-50"
-                size="small"
-                onClick={clearFilters}
-                sx={{ textTransform: "none", borderRadius: 2 }}
-              >
-                Clear ({activeFiltersCount})
-              </Button>
-            )}
-          </Stack>
-        </Stack>
-
-        {/* Content */}
-        {loading ? (
-          <Stack
-            spacing={2}
-            className="min-h-[280px] items-center justify-center rounded-b-2xl bg-white py-16"
-            sx={{
-              py: 10,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <CircularProgress size={30} thickness={4} />
-            <Typography className="font-medium text-slate-500" variant="body2" color="text.secondary">
-              Loading campaigns from Google Ads and Meta Ads…
-            </Typography>
-          </Stack>
-        ) : campaigns.length === 0 ? (
-          <Box className="flex min-h-[300px] flex-col items-center justify-center px-6 py-14 text-center" sx={{ p: 6, textAlign: "center" }}>
-            <Box className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-              <Icon.Layers />
-            </Box>
-            <Typography
-              className="font-bold tracking-tight text-slate-900"
-              variant="h6"
-              sx={{ fontWeight: 800 }}
-            >
-              No campaigns yet
-            </Typography>
-            <Typography className="max-w-md text-sm leading-6 text-slate-500" variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              No campaigns were returned by the connected advertising accounts.
-            </Typography>
+            <Tooltip title="Refresh campaigns" arrow>
+              <span>
+                <IconButton
+                  onClick={handleRefresh}
+                  disabled={refreshing}
+                  aria-label="Refresh campaigns"
+                  sx={{
+                    border: "1px solid #E2E8F0",
+                    borderRadius: 1.5,
+                    width: 40,
+                    height: 40,
+                    color: "text.secondary",
+                    transition: "background-color .15s, border-color .15s",
+                    "&:hover": { bgcolor: "#F8FAFC", borderColor: "#CBD5E1" },
+                  }}
+                >
+                  <RefreshRoundedIcon
+                    fontSize="small"
+                    sx={{
+                      animation: refreshing ? "csSpin 1s linear infinite" : "none",
+                    }}
+                  />
+                </IconButton>
+              </span>
+            </Tooltip>
             <Button
-              onClick={() => setCreateCampaignDialogOpen(true)}
-              className="!rounded-xl !bg-indigo-600 !px-4 !py-2 !font-semibold !normal-case !shadow-sm hover:!bg-indigo-700"
+              component={Link}
+              href="/dashboard/campaigns/start"
               variant="contained"
               disableElevation
-              startIcon={<Icon.Plus />}
-              sx={{ textTransform: "none", borderRadius: 3 }}
+              startIcon={<AddRoundedIcon sx={{ fontSize: 18 }} />}
+              sx={{
+                textTransform: "none",
+                fontWeight: 600,
+                fontSize: 13,
+                borderRadius: 1.5,
+                bgcolor: "#4F46E5",
+                boxShadow: "0 1px 2px rgba(15,23,42,.08)",
+                whiteSpace: "nowrap",
+                "&:hover": {
+                  bgcolor: "#4338CA",
+                  boxShadow: "0 2px 8px rgba(79,70,229,.25)",
+                },
+              }}
             >
-              Create your first campaign
+              Create campaign
             </Button>
-          </Box>
-        ) : filteredCampaigns.length === 0 ? (
-          <Box className="flex min-h-[260px] flex-col items-center justify-center px-6 py-14 text-center" sx={{ p: 6, textAlign: "center" }}>
-            <Box className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
-              <Icon.Search />
-            </Box>
-            <Typography
-              className="font-bold tracking-tight text-slate-900"
-              variant="h6"
-              sx={{ fontWeight: 800 }}
+          </Stack>
+        </Box>
+
+        {/* KPI strip — 6 cards incl. impressions + clicks */}
+        <Box
+          component="section"
+          aria-label="Key metrics"
+          sx={{
+            ...reveal(60),
+            display: "grid",
+            gridTemplateColumns: {
+              xs: "repeat(2, 1fr)",
+              md: "repeat(3, 1fr)",
+              xl: "repeat(6, 1fr)",
+            },
+            gap: 1.5,
+          }}
+        >
+          <MetricCard
+            label="Total"
+            value={stats.total}
+            detail={`${stats.googleCount} Google · ${stats.metaCount} Meta`}
+            icon={<Icon.Layers />}
+            accent="#4F46E5"
+          />
+          <MetricCard
+            label="Active"
+            value={stats.active}
+            detail="Currently delivering"
+            icon={<PlayCircleOutlineRoundedIcon sx={{ fontSize: 18 }} />}
+            accent="#10B981"
+          />
+          <MetricCard
+            label="Paused"
+            value={stats.paused}
+            detail="Not currently delivering"
+            icon={<PauseCircleOutlineRoundedIcon sx={{ fontSize: 18 }} />}
+            accent="#F59E0B"
+          />
+          <MetricCard
+            label="Budget"
+            value={formatCurrency(stats.totalBudget, null)}
+            detail="Sum of campaign budgets"
+            icon={<Icon.Wallet />}
+            accent="#6366F1"
+          />
+          <MetricCard
+            label="Spend"
+            value={formatCurrency(stats.totalSpend, null)}
+            detail="Reported this period"
+            icon={<Icon.Wallet />}
+            accent="#0891B2"
+          />
+          <MetricCard
+            label="Clicks"
+            value={formatMetric(stats.totalClicks)}
+            detail={`${formatMetric(stats.totalImpressions)} impressions`}
+            icon={<InsightsRoundedIcon sx={{ fontSize: 18 }} />}
+            accent="#EC4899"
+          />
+        </Box>
+
+        {/* Analysis strip (shown only when there are insights) */}
+        {insights.length > 0 && (
+          <Card
+            variant="outlined"
+            sx={{ ...reveal(120), borderRadius: 2, borderColor: "#E2E8F0" }}
+          >
+            <CardContent
+              sx={{ p: { xs: 2, md: 2.5 }, "&:last-child": { pb: { xs: 2, md: 2.5 } } }}
             >
-              No matching campaigns
-            </Typography>
-            <Typography className="max-w-md text-sm leading-6 text-slate-500" variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-              Try adjusting your filters or search.
-            </Typography>
-            <Button className="!rounded-xl !px-4 !font-semibold !normal-case !text-indigo-700 hover:!bg-indigo-50" onClick={clearFilters} sx={{ textTransform: "none" }}>
-              Clear filters
-            </Button>
-          </Box>
-        ) : (
-          <TableContainer className="w-full overflow-x-auto bg-white" sx={{ width: "100%", overflowX: "auto" }}>
-            <Table
-              className="min-w-[1680px] [&_.MuiTableCell-root]:border-b [&_.MuiTableCell-root]:border-slate-100 [&_.MuiTableCell-root]:px-3 [&_.MuiTableCell-root]:py-3 [&_.MuiTableCell-head]:bg-slate-50 [&_.MuiTableCell-head]:text-[10px] [&_.MuiTableCell-head]:font-extrabold [&_.MuiTableCell-head]:uppercase [&_.MuiTableCell-head]:tracking-[0.08em] [&_.MuiTableCell-head]:text-slate-500"
-              size="medium"
-              sx={{ minWidth: 1680, "& .MuiTableCell-root": { borderColor: "#f1f5f9" }, "& .MuiTableCell-head": { bgcolor: "#f8fafc" } }}
-              aria-label="Global advertising campaigns"
-              stickyHeader
-            >
-              <TableHead>
-                <TableRow className="border-b border-slate-200">
-                  <TableCell
-                    className="!bg-slate-50 !text-slate-600"
+              <Box
+                sx={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 1.5,
+                  mb: 2,
+                }}
+              >
+                <Box
+                  sx={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 1.5,
+                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    bgcolor: "#EEF2FF",
+                    color: "#4F46E5",
+                  }}
+                >
+                  <InsightsRoundedIcon fontSize="small" />
+                </Box>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography
+                    component="h2"
                     sx={{
+                      fontSize: 15,
                       fontWeight: 700,
-                      position: "sticky",
-                      left: 0,
-                      zIndex: 3,
-                      bgcolor: "#f8fafc",
-                      borderRight: 1,
-                      borderColor: "#e2e8f0",
-                      minWidth: 230,
+                      letterSpacing: "-0.01em",
+                      color: "text.primary",
+                      lineHeight: 1.3,
                     }}
                   >
-                    Campaign
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Platform</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Objective</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Type</TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Bid strategy</TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Budget
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Spend
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Impressions
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Reach
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Clicks
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    CTR
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    CPC
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    CPM
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Conversions
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Conv. rate
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Cost / conv.
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Conv. value
-                  </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    ROAS
-                  </TableCell>
-                  <TableCell sx={{ fontWeight: 700 }}>Status</TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700 }}>
-                    Actions
-                  </TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filteredCampaigns.map((campaign) => {
-                  const currency = getCampaignCurrency(campaign, providers);
-                  const status = (
-                    campaign.status ||
-                    campaign.effectiveStatus ||
-                    ""
-                  ).toUpperCase();
-                  const rowKey = `${campaign.provider}:${campaign.id}`;
-                  const isExpanded = Boolean(expandedRows[rowKey]);
-                  const source = asRecord(campaign.source);
-                  const rawCampaign = asRecord(source?.campaign);
-                  const budget =
-                    asRecord(source?.budget) ??
-                    asRecord(source?.campaignBudget);
-                  const bidding = asRecord(source?.bidding);
-                  const specialCategories = source?.special_ad_categories;
-                  const startTime = source?.start_time;
-                  const createdTime =
-                    source?.created_time ?? campaign.createdAt;
-                  const updatedTime =
-                    source?.updated_time ?? campaign.updatedAt;
+                    What&apos;s happening
+                  </Typography>
+                  <Typography
+                    sx={{ mt: 0.25, fontSize: 13, color: "text.secondary", lineHeight: 1.5 }}
+                  >
+                    Quick read of your campaigns
+                  </Typography>
+                </Box>
+              </Box>
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    md: "repeat(2, 1fr)",
+                    xl: "repeat(3, 1fr)",
+                  },
+                  gap: 1.5,
+                }}
+              >
+                {insights.map((insight, i) => (
+                  <InsightCard key={i} {...insight} />
+                ))}
+              </Box>
+            </CardContent>
+          </Card>
+        )}
 
-                  const metricCurrency = currency;
-                  const formatPercent = (value: unknown) => {
-                    const number = readNumber(value);
-                    return number === null
-                      ? "—"
-                      : `${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(number)}%`;
-                  };
-                  const formatRatio = (value: unknown) => {
-                    const number = readNumber(value);
-                    return number === null
-                      ? "—"
-                      : `${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(number)}x`;
-                  };
-                  const displayValue = (value: unknown) =>
-                    value === null || value === undefined || value === ""
-                      ? "—"
-                      : Array.isArray(value)
-                        ? value.length
-                          ? value.join(", ")
-                          : "None"
-                        : String(value);
+        {/* Error */}
+        {error && (
+          <Alert
+            severity="error"
+            icon={<ErrorOutlineRoundedIcon fontSize="small" />}
+            sx={{ ...reveal(180), borderRadius: 2, alignItems: "center" }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={handleRefresh}
+                sx={{
+                  textTransform: "none",
+                  fontWeight: 700,
+                  fontSize: 12,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Try again
+              </Button>
+            }
+          >
+            <Typography sx={{ fontSize: 12, lineHeight: 1.6 }}>{error}</Typography>
+          </Alert>
+        )}
 
-                  return (
-                    <Fragment key={rowKey}>
-                      <TableRow className="group transition-colors duration-150 hover:bg-indigo-50/30" hover sx={{ "& td": { verticalAlign: "top" } }}>
+        {/* Toolbar */}
+        {!error && (
+          <Card
+            variant="outlined"
+            sx={{ ...reveal(180), borderRadius: 2, borderColor: "#E2E8F0" }}
+          >
+            <CardContent sx={{ p: 2, "&:last-child": { pb: 2 } }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 1.5,
+                }}
+              >
+                <TextField
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search campaigns or IDs…"
+                  size="small"
+                  sx={{
+                    flex: { xs: "1 1 100%", sm: "1 1 260px" },
+                    minWidth: { xs: "100%", sm: 220 },
+                    "& .MuiOutlinedInput-root": {
+                      borderRadius: 1.5,
+                      fontSize: 13,
+                      bgcolor: "#F8FAFC",
+                      transition: "background-color .15s, border-color .15s",
+                      "& fieldset": { borderColor: "#E2E8F0" },
+                      "&:hover fieldset": { borderColor: "#CBD5E1" },
+                      "&.Mui-focused": { bgcolor: "#FFFFFF" },
+                      "&.Mui-focused fieldset": {
+                        borderColor: "#4F46E5",
+                        borderWidth: 1,
+                      },
+                    },
+                  }}
+                  slotProps={{
+                    input: {
+                      startAdornment: (
+                        <InputAdornment position="start">
+                          <SearchRoundedIcon sx={{ fontSize: 18, color: "#94A3B8" }} />
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                />
+
+                <Select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  size="small"
+                  displayEmpty
+                  sx={{
+                    minWidth: 140,
+                    fontSize: 13,
+                    borderRadius: 1.5,
+                    bgcolor: "#F8FAFC",
+                    "& .MuiOutlinedInput-notchedOutline": { borderColor: "#E2E8F0" },
+                    "&:hover .MuiOutlinedInput-notchedOutline": {
+                      borderColor: "#CBD5E1",
+                    },
+                    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                      borderColor: "#4F46E5",
+                      borderWidth: 1,
+                    },
+                  }}
+                >
+                  <MenuItem value="all" sx={{ fontSize: 13 }}>
+                    All statuses
+                  </MenuItem>
+                  <MenuItem value="active" sx={{ fontSize: 13 }}>
+                    Active
+                  </MenuItem>
+                  <MenuItem value="paused" sx={{ fontSize: 13 }}>
+                    Paused
+                  </MenuItem>
+                  <MenuItem value="draft" sx={{ fontSize: 13 }}>
+                    Draft
+                  </MenuItem>
+                </Select>
+
+                <ToggleButtonGroup
+                  size="small"
+                  exclusive
+                  value={providerFilter}
+                  onChange={(_e, value: ProviderFilter | null) => {
+                    if (value) setProviderFilter(value);
+                  }}
+                  aria-label="Provider filter"
+                  sx={{
+                    bgcolor: "#F1F5F9",
+                    borderRadius: 1.5,
+                    p: 0.25,
+                    "& .MuiToggleButton-root": {
+                      px: 1.5,
+                      py: 0.5,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      textTransform: "none",
+                      border: 0,
+                      borderRadius: 1,
+                      color: "#64748B",
+                      transition: "all .2s",
+                      "&:hover": { color: "#0F172A" },
+                      "&.Mui-selected": {
+                        bgcolor: "#FFFFFF",
+                        color: "#0F172A",
+                        boxShadow: "0 1px 2px rgba(15,23,42,.08)",
+                        "&:hover": { bgcolor: "#FFFFFF" },
+                      },
+                    },
+                  }}
+                >
+                  <ToggleButton value="all">All</ToggleButton>
+                  <ToggleButton value="googleAds">Google</ToggleButton>
+                  <ToggleButton value="metaAds">Meta</ToggleButton>
+                </ToggleButtonGroup>
+
+                <Box sx={{ ml: "auto", display: "flex", alignItems: "center", gap: 1.5 }}>
+                  <Typography sx={{ fontSize: 12, color: "text.secondary", ...TABULAR }}>
+                    {filtered.length} of {campaigns.length} shown
+                  </Typography>
+                  {hasFilters && (
+                    <Button
+                      size="small"
+                      onClick={clearFilters}
+                      sx={{
+                        textTransform: "none",
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: "#4F46E5",
+                        minWidth: 0,
+                        px: 1,
+                        "&:hover": { bgcolor: "#EEF2FF" },
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  )}
+                </Box>
+              </Box>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Table */}
+        {!error && (
+          <Card
+            variant="outlined"
+            sx={{
+              ...reveal(240),
+              borderRadius: 2,
+              borderColor: "#E2E8F0",
+              overflow: "hidden",
+            }}
+          >
+            {filtered.length === 0 && campaigns.length > 0 ? (
+              <Box sx={{ px: 4, py: 8, textAlign: "center" }}>
+                <Box
+                  sx={{
+                    mx: "auto",
+                    mb: 1.5,
+                    width: 44,
+                    height: 44,
+                    borderRadius: 2,
+                    bgcolor: "#F8FAFC",
+                    display: "grid",
+                    placeItems: "center",
+                    color: "text.secondary",
+                    border: "1px solid #E2E8F0",
+                  }}
+                >
+                  <SearchRoundedIcon fontSize="small" />
+                </Box>
+                <Typography
+                  sx={{ fontSize: 14, fontWeight: 700, color: "text.primary" }}
+                >
+                  No campaigns match your filters
+                </Typography>
+                <Typography
+                  sx={{
+                    mt: 0.5,
+                    fontSize: 12,
+                    color: "text.secondary",
+                    maxWidth: 380,
+                    mx: "auto",
+                    lineHeight: 1.6,
+                  }}
+                >
+                  Try adjusting your search or clear the filters.
+                </Typography>
+                <Button
+                  onClick={clearFilters}
+                  size="small"
+                  variant="outlined"
+                  sx={{
+                    mt: 2,
+                    textTransform: "none",
+                    fontWeight: 600,
+                    borderRadius: 1.5,
+                    borderColor: "#E2E8F0",
+                    color: "#334155",
+                    "&:hover": { borderColor: "#CBD5E1", bgcolor: "#F8FAFC" },
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </Box>
+            ) : campaigns.length === 0 ? (
+              <Box sx={{ px: 4, py: 8, textAlign: "center" }}>
+                <Box
+                  sx={{
+                    mx: "auto",
+                    mb: 1.5,
+                    width: 48,
+                    height: 48,
+                    borderRadius: 2,
+                    bgcolor: "#EEF2FF",
+                    display: "grid",
+                    placeItems: "center",
+                    color: "#4F46E5",
+                  }}
+                >
+                  <Icon.Layers />
+                </Box>
+                <Typography
+                  sx={{ fontSize: 15, fontWeight: 700, color: "text.primary" }}
+                >
+                  No campaigns yet
+                </Typography>
+                <Typography
+                  sx={{
+                    mt: 0.5,
+                    fontSize: 13,
+                    color: "text.secondary",
+                    maxWidth: 420,
+                    mx: "auto",
+                    lineHeight: 1.6,
+                  }}
+                >
+                  Create your first campaign on Google Ads or Meta Ads to see it here.
+                </Typography>
+                <Button
+                  component={Link}
+                  href="/dashboard/campaigns/start"
+                  variant="contained"
+                  disableElevation
+                  startIcon={<AddRoundedIcon />}
+                  sx={{
+                    mt: 2.5,
+                    textTransform: "none",
+                    fontWeight: 600,
+                    borderRadius: 1.5,
+                    bgcolor: "#4F46E5",
+                    "&:hover": { bgcolor: "#4338CA" },
+                  }}
+                >
+                  Create campaign
+                </Button>
+              </Box>
+            ) : (
+              <TableContainer>
+                <Table stickyHeader size="small" sx={{ minWidth: 900 }}>
+                  <TableHead>
+                    <TableRow>
+                      {[
+                        { label: "", width: 44 },
+                        { label: "Campaign" },
+                        { label: "Status" },
+                        { label: "Type" },
+                        { label: "Budget", align: "right" as const },
+                        { label: "Spend", align: "right" as const },
+                        { label: "Impr.", align: "right" as const },
+                        { label: "Clicks", align: "right" as const },
+                        { label: "", align: "right" as const, width: 56 },
+                      ].map((col, i) => (
                         <TableCell
-                          className="!bg-white group-hover:!bg-indigo-50/30"
+                          key={i}
                           sx={{
-                            position: "sticky",
-                            left: 0,
-                            zIndex: 1,
-                            bgcolor: "#fff",
-                            borderRight: 1,
-                            borderColor: "#e2e8f0",
+                            bgcolor: "#F8FAFC",
+                            color: "#64748B",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            letterSpacing: "0.06em",
+                            textTransform: "uppercase",
+                            py: 1.25,
+                            px: 2,
+                            borderBottom: "1px solid #E2E8F0",
+                            whiteSpace: "nowrap",
+                            textAlign: col.align ?? "left",
+                            width: col.width,
                           }}
                         >
-                          {editingCampaignKey === rowKey ? (
-                            <Stack spacing={1} sx={{ minWidth: 200 }}>
-                              <TextField
+                          {col.label}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filtered.map((campaign) => {
+                      const key = `${campaign.provider}-${campaign.id}`;
+                      const expanded = expandedId === key;
+                      const currency = getCampaignCurrency(campaign, providers);
+                      const budget = getCampaignBudget(campaign);
+                      const spend = getCampaignSpend(campaign);
+                      const impressions = readNumber(getMetric(campaign, "impressions"));
+                      const clicks = readNumber(getMetric(campaign, "clicks"));
+                      const creative = getCreativeForCampaign(campaign);
+                      const providerKey = campaign.provider as ProviderKey;
+                      const h = humanStatus(campaign.effectiveStatus ?? campaign.status);
+                      const creationStatus = String(campaign.providerCreationStatus ?? "").toLowerCase();
+                      const needsProviderRecovery = Boolean(
+                        campaign.applicationCampaignId
+                        && (campaign.savedOnly || (creationStatus && creationStatus !== "created")),
+                      );
+
+                      return (
+                        <Fragment key={key}>
+                          <TableRow
+                            hover
+                            onClick={() => handleRowClick(campaign)}
+                            sx={{
+                              cursor: "pointer",
+                              transition: "background-color .15s",
+                              "&:hover": { backgroundColor: "#F8FAFC" },
+                              "&:hover .row-action": { opacity: 1 },
+                            }}
+                          >
+                            <TableCell sx={{ px: 1, py: 1.25, width: 44 }}>
+                              <IconButton
                                 size="small"
-                                value={editingName}
-                                autoFocus
-                                disabled={renamingCampaignKey === rowKey}
-                                error={Boolean(renameError)}
-                                helperText={renameError}
-                                onChange={(event) => {
-                                  setEditingName(event.target.value);
-                                  setRenameError(null);
-                                }}
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault();
-                                    void saveCampaignName(campaign, rowKey);
-                                  }
-
-                                  if (event.key === "Escape") {
-                                    cancelRename();
-                                  }
-                                }}
-                              />
-
-                              <Stack direction="row" spacing={1}>
-                                <Tooltip title="Save campaign name" arrow placement="top" enterDelay={250}>
-                                  <span style={{ display: "inline-flex" }}>
-                                <Button
-                                  size="small"
-                                  variant="contained"
-                                  disableElevation
-                                  disabled={
-                                    renamingCampaignKey === rowKey ||
-                                    !editingName.trim()
-                                  }
-                                  onClick={() =>
-                                    void saveCampaignName(campaign, rowKey)
-                                  }
-                                  sx={{ textTransform: "none" }}
-                                >
-                                  {renamingCampaignKey === rowKey ? (
-                                    <CircularProgress
-                                      size={16}
-                                      color="inherit"
-                                    />
-                                  ) : (
-                                    "Save"
-                                  )}
-                                </Button>
-                                  </span>
-                                </Tooltip>
-
-                                <Tooltip title="Cancel rename" arrow placement="top" enterDelay={250}>
-                                  <span style={{ display: "inline-flex" }}>
-                                <Button
-                                  size="small"
-                                  disabled={renamingCampaignKey === rowKey}
-                                  onClick={cancelRename}
-                                  sx={{ textTransform: "none" }}
-                                >
-                                  Cancel
-                                </Button>
-                                  </span>
-                                </Tooltip>
-                              </Stack>
-                            </Stack>
-                          ) : (
-                            <Stack
-                              direction="row"
-                              spacing={0.5} sx={{ alignItems: "center" }}>
-                              <Typography className="max-w-[245px] truncate text-sm font-bold text-slate-900" variant="body2" fontWeight={700}>
-                                {campaign.name || "Untitled campaign"}
-                              </Typography>
-
-                              <Tooltip title="Rename campaign" arrow placement="top" enterDelay={250} enterNextDelay={100}>
-                                <span style={{ display: "inline-flex" }}>
-                                  <IconButton
-                                    className="!ml-0.5 !h-7 !w-7 !rounded-lg !text-slate-400 hover:!bg-indigo-50 hover:!text-indigo-700"
-                                    size="small"
-                                    onClick={() => startRename(campaign, rowKey)}
-                                    aria-label="Rename campaign"
-                                  >
-                                    <Typography component="span" fontSize={15}>
-                                      ✎
-                                    </Typography>
-                                  </IconButton>
-                                </span>
-                              </Tooltip>
-                            </Stack>
-                          )}
-                          <Typography
-                            className="!mt-1 block font-mono !text-[10px] !text-slate-400"
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                          >
-                            ID: {campaign.id}
-                          </Typography>
-                          <Typography
-                            className="block !text-[10px] !text-slate-500"
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                          >
-                            Account: {campaign.accountId || "—"}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Chip
-                            className="!rounded-lg !font-semibold"
-                            label={getProviderLabel(campaign.provider)}
-                            color={getProviderColor(campaign.provider)}
-                            size="small"
-                            variant="outlined"
-                            sx={{ borderRadius: 2, fontWeight: 700 }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <Typography className="whitespace-nowrap text-xs font-medium text-slate-700" variant="body2">
-                            {campaign.objective || "—"}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          <Typography className="whitespace-nowrap text-xs font-medium text-slate-700" variant="body2">
-                            {getCampaignType(campaign)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>
-                          {/* <Typography variant="body2">
-                            {displayValue(
-                              bidding?.strategy ??
-                                rawCampaign?.biddingStrategyType ??
-                                rawCampaign?.bid_strategy,
-                            )}
-                          </Typography> */}
-                          <Typography className="whitespace-nowrap text-xs font-medium text-slate-700" variant="body2">
-                            {getCampaignBidStrategy(campaign)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right">
-                          <Typography className="whitespace-nowrap text-xs font-bold tabular-nums text-slate-800" variant="body2" fontWeight={700}>
-                            {formatCurrency(
-                              getCampaignBudget(campaign),
-                              currency,
-                            )}
-                          </Typography>
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            display="block"
-                          >
-                            {displayValue(
-                              budget?.period ??
-                                budget?.type ??
-                                (source?.daily_budget != null
-                                  ? "Daily"
-                                  : source?.lifetime_budget != null
-                                    ? "Lifetime"
-                                    : null),
-                            )}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right">
-                          <Typography className="whitespace-nowrap text-xs font-bold tabular-nums text-slate-800" variant="body2" fontWeight={700}>
-                            {formatCurrency(
-                              getCampaignSpend(campaign),
-                              currency,
-                            )}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatMetric(getMetric(campaign, "impressions"))}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatMetric(getMetric(campaign, "reach"))}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatMetric(getMetric(campaign, "clicks"))}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatPercent(getMetric(campaign, "ctr"))}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatCurrency(
-                            readNumber(getMetric(campaign, "cpc")),
-                            metricCurrency,
-                          )}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatCurrency(
-                            readNumber(getMetric(campaign, "cpm")),
-                            metricCurrency,
-                          )}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatMetric(getMetric(campaign, "conversions"))}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatPercent(getMetric(campaign, "conversionRate"))}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatCurrency(
-                            readNumber(
-                              getMetric(campaign, "costPerConversion"),
-                            ),
-                            metricCurrency,
-                          )}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatCurrency(
-                            readNumber(getMetric(campaign, "conversionValue")),
-                            metricCurrency,
-                          )}
-                        </TableCell>
-                        <TableCell align="right">
-                          {formatRatio(getMetric(campaign, "roas"))}
-                        </TableCell>
-                        <TableCell>
-                          <Tooltip title={`Change campaign status${status ? ` · Current: ${status}` : ""}`} arrow placement="top" enterDelay={250} enterNextDelay={100}>
-                            <span style={{ display: "inline-flex" }}>
-                              <Select
-                                className="!rounded-xl !bg-white [&_.MuiSelect-select]:!py-2 [&_.MuiSelect-select]:!text-xs [&_.MuiOutlinedInput-notchedOutline]:!border-slate-200"
-                                size="small"
-                                value={status || ""}
-                                displayEmpty
-                                disabled={updatingStatusKey === rowKey}
-                                onChange={(event) =>
-                                  handleStatusChange(campaign, event.target.value)
-                                }
-                                inputProps={{ "aria-label": `Change status for ${campaign.name}` }}
+                                onClick={(e) => toggleExpand(campaign, e)}
+                                aria-label={expanded ? "Collapse details" : "Expand details"}
+                                aria-expanded={expanded}
                                 sx={{
-                                  minWidth: 125,
-                                  borderRadius: 2,
-                                  fontSize: 13,
+                                  p: 0.5,
+                                  color: "text.secondary",
+                                  transition: "background-color .15s, transform .2s",
+                                  transform: expanded ? "rotate(180deg)" : "rotate(0deg)",
+                                  "&:hover": { bgcolor: "#F1F5F9" },
                                 }}
                               >
-                                {campaign.provider === "googleAds" && (
-                                  <MenuItem value="ENABLED">Enabled</MenuItem>
-                                )}
-                                {campaign.provider === "metaAds" && (
-                                  <MenuItem value="ACTIVE">Active</MenuItem>
-                                )}
-                                <MenuItem value="PAUSED">Paused</MenuItem>
-                              </Select>
-                            </span>
-                          </Tooltip>
-                        </TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
-                          <Tooltip title={isExpanded ? "Hide campaign hierarchy" : "View ad groups / ad sets, ads and creative assets"} arrow placement="top" enterDelay={250}>
-                            <span style={{ display: "inline-flex" }}>
-                              <Button
-                                size="small"
-                                variant="text"
-                                onClick={() => toggleCampaignChildren(campaign, rowKey)}
-                                endIcon={
-                                  isExpanded ? (
-                                    <Icon.ChevronUp />
-                                  ) : (
-                                    <Icon.ChevronDown />
-                                  )
-                                }
-                                className="!rounded-lg !px-2 !font-semibold !normal-case !text-indigo-700 hover:!bg-indigo-50"
-                            sx={{ textTransform: "none", minWidth: 0, borderRadius: 2 }}
-                              >
-                                {isExpanded ? "Hide" : "More"}
-                              </Button>
-                            </span>
-                          </Tooltip>
-                          <Tooltip title="Open full campaign details" arrow placement="top" enterDelay={250}>
-                            <span style={{ display: "inline-flex" }}>
-                              <Button
-                                component={Link}
-                                href={`/dashboard/campaigns/${campaign.provider === "metaAds" ? "metaAds" : "googleAds"}/${encodeURIComponent(campaign.id)}`}
-                                size="small"
-                                variant="outlined"
-                                className="!rounded-lg !border-slate-200 !px-2 !font-semibold !normal-case !text-slate-700 hover:!border-indigo-200 hover:!bg-indigo-50 hover:!text-indigo-700"
-                                sx={{ textTransform: "none", ml: 0.5, minWidth: 0, whiteSpace: "nowrap", borderRadius: 2 }}
-                              >
-                                Full view
-                              </Button>
-                            </span>
-                          </Tooltip>
+                                <ExpandMoreRoundedIcon fontSize="small" />
+                              </IconButton>
+                            </TableCell>
 
-                          <Tooltip title="Delete campaign" arrow placement="top" enterDelay={250} enterNextDelay={100}>
-                            <span style={{ display: "inline-flex" }}>
-                              <Button
-                                size="small"
-                                variant="outlined"
-                                color="error"
+                            <TableCell sx={{ px: 2, py: 1.5 }}>
+                              <Box
                                 sx={{
-                                  textTransform: "none",
-                                  ml: 1,
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 1,
                                   minWidth: 0,
-                                  borderRadius: 2,
                                 }}
-                                onClick={() => void deleteCampaign(campaign)}
                               >
-                                Delete
-                              </Button>
-                            </span>
-                          </Tooltip>
-                        </TableCell>
-                      </TableRow>
-                      <TableRow key={`${rowKey}:details`}>
-                        <TableCell
-                          colSpan={20}
-                          sx={{
-                            py: 0,
-                            borderBottom: isExpanded ? undefined : 0,
-                            bgcolor: "#f8fafc",
-                            verticalAlign: "top",
-                            borderBottom: "1px solid #e2e8f0",
-                          }}
-                        >
-                          <Collapse
-                            in={isExpanded}
-                            timeout="auto"
-                            unmountOnExit
-                          >
-                            <Box
-                              className="w-full min-w-0 py-3"
+                                <ProviderBadge provider={campaign.provider} />
+                                <Box sx={{ minWidth: 0, flex: 1 }}>
+                                  <Typography
+                                    sx={{
+                                      fontSize: 13,
+                                      fontWeight: 600,
+                                      color: "text.primary",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                      maxWidth: 320,
+                                    }}
+                                  >
+                                    {campaign.name}
+                                  </Typography>
+                                  <Typography
+                                    sx={{
+                                      fontSize: 11,
+                                      color: "text.secondary",
+                                      overflow: "hidden",
+                                      textOverflow: "ellipsis",
+                                      whiteSpace: "nowrap",
+                                      maxWidth: 320,
+                                      ...TABULAR,
+                                    }}
+                                  >
+                                    {campaign.savedOnly && campaign.applicationCampaignId
+                                      ? `AdSyntra campaign · ${campaign.applicationCampaignId}`
+                                      : campaign.id}
+                                  </Typography>
+                                  {campaign.providerCreationStatus && creationStatus !== "created" && (
+                                    <Chip
+                                      size="small"
+                                      color={["failed", "needs_attention", "partial"].includes(creationStatus) ? "warning" : "default"}
+                                      label={campaign.providerCreationStatus.replaceAll("_", " ")}
+                                      sx={{ mt: 0.5, height: 20, fontSize: 10, fontWeight: 700 }}
+                                    />
+                                  )}
+                                  {campaign.providerLastError && (
+                                    <Typography
+                                      sx={{ mt: 0.5, fontSize: 10.5, color: "warning.dark", maxWidth: 320 }}
+                                      title={campaign.providerLastError}
+                                    >
+                                      {campaign.providerLastError}
+                                    </Typography>
+                                  )}
+                                </Box>
+                              </Box>
+                            </TableCell>
+
+                            <TableCell sx={{ px: 2, py: 1.5 }}>
+                              <StatusPill
+                                status={campaign.effectiveStatus ?? campaign.status}
+                              />
+                            </TableCell>
+
+                            <TableCell sx={{ px: 2, py: 1.5 }}>
+                              <Typography
+                                sx={{
+                                  fontSize: 12,
+                                  color: "text.secondary",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {getCampaignType(campaign)}
+                              </Typography>
+                            </TableCell>
+
+                            <TableCell sx={{ px: 2, py: 1.5, textAlign: "right" }}>
+                              <Typography
+                                sx={{
+                                  fontSize: 13,
+                                  color: "text.primary",
+                                  ...TABULAR,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatCurrency(budget, currency)}
+                              </Typography>
+                            </TableCell>
+
+                            <TableCell sx={{ px: 2, py: 1.5, textAlign: "right" }}>
+                              <Typography
+                                sx={{
+                                  fontSize: 13,
+                                  color: "text.primary",
+                                  fontWeight: 600,
+                                  ...TABULAR,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatCurrency(spend, currency)}
+                              </Typography>
+                            </TableCell>
+
+                            <TableCell sx={{ px: 2, py: 1.5, textAlign: "right" }}>
+                              <Typography
+                                sx={{
+                                  fontSize: 13,
+                                  color: "text.primary",
+                                  ...TABULAR,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatMetric(impressions)}
+                              </Typography>
+                            </TableCell>
+
+                            <TableCell sx={{ px: 2, py: 1.5, textAlign: "right" }}>
+                              <Typography
+                                sx={{
+                                  fontSize: 13,
+                                  color: "text.primary",
+                                  ...TABULAR,
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {formatMetric(clicks)}
+                              </Typography>
+                            </TableCell>
+
+                            <TableCell
+                              sx={{ px: 1, py: 1.25, textAlign: "right" }}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Tooltip title="Actions" arrow>
+                                <IconButton
+                                  size="small"
+                                  className="row-action"
+                                  onClick={(e) => openActionMenu(e, campaign)}
+                                  aria-label="Campaign actions"
+                                  sx={{
+                                    p: 0.75,
+                                    color: "text.secondary",
+                                    opacity: { xs: 1, md: 0.6 },
+                                    transition: "background-color .15s, opacity .15s",
+                                    "&:hover": { bgcolor: "#F1F5F9", color: "#0F172A" },
+                                  }}
+                                >
+                                  <MoreVertRoundedIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            </TableCell>
+                          </TableRow>
+
+                          {/* Expanded content (Collapse for smooth animation) */}
+                          <TableRow>
+                            <TableCell
+                              colSpan={9}
                               sx={{
-                                py: 2,
-                                px: { xs: 0.5, sm: 1.5 },
-                                width: "min(100%, calc(100vw - 48px))",
-                                maxWidth: "calc(100vw - 48px)",
-                                boxSizing: "border-box",
+                                p: 0,
+                                borderBottom: expanded ? "1px solid #F1F5F9" : "none",
                               }}
                             >
-                              <Paper
-                                className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
-                                variant="outlined"
-                                sx={{
-                                  p: { xs: 1.5, sm: 2.25 },
-                                  borderRadius: 3,
-                                  bgcolor: "#fff",
-                                  borderColor: "#e2e8f0",
-                                  boxShadow: "0 1px 2px rgba(15,23,42,0.03)",
-                                }}
-                              >
-                                <Stack
-                                  direction={{ xs: "column", sm: "row" }}
-                                  spacing={0.75}
-                                  sx={{ mb: 1.5, alignItems: { xs: "flex-start", sm: "center" }, justifyContent: "space-between" }}
-                                >
-                                  <Box>
-                                    <Typography className="text-sm font-bold tracking-tight text-slate-900" variant="subtitle1" fontWeight={800}>
-                                      Campaign overview
-                                    </Typography>
-                                    <Typography className="text-xs text-slate-500" variant="caption" color="text.secondary">
-                                      Key settings and delivery information
-                                    </Typography>
-                                  </Box>
-                                  <Chip
-                                    className="!rounded-lg !border-slate-200 !bg-slate-50 !font-semibold !text-slate-600"
-                                    size="small"
-                                    variant="outlined"
-                                    label={getProviderLabel(campaign.provider)}
-                                  />
-                                </Stack>
+                              <Collapse in={expanded} timeout={220} unmountOnExit>
                                 <Box
-                                  className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
                                   sx={{
-                                    display: "grid",
-                                    gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 205px), 1fr))",
-                                    gap: 1.25,
-                                    minWidth: 0,
+                                    p: { xs: 2, md: 2.5 },
+                                    bgcolor: "#FCFCFD",
+                                    animation: "csFadeIn 0.3s ease-out both",
                                   }}
-                              >
-                                <DetailItem
-                                  label="Campaign ID"
-                                  value={campaign.id}
-                                />
-                                <DetailItem
-                                  label="Account ID"
-                                  value={campaign.accountId}
-                                />
-                                <DetailItem
-                                  label="Effective status"
-                                  value={campaign.effectiveStatus}
-                                />
-                                <DetailItem
-                                  label="Campaign objective"
-                                  value={campaign.objective}
-                                />
-                                <DetailItem
-                                  label="Channel / campaign type"
-                                  value={getCampaignType(campaign)}
-                                />
-                                <DetailItem
-                                  label="Bidding strategy"
-                                  value={getCampaignBidStrategy(campaign)}
-                                />
-                                <DetailItem
-                                  label="Bidding system status"
-                                  value={
-                                    campaign.biddingSystemStatus ??
-                                    asRecord(source?.bidding)?.systemStatus ??
-                                    rawCampaign?.biddingStrategySystemStatus ??
-                                    rawCampaign?.bidding_strategy_system_status
-                                  }
-                                />
-                                <DetailItem
-                                  label="Budget name"
-                                  value={budget?.name}
-                                />
-                                <DetailItem
-                                  label="Budget amount"
-                                  value={formatCurrency(
-                                    getCampaignBudget(campaign),
-                                    currency,
-                                  )}
-                                />
-                                <DetailItem
-                                  label="Budget period"
-                                  value={
-                                    budget?.period ??
-                                    budget?.type ??
-                                    (source?.daily_budget != null
-                                      ? "Daily"
-                                      : source?.lifetime_budget != null
-                                        ? "Lifetime"
-                                        : null)
-                                  }
-                                />
-                                <DetailItem
-                                  label="Budget delivery"
-                                  value={budget?.deliveryMethod}
-                                />
-
-                                <DetailItem
-                                  label="Buying type"
-                                  value={
-                                    source?.buying_type ?? source?.buyingType
-                                  }
-                                />
-                                <DetailItem
-                                  label="Start time"
-                                  value={startTime}
-                                />
-                                <DetailItem
-                                  label="Created"
-                                  value={createdTime}
-                                />
-                                <DetailItem
-                                  label="Last updated"
-                                  value={updatedTime}
-                                />
-                                <DetailItem
-                                  label="Special ad categories"
-                                  value={specialCategories}
-                                />
-                                </Box>
-                              </Paper>
-
-                              <Divider className="!my-5 !border-slate-200" sx={{ my: 2 }} />
-                              <Stack
-                                className="mb-3"
-                                direction={{ xs: "column", sm: "row" }}
-                                spacing={1}
-                                sx={{ alignItems: { xs: "flex-start", sm: "center" }, mb: 1.5, position: "relative", display: "flex", justifyContent: "space-between" }}
-                              >
-                                <Box flex={1} sx={{ minWidth: 0 }}>
-                                  <Typography className="text-sm font-bold tracking-tight text-slate-900" variant="subtitle1" fontWeight={800}>
-                                    {campaign.provider === "googleAds" ? "Ad groups" : "Ad sets"}
-                                  </Typography>
-                                  <Typography className="text-xs leading-5 text-slate-500" variant="caption" color="text.secondary">
-                                    {campaign.provider === "googleAds"
-                                      ? "Google Ads campaign → ad groups → ads → creative assets"
-                                      : "Meta campaign → ad sets → ads → creative assets"}
-                                  </Typography>
-                                </Box>
-                                <Button
-                                  component={Link}
-                                  href="/dashboard/assets"
-                                  className="!rounded-lg !font-semibold !normal-case !text-indigo-700 hover:!bg-indigo-50"
-                                  size="small"
-                                  variant="text"
-                                  sx={{ textTransform: "none", borderRadius: 2 }}
                                 >
-                                  Open asset library
-                                </Button>
-                              </Stack>
-
-                              {groupLoadingKey === rowKey && !adGroupsByCampaign[rowKey] ? (
-                                <Stack direction="row" spacing={1} sx={{alignItems: "center", py: 2}}>
-                                  <CircularProgress size={18} />
-                                  <Typography variant="body2" color="text.secondary">
-                                    Loading {campaign.provider === "googleAds" ? "ad groups" : "ad sets"}…
-                                  </Typography>
-                                </Stack>
-                              ) : null}
-
-                              {groupErrors[rowKey] && (
-                                <Alert
-                                  severity="error"
-                                  sx={{ mb: 1.5 }}
-                                  action={<Button color="inherit" size="small" onClick={() => void loadCampaignChildren(campaign)}>Retry</Button>}
-                                >
-                                  {groupErrors[rowKey]}
-                                </Alert>
-                              )}
-
-                              {groupsLoadedByCampaign[rowKey] && (adGroupsByCampaign[rowKey]?.length ?? 0) === 0 && !groupErrors[rowKey] && (
-                                <Alert className="rounded-xl border border-indigo-100 bg-indigo-50/70 text-indigo-900" severity="info" variant="outlined" sx={{ borderRadius: 3 }}>
-                                  {campaign.provider === "googleAds" && getCampaignType(campaign).toUpperCase().includes("PERFORMANCE_MAX")
-                                    ? "This is a Performance Max campaign. Google organizes its creatives under asset groups rather than standard ad groups; asset-group browsing is a separate integration step."
-                                    : `No ${campaign.provider === "googleAds" ? "ad groups" : "ad sets"} were returned for this campaign.`}
-                                </Alert>
-                              )}
-
-                              <Stack
-                                spacing={1.25}
-                                sx={{ mb: 1.5, width: "100%", minWidth: 0 }}
-                              >
-                                {(adGroupsByCampaign[rowKey] ?? []).map((group) => {
-                                  const groupId = String(group.id ?? "");
-                                  const groupKey = `${campaign.provider}:${campaign.id}:${groupId}`;
-                                  const groupAdsOpen = Boolean(expandedGroups[groupKey]);
-                                  const groupStatus = String(group.status ?? group.effective_status ?? "—").replace(/_/g, " ");
-                                  const groupBudget = campaign.provider === "metaAds"
-                                    ? (group.daily_budget ?? group.lifetime_budget)
-                                    : group.cpcBidMicros;
-                                  return (
-                                    <Paper key={groupKey} className="rounded-2xl border border-slate-200 bg-white shadow-sm transition-shadow hover:shadow-md" variant="outlined" sx={{ p: { xs: 1.5, sm: 2 }, borderRadius: 3, display: "flex", flexDirection: "column", borderColor: "#e2e8f0" }} >
-                                      <Stack
-                                        direction={{ xs: "column", sm: "row" }}
-                                        spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "center" }, justifyContent: "space-between" }}>
-                                        <Box sx={{ minWidth: 0 }}>
-                                          <Typography className="text-sm font-bold tracking-tight text-slate-900" fontWeight={800} variant="body2">
-                                            {group.name || `Untitled ${campaign.provider === "googleAds" ? "ad group" : "ad set"}`}
-                                          </Typography>
-                                          <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 0.75, flexWrap: "wrap" }}>
-                                            <Chip size="small" label={groupStatus} color={/ACTIVE|ENABLED/.test(groupStatus) ? "success" : /PAUSED/.test(groupStatus) ? "warning" : "default"} />
-                                            {group.type && <Chip size="small" variant="outlined" label={String(group.type).replace(/_/g, " ")} />}
-                                            {group.optimization_goal && <Chip size="small" variant="outlined" label={String(group.optimization_goal).replace(/_/g, " ")} />}
-                                            <Typography className="font-mono !text-[10px] !text-slate-400" variant="caption" color="text.secondary" sx={{ alignSelf: "center" }}>ID: {groupId}</Typography>
-                                          </Stack>
-                                          {group.metrics && (
-                                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75 }}>
-                                              {`Last 30 days · ${formatMetric(group.metrics.impressions)} impressions · ${formatMetric(group.metrics.clicks)} clicks`}
-                                            </Typography>
-                                          )}
-                                          {campaign.provider === "metaAds" && groupBudget != null && (
-                                            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
-                                              {group.daily_budget != null ? "Daily budget" : "Lifetime budget"}: {formatCurrency(readNumber(groupBudget) === null ? null : Number(groupBudget) / 100, currency)}
-                                            </Typography>
-                                          )}
-                                        </Box>
-                                        <Tooltip title={groupAdsOpen ? "Hide ads and creative details" : "View ads and creative details"} arrow placement="top" enterDelay={250}>
-                                          <span style={{ display: "inline-flex" }}>
-                                            <Button
-                                              size="small"
-                                              variant={groupAdsOpen ? "outlined" : "contained"}
-                                              disableElevation
-                                              onClick={() => toggleGroupAds(campaign, group)}
-                                              endIcon={groupAdsOpen ? <Icon.ChevronUp /> : <Icon.ChevronDown />}
-                                              sx={{ textTransform: "none", alignSelf: { xs: "flex-start", sm: "center" }, whiteSpace: "nowrap" }}
+                                  {/* Creative preview (if available) */}
+                                  {creative && (
+                                    <Box
+                                      sx={{
+                                        display: "grid",
+                                        gridTemplateColumns: {
+                                          xs: "1fr",
+                                          md: "minmax(200px, 0.9fr) minmax(0, 1.6fr)",
+                                        },
+                                        gap: 2,
+                                        mb: 2.5,
+                                        p: 1.75,
+                                        borderRadius: 1.75,
+                                        border: "1px solid #E2E8F0",
+                                        bgcolor: "#FFFFFF",
+                                      }}
+                                    >
+                                      {creative.mediaUrl && (
+                                        <Box
+                                          component="img"
+                                          src={creative.mediaUrl}
+                                          alt={creative.headline}
+                                          loading="lazy"
+                                          referrerPolicy="no-referrer"
+                                          sx={{
+                                            width: "100%",
+                                            height: 150,
+                                            objectFit: "cover",
+                                            borderRadius: 1.25,
+                                            border: "1px solid #E2E8F0",
+                                            bgcolor: "#F8FAFC",
+                                          }}
+                                        />
+                                      )}
+                                      <Box sx={{ minWidth: 0 }}>
+                                        <Typography
+                                          sx={{
+                                            fontSize: 10,
+                                            fontWeight: 800,
+                                            letterSpacing: "0.1em",
+                                            textTransform: "uppercase",
+                                            color: "#4F46E5",
+                                          }}
+                                        >
+                                          Creative preview
+                                        </Typography>
+                                        <Typography
+                                          sx={{
+                                            mt: 0.5,
+                                            fontSize: 14,
+                                            fontWeight: 700,
+                                            color: "text.primary",
+                                            overflowWrap: "anywhere",
+                                          }}
+                                        >
+                                          {creative.headline}
+                                        </Typography>
+                                        <Typography
+                                          sx={{
+                                            mt: 0.5,
+                                            fontSize: 12,
+                                            color: "text.secondary",
+                                            lineHeight: 1.6,
+                                            overflowWrap: "anywhere",
+                                          }}
+                                        >
+                                          {creative.body}
+                                        </Typography>
+                                        <Stack
+                                          direction="row"
+                                          spacing={1}
+                                          useFlexGap
+                                          sx={{ mt: 1.25, flexWrap: "wrap" }}
+                                        >
+                                          {creative.callToAction !== "Not supplied" && (
+                                            <Box
+                                              component="span"
+                                              sx={{
+                                                px: 1,
+                                                py: 0.25,
+                                                borderRadius: 1,
+                                                fontSize: 11,
+                                                fontWeight: 700,
+                                                bgcolor: "#EEF2FF",
+                                                color: "#4338CA",
+                                              }}
                                             >
-                                              {groupAdsOpen ? "Hide ads" : "View ads"}
-                                            </Button>
-                                          </span>
-                                        </Tooltip>
-                                      </Stack>
+                                              CTA · {creative.callToAction}
+                                            </Box>
+                                          )}
+                                          {creative.assetCount > 0 && (
+                                            <Box
+                                              component="span"
+                                              sx={{
+                                                px: 1,
+                                                py: 0.25,
+                                                borderRadius: 1,
+                                                fontSize: 11,
+                                                fontWeight: 600,
+                                                bgcolor: "#F1F5F9",
+                                                color: "#475569",
+                                              }}
+                                            >
+                                              {creative.assetCount} asset
+                                              {creative.assetCount === 1 ? "" : "s"}
+                                            </Box>
+                                          )}
+                                        </Stack>
+                                        {creative.destination !== "No destination URL" && (
+                                          <Box
+                                            component="a"
+                                            href={creative.destination}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            onClick={(e: React.MouseEvent) =>
+                                              e.stopPropagation()
+                                            }
+                                            sx={{
+                                              display: "inline-flex",
+                                              alignItems: "center",
+                                              gap: 0.5,
+                                              mt: 1.25,
+                                              fontSize: 12,
+                                              fontWeight: 600,
+                                              color: "#4F46E5",
+                                              textDecoration: "none",
+                                              overflowWrap: "anywhere",
+                                              "&:hover": { textDecoration: "underline" },
+                                            }}
+                                          >
+                                            {creative.destination}
+                                            <OpenInNewRoundedIcon sx={{ fontSize: 14 }} />
+                                          </Box>
+                                        )}
+                                      </Box>
+                                    </Box>
+                                  )}
 
-                                      <Collapse in={groupAdsOpen} timeout="auto" unmountOnExit>
-                                        <Divider sx={{ my: 1.5 }} />
-                                        {adsLoadingKey === groupKey && !adsByGroup[groupKey] ? (
-                                          <Stack direction="row" spacing={1} sx={{alignItems: "center", py: 2}}>
-                                            <CircularProgress size={16} />
-                                            <Typography variant="body2" color="text.secondary">Loading ads and creative details…</Typography>
-                                          </Stack>
-                                        ) : null}
-                                        {adsErrors[groupKey] && (
-                                          <Alert className="rounded-xl border border-rose-200 bg-rose-50" severity="error" sx={{ mb: 1, borderRadius: 3 }} action={<Button color="inherit" size="small" onClick={() => void loadGroupAds(campaign, group)}>Retry</Button>}>
-                                            {adsErrors[groupKey]}
-                                          </Alert>
-                                        )}
-                                        {adsLoadedByGroup[groupKey] && (adsByGroup[groupKey]?.length ?? 0) === 0 && !adsErrors[groupKey] && (
-                                          <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>No ads were returned for this {campaign.provider === "googleAds" ? "ad group" : "ad set"}.</Typography>
-                                        )}
-                                        <Stack spacing={1.25}>
-                                          {(adsByGroup[groupKey] ?? []).map((ad) => {
-                                            const creative = getAdCreativeSummary(ad);
-                                            const adStatus = String(ad.status ?? ad.effective_status ?? "—").replace(/_/g, " ");
+                                  {/* Metadata grid */}
+                                  <Box
+                                    sx={{
+                                      display: "grid",
+                                      gridTemplateColumns: {
+                                        xs: "1fr 1fr",
+                                        md: "repeat(4, 1fr)",
+                                      },
+                                      gap: 1.5,
+                                    }}
+                                  >
+                                    <DetailItem label="Provider campaign ID" value={campaign.savedOnly ? "Not created / not recorded" : campaign.id} />
+                                    {campaign.applicationCampaignId && (
+                                      <DetailItem label="AdSyntra campaign ID" value={campaign.applicationCampaignId} />
+                                    )}
+                                    {campaign.providerCreationStatus && (
+                                      <DetailItem label="AdSyntra creation status" value={campaign.providerCreationStatus.replaceAll("_", " ")} />
+                                    )}
+                                    <DetailItem
+                                      label="Provider"
+                                      value={getProviderLabel(campaign.provider)}
+                                    />
+                                    <DetailItem
+                                      label="Account ID"
+                                      value={
+                                        campaign.accountId ??
+                                        providers[providerKey]?.accountId ??
+                                        providers[providerKey]?.account?.id
+                                      }
+                                    />
+                                    <DetailItem
+                                      label="Status"
+                                      value={campaign.effectiveStatus ?? campaign.status}
+                                    />
+                                    <DetailItem
+                                      label="Type"
+                                      value={getCampaignType(campaign)}
+                                    />
+                                    <DetailItem
+                                      label="Bid strategy"
+                                      value={getCampaignBidStrategy(campaign)}
+                                    />
+                                    <DetailItem
+                                      label="Objective"
+                                      value={campaign.objective}
+                                    />
+                                    <DetailItem
+                                      label="Created"
+                                      value={campaign.createdAt}
+                                    />
+                                    <DetailItem label="Currency" value={currency} />
+                                    <DetailItem
+                                      label="Budget"
+                                      value={formatCurrency(budget, currency)}
+                                    />
+                                    <DetailItem
+                                      label="Spend"
+                                      value={formatCurrency(spend, currency)}
+                                    />
+                                    <DetailItem
+                                      label="Bidding status"
+                                      value={campaign.biddingSystemStatus}
+                                    />
+                                    <DetailItem
+                                      label="Impressions"
+                                      value={formatMetric(impressions)}
+                                    />
+                                    <DetailItem
+                                      label="Clicks"
+                                      value={formatMetric(clicks)}
+                                    />
+                                    <DetailItem
+                                      label="Last updated"
+                                      value={campaign.updatedAt}
+                                    />
+                                    <DetailItem
+                                      label="Updated"
+                                      value={timeAgo(campaign.updatedAt)}
+                                    />
+                                  </Box>
+
+                                  {(campaign.providerLastError || (campaign.providerResources?.length ?? 0) > 0) && (
+                                    <Alert
+                                      severity={["failed", "partial", "needs_attention"].includes(creationStatus) ? "warning" : "info"}
+                                      sx={{ mt: 2, borderRadius: 1.5, fontSize: 12 }}
+                                    >
+                                      {campaign.providerLastError && (
+                                        <Typography sx={{ fontSize: 12, lineHeight: 1.6 }}>
+                                          {campaign.providerLastError}
+                                        </Typography>
+                                      )}
+                                      {(campaign.providerResources?.length ?? 0) > 0 && (
+                                        <Box sx={{ mt: campaign.providerLastError ? 1 : 0 }}>
+                                          <Typography sx={{ fontSize: 11, fontWeight: 700, mb: 0.5 }}>
+                                            Resources recorded by AdSyntra
+                                          </Typography>
+                                          {(campaign.providerResources ?? []).map((resource, index) => {
+                                            const record = asRecord(resource) ?? {};
+                                            const resourceType = firstString(record.resourceType, record.type) ?? "Resource";
+                                            const resourceId = firstString(record.resourceId, record.id, record.resourceName) ?? "ID not recorded";
                                             return (
-                                              <Paper key={String(ad.id)} className="rounded-xl border border-slate-200 bg-slate-50/70" variant="outlined" sx={{ p: 1.5, bgcolor: "#f8fafc", borderRadius: 2.5, borderColor: "#e2e8f0" }}>
-                                                <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { xs: "stretch", sm: "flex-start" } }}>
-                                                  {creative.mediaUrl && (
-                                                    <Box
-                                                      component="img"
-                                                      src={creative.mediaUrl}
-                                                      alt="Ad creative preview"
-                                                      loading="lazy"
-                                                      sx={{ width: { xs: "100%", sm: 112 }, height: { xs: 160, sm: 84 }, objectFit: "cover", borderRadius: 1.5, bgcolor: "action.hover" }}
-                                                    />
-                                                  )}
-                                                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                                                    <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                                                      <Typography className="text-xs font-bold text-slate-900" variant="body2" fontWeight={800}>{ad.name || `Ad ${ad.id}`}</Typography>
-                                                      <Chip size="small" label={adStatus} color={/ACTIVE|ENABLED/.test(adStatus) ? "success" : /PAUSED/.test(adStatus) ? "warning" : "default"} />
-                                                      {ad.type && <Chip size="small" variant="outlined" label={String(ad.type).replace(/_/g, " ")} />}
-                                                    </Stack>
-                                                    <Typography className="!mt-2 text-sm font-bold text-slate-800" variant="body2" sx={{ mt: 0.75, fontWeight: 700 }}>{creative.headline}</Typography>
-                                                    <Typography className="!mt-1 text-xs leading-5 text-slate-600" variant="body2" color="text.secondary" sx={{ mt: 0.25, whiteSpace: "pre-wrap" }}>{creative.body}</Typography>
-                                                    <Stack direction="row" spacing={1} useFlexGap sx={{ mt: 1, flexWrap: "wrap" }}>
-                                                      <Chip size="small" variant="outlined" label={`CTA: ${creative.callToAction}`} />
-                                                      {creative.assetCount > 0 && <Chip size="small" variant="outlined" label={`${creative.assetCount} linked asset${creative.assetCount === 1 ? "" : "s"}`} />}
-                                                      {ad.creative?.id && <Chip size="small" variant="outlined" label={`Creative ${ad.creative.id}`} />}
-                                                      {Array.isArray(ad.assetResourceNames) && ad.assetResourceNames.slice(0, 2).map((resourceName: string) => (
-                                                        <Tooltip key={resourceName} title={resourceName} arrow placement="top" enterDelay={250}>
-                                                          <span style={{ display: "inline-flex" }}>
-                                                            <Chip size="small" variant="outlined" label={`Asset ${resourceName.split("/").at(-1)}`} />
-                                                          </span>
-                                                        </Tooltip>
-                                                      ))}
-                                                    </Stack>
-                                                    {creative.destination !== "No destination URL" && (
-                                                      <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.75, overflowWrap: "anywhere" }}>
-                                                        Destination: {creative.destination}
-                                                      </Typography>
-                                                    )}
-                                                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>Ad ID: {String(ad.id)}</Typography>
-                                                  </Box>
-                                                </Stack>
-                                              </Paper>
+                                              <Typography key={`${resourceType}:${resourceId}:${index}`} sx={{ fontSize: 11, lineHeight: 1.6, overflowWrap: "anywhere" }}>
+                                                {resourceType}: {resourceId}
+                                              </Typography>
                                             );
                                           })}
-                                        </Stack>
-                                        {adsNextTokens[groupKey] && (
-                                          <Button
-                                            size="small"
-                                            disabled={adsLoadingKey === groupKey}
-                                            onClick={() => void loadGroupAds(campaign, group, adsNextTokens[groupKey] ?? undefined)}
-                                            sx={{ mt: 1.25, textTransform: "none" }}
-                                          >
-                                            Load more ads
-                                          </Button>
-                                        )}
-                                      </Collapse>
-                                    </Paper>
-                                  );
-                                })}
-                              </Stack>
-                              {groupNextTokens[rowKey] && (
-                                <Button
-                                  size="small"
-                                  disabled={groupLoadingKey === rowKey}
-                                  onClick={() => void loadCampaignChildren(campaign, groupNextTokens[rowKey] ?? undefined)}
-                                  sx={{ mt: 1.5, textTransform: "none" }}
-                                >
-                                  Load more {campaign.provider === "googleAds" ? "ad groups" : "ad sets"}
-                                </Button>
-                              )}
-                            </Box>
-                          </Collapse>
-                        </TableCell>
-                      </TableRow>
-                    </Fragment>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                                        </Box>
+                                      )}
+                                    </Alert>
+                                  )}
+
+                                  {/* Quick actions */}
+                                  <Stack
+                                    direction="row"
+                                    spacing={1}
+                                    useFlexGap
+                                    sx={{ mt: 2, flexWrap: "wrap" }}
+                                  >
+                                    {needsProviderRecovery && campaign.applicationCampaignId ? (
+                                      <Button
+                                        component={Link}
+                                        href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(campaign.applicationCampaignId)}`}
+                                        variant="contained"
+                                        disableElevation
+                                        size="small"
+                                        endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                        onClick={(e) => e.stopPropagation()}
+                                        sx={{
+                                          textTransform: "none",
+                                          fontWeight: 600,
+                                          fontSize: 12,
+                                          borderRadius: 1.5,
+                                          bgcolor: "#B45309",
+                                          "&:hover": { bgcolor: "#92400E" },
+                                        }}
+                                      >
+                                        Review provider recovery
+                                      </Button>
+                                    ) : !campaign.savedOnly ? (
+                                      <Button
+                                        component={Link}
+                                        href={`/dashboard/campaigns/${campaign.provider}/${encodeURIComponent(campaign.id)}`}
+                                        variant="contained"
+                                        disableElevation
+                                        size="small"
+                                        endIcon={<OpenInNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                        onClick={(e) => e.stopPropagation()}
+                                        sx={{
+                                          textTransform: "none",
+                                          fontWeight: 600,
+                                          fontSize: 12,
+                                          borderRadius: 1.5,
+                                          bgcolor: "#4F46E5",
+                                          "&:hover": { bgcolor: "#4338CA" },
+                                        }}
+                                      >
+                                        Open full details
+                                      </Button>
+                                    ) : null}
+                                    {!needsProviderRecovery && !campaign.savedOnly && <Button
+                                      variant="outlined"
+                                      size="small"
+                                      startIcon={
+                                        h === "active" ? (
+                                          <PauseCircleOutlineRoundedIcon
+                                            sx={{ fontSize: 15 }}
+                                          />
+                                        ) : (
+                                          <PlayCircleOutlineRoundedIcon
+                                            sx={{ fontSize: 15 }}
+                                          />
+                                        )
+                                      }
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleStatus(campaign);
+                                      }}
+                                      sx={{
+                                        textTransform: "none",
+                                        fontWeight: 600,
+                                        fontSize: 12,
+                                        borderRadius: 1.5,
+                                        borderColor: "#E2E8F0",
+                                        color: "#334155",
+                                        "&:hover": {
+                                          borderColor: "#CBD5E1",
+                                          bgcolor: "#F8FAFC",
+                                        },
+                                      }}
+                                    >
+                                      {h === "active" ? "Pause" : "Resume"}
+                                    </Button>}
+                                    {!campaign.savedOnly && <Button
+                                      variant="outlined"
+                                      size="small"
+                                      startIcon={<ContentCopyRoundedIcon sx={{ fontSize: 15 }} />}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleCopyId(campaign);
+                                      }}
+                                      sx={{
+                                        textTransform: "none",
+                                        fontWeight: 600,
+                                        fontSize: 12,
+                                        borderRadius: 1.5,
+                                        borderColor: "#E2E8F0",
+                                        color: "#334155",
+                                        "&:hover": {
+                                          borderColor: "#CBD5E1",
+                                          bgcolor: "#F8FAFC",
+                                        },
+                                      }}
+                                    >
+                                      Copy ID
+                                    </Button>}
+                                  </Stack>
+                                </Box>
+                              </Collapse>
+                            </TableCell>
+                          </TableRow>
+                        </Fragment>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+
+            {/* Pagination — Load more per provider */}
+            {hasMoreAnywhere && (
+              <Box
+                sx={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: 1.5,
+                  px: 2.5,
+                  py: 2,
+                  borderTop: "1px solid #F1F5F9",
+                  bgcolor: "#FCFCFD",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <Typography sx={{ fontSize: 12, color: "text.secondary" }}>
+                  More campaigns are available from the provider.
+                </Typography>
+                <Stack direction="row" spacing={1}>
+                  {pagination.google?.hasMore && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => notify("Load more Google campaigns — request next page", "info")}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 600,
+                        fontSize: 12,
+                        borderRadius: 1.5,
+                        borderColor: "#E2E8F0",
+                        color: "#334155",
+                        "&:hover": { borderColor: "#CBD5E1", bgcolor: "#F8FAFC" },
+                      }}
+                    >
+                      Load more Google
+                    </Button>
+                  )}
+                  {pagination.meta?.hasMore && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      onClick={() => notify("Load more Meta campaigns — request next page", "info")}
+                      sx={{
+                        textTransform: "none",
+                        fontWeight: 600,
+                        fontSize: 12,
+                        borderRadius: 1.5,
+                        borderColor: "#E2E8F0",
+                        color: "#334155",
+                        "&:hover": { borderColor: "#CBD5E1", bgcolor: "#F8FAFC" },
+                      }}
+                    >
+                      Load more Meta
+                    </Button>
+                  )}
+                </Stack>
+              </Box>
+            )}
+          </Card>
         )}
-      </Paper>
 
-      <CreateCampaignChoiceDialog
-        open={createCampaignDialogOpen}
-        onClose={() => setCreateCampaignDialogOpen(false)}
-      />
+        {/* Footer */}
+        {campaigns.length > 0 && (
+          <Typography sx={{ ...reveal(300), fontSize: 11, color: "text.secondary" }}>
+            Campaign data is read-only on this page. Click a row to open full details, or use the
+            chevron to see the creative preview and metadata.
+          </Typography>
+        )}
+      </Box>
 
+      {/* Action menu */}
+      <Menu
+        anchorEl={actionMenuAnchor}
+        open={Boolean(actionMenuAnchor)}
+        onClose={closeActionMenu}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        slotProps={{
+          paper: {
+            elevation: 8,
+            sx: {
+              mt: 0.5,
+              minWidth: 200,
+              p: 0.5,
+              border: "1px solid",
+              borderColor: "divider",
+              borderRadius: 2,
+              boxShadow: "0 12px 32px rgba(15,23,42,.14)",
+            },
+          },
+        }}
+      >
+        {actionMenuCampaign?.applicationCampaignId && (
+          (() => {
+            const status = String(actionMenuCampaign.providerCreationStatus ?? "").toLowerCase();
+            const needsRecovery = actionMenuCampaign.savedOnly || (status && status !== "created");
+            return needsRecovery ? (
+              <MenuItem
+                component={Link}
+                href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(actionMenuCampaign.applicationCampaignId!)}`}
+                onClick={closeActionMenu}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <WarningAmberRoundedIcon sx={{ fontSize: 16, color: "#B45309" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Review provider recovery</Typography>
+              </MenuItem>
+            ) : (
+              <MenuItem
+                onClick={() => handleOpenDetails(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
+              </MenuItem>
+            );
+          })()
+        )}
+        {(!actionMenuCampaign?.applicationCampaignId || actionMenuCampaign.providerCreationStatus === "created")
+          && !actionMenuCampaign?.savedOnly && (
+            <>
+              {!actionMenuCampaign?.applicationCampaignId && (
+                <MenuItem
+                  onClick={() => actionMenuCampaign && handleOpenDetails(actionMenuCampaign)}
+                  sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+                >
+                  <VisibilityRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                  <Typography sx={{ fontSize: 13, fontWeight: 600 }}>View details</Typography>
+                </MenuItem>
+              )}
+              <MenuItem
+                onClick={() => actionMenuCampaign && handleToggleStatus(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                {actionMenuCampaign &&
+                humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
+                  "active" ? (
+                  <PauseCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                ) : (
+                  <PlayCircleOutlineRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                )}
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                  {actionMenuCampaign &&
+                  humanStatus(actionMenuCampaign.effectiveStatus ?? actionMenuCampaign.status) ===
+                    "active"
+                    ? "Pause campaign"
+                    : "Resume campaign"}
+                </Typography>
+              </MenuItem>
+              <MenuItem
+                onClick={() => actionMenuCampaign && void handleCopyId(actionMenuCampaign)}
+                sx={{ borderRadius: 1.5, py: 0.75, gap: 1 }}
+              >
+                <ContentCopyRoundedIcon sx={{ fontSize: 16, color: "#64748B" }} />
+                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Copy campaign ID</Typography>
+              </MenuItem>
+            </>
+          )}
+      </Menu>
+
+      {/* Snackbar */}
       <Snackbar
-        open={toast.open}
-        autoHideDuration={4500}
-        onClose={closeToast}
-        anchorOrigin={{ vertical: "top", horizontal: "right" }}
-        sx={{ mt: 7, zIndex: (theme) => theme.zIndex.snackbar + 1 }}
+        open={snackbar.open}
+        autoHideDuration={3000}
+        onClose={() => setSnackbar((s) => ({ ...s, open: false }))}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
       >
         <Alert
-          onClose={closeToast}
-          severity={toast.severity}
-          variant="filled"
-          elevation={6}
-          className="rounded-xl !font-semibold !shadow-2xl"
-          iconMapping={{ success: <span className="font-bold">✓</span>, error: <span className="font-bold">!</span>, warning: <span className="font-bold">!</span>, info: <span className="font-bold">i</span> }}
-          sx={{ width: "100%", minWidth: { xs: "auto", sm: 340 }, borderRadius: 3, "& .MuiAlert-message": { fontWeight: 600 } }}
+          severity={snackbar.severity}
+          onClose={() => setSnackbar((s) => ({ ...s, open: false }))}
+          sx={{ borderRadius: 1.5, fontSize: 12 }}
         >
-          {toast.message}
+          {snackbar.message}
         </Alert>
       </Snackbar>
-    </Box>
+    </>
   );
 }

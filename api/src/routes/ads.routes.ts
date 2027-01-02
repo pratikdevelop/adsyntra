@@ -20,10 +20,7 @@ import {
     getGoogleAdsCreationContext,
     createGoogleAdsResponsiveSearchAd,
 } from "../googleadsAPI/services/campaign-creation.js";
-import { resolveGoogleAdsAdGroupResourceName } from "../googleadsAPI/services/ads.js";
-import { assertMetaAdSetBelongsToCampaign } from "../metaadsAPI/services/ads.js";
-
-// Update these two import paths to match where you saved the service files.
+// Provider listing, hierarchy verification and status services.
 import {
     listGoogleAds,
     listGoogleAdsAdGroups,
@@ -31,6 +28,7 @@ import {
     listGoogleAdsAssetGroupAssets,
     generateGoogleAssetGroupPreview,
     updateGoogleAdsAdStatus,
+    resolveGoogleAdsAdGroupResourceName,
     type ListGoogleAdsInput,
 } from "../googleadsAPI/services/ads.js";
 import {
@@ -40,6 +38,7 @@ import {
     getMetaAdPreviewForAccount,
     updateMetaAdStatus,
     getMetaAdInsightsForAccount,
+    assertMetaAdSetBelongsToCampaign,
     type MetaAdInsightsDatePreset,
 } from "../metaadsAPI/services/ads.js";
 import type {
@@ -697,7 +696,6 @@ router.get("/meta/ads/:adId/preview", async (req: Request, res: Response) => {
 /* -------------------------------------------------------------------------- */
 
 router.post("/google/ads", async (req: Request, res: Response) => {
-    let claimedRecord: Record<string, unknown> | null = null;
     const userId = requireAuthenticatedUser(req, res);
     if (!userId) return;
     try {
@@ -734,7 +732,7 @@ router.post("/google/ads", async (req: Request, res: Response) => {
             path2: bodyString(req.body, "path2") || undefined,
             validateOnly: true,
         };
-        const validation = await createGoogleAdsResponsiveSearchAd(context, requestInput);
+        await createGoogleAdsResponsiveSearchAd(context, requestInput);
         if (validateOnly) {
             return res.status(200).json({
                 success: true,
@@ -764,7 +762,6 @@ router.post("/google/ads", async (req: Request, res: Response) => {
             campaignId,
             parentResourceId: adGroupId,
         });
-        claimedRecord = claim.record;
         if (claim.replay) {
             return res.status(200).json({
                 success: true,
@@ -868,7 +865,7 @@ router.post("/meta/ads", async (req: Request, res: Response) => {
             destinationUrl,
             callToAction: callToAction as CreateMetaAdsAdCreativeInput["callToAction"],
         };
-        const validation = await createMetaAdsAdCreative(context, {
+        await createMetaAdsAdCreative(context, {
             ...creativeInput,
             validateOnly: true,
         });

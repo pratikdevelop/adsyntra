@@ -10,6 +10,7 @@ test("extracts only positive resource IDs from Google Ads mutation Result object
         mutateOperationResponses: [
             { campaignBudgetResult: { resourceName: "customers/1234567890/campaignBudgets/11" } },
             { campaignResult: { resourceName: "customers/1234567890/campaigns/22" } },
+            { assetGroupSignalResult: { resourceName: "customers/1234567890/assetGroupSignals/35" } },
             { adGroupResult: { resourceName: "customers/1234567890/adGroups/33" } },
             { campaignResult: { resourceName: "customers/9999999999/campaigns/44" } },
             { campaignResult: { resourceName: "customers/1234567890/campaigns/-1" } },
@@ -29,6 +30,11 @@ test("extracts only positive resource IDs from Google Ads mutation Result object
                 resourceType: "campaign",
                 resourceId: "22",
                 resourceName: "customers/1234567890/campaigns/22",
+            },
+            {
+                resourceType: "assetGroupSignal",
+                resourceId: "35",
+                resourceName: "customers/1234567890/assetGroupSignals/35",
             },
             {
                 resourceType: "adGroup",

@@ -1381,24 +1381,38 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
   if (!clerkUserId) return sendError(res, 401, "Authentication required.");
 
   try {
-    // Only surface drafts that still have at least one provider available.
-    // Completed/partial provider work is resumed from the saved campaign, never
-    // from the onboarding draft card. The onboarding run itself is retained
-    // because the first builder handoff still needs its run ID for consumption.
-    const run = await OnboardingRunModel.findOne({
+    // Only surface a draft when at least one provider that was actually
+    // selected/expected is still AVAILABLE. An unselected provider has no
+    // consumption row by design and must not make a completed draft resumable.
+    const candidates = await OnboardingRunModel.find({
       clerkUserId,
       aiCampaignDraft: { $exists: true, $ne: null },
-      $or: [
-        { "aiCampaignDraftConsumption.providers.googleAds.status": { $exists: false } },
-        { "aiCampaignDraftConsumption.providers.googleAds.status": "AVAILABLE" },
-        { "aiCampaignDraftConsumption.providers.metaAds.status": { $exists: false } },
-        { "aiCampaignDraftConsumption.providers.metaAds.status": "AVAILABLE" },
-      ],
     })
-      .select("_id status currentStep aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration aiCampaignDraftConsumption updatedAt")
+      .select("_id status currentStep selectedProviders aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration aiCampaignDraftConsumption updatedAt")
       .sort({ updatedAt: -1 })
+      .limit(50)
       .lean()
       .exec();
+
+    const run = candidates.find((candidate: any) => {
+      const providerDrafts = candidate.aiCampaignDraft?.providerDrafts?.providers ?? {};
+      const savedExpected = candidate.aiCampaignDraftConsumption?.expectedProviders;
+      const expectedProviders: string[] = Array.isArray(savedExpected) && savedExpected.length > 0
+        ? savedExpected
+        : Array.isArray(candidate.selectedProviders)
+          ? candidate.selectedProviders
+          : [];
+
+      return expectedProviders.some((provider) => {
+        if (provider !== "googleAds" && provider !== "metaAds") return false;
+        const providerDraft = providerDrafts[provider];
+        if (!providerDraft) return false;
+        const draftStatus = String(providerDraft.status ?? "").toUpperCase();
+        if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(draftStatus)) return false;
+        const consumptionStatus = candidate.aiCampaignDraftConsumption?.providers?.[provider]?.status;
+        return !consumptionStatus || consumptionStatus === "AVAILABLE";
+      });
+    });
 
     return res.status(200).json({
       success: true,

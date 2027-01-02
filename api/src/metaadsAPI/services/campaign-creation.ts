@@ -4186,6 +4186,16 @@ export async function createMetaAdsCampaignForUser(
   }
 
   // LIVE CREATION FLOW
+  // Preflight the Ad Set locally before creating the Campaign resource. This
+  // catches malformed/overlapping targeting before a partial provider object
+  // can be left behind. createMetaAdsAdSet(validateOnly:true) performs local
+  // validation only and does not send a Graph API mutation.
+  await createMetaAdsAdSet(context, {
+    ...adSetInput,
+    campaignId: "1",
+    validateOnly: true,
+  });
+
   // Every created object remains PAUSED.
   const partialResult: {
     campaign?: MetaAdsCampaignCreationResult;

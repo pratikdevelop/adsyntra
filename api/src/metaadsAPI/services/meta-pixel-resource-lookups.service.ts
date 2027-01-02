@@ -201,6 +201,31 @@ export async function listMetaPixelsForAdAccount(
 }
 
 /**
+ * Finds one Pixel/Dataset in the selected ad account, following Meta pagination
+ * (up to `maxPages` pages of 100). Returns null when the account does not own it.
+ * Use this to validate a browser-supplied Pixel ID before using it in a write.
+ */
+export async function findMetaPixelForAdAccount(
+  userId: string,
+  rawAdAccountId: string,
+  pixelId: string,
+  maxPages = 5,
+) {
+  let after: string | undefined;
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const result = await listMetaPixelsForAdAccount(userId, rawAdAccountId, after);
+    const pixel = result.pixels.find((item) => item.id === pixelId);
+    if (pixel) return pixel;
+
+    if (!result.pagination.hasNextPage || !result.pagination.nextCursor) break;
+    after = result.pagination.nextCursor;
+  }
+
+  return null;
+}
+
+/**
  * Retrieve event activity for a Pixel, ensuring that the Pixel is accessible
  * through the currently selected Ad Account before reading its statistics.
  */

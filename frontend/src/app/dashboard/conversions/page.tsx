@@ -133,6 +133,7 @@ interface ConversionsResponse {
         actions: GoogleAction[];
         totals: JsonRecord;
         metricsError?: string | null;
+        actionsTruncated?: boolean;
       };
     };
     metaAds: {
@@ -453,7 +454,7 @@ export default function ConversionsPage() {
       });
       setGoogleDialogOpen(false);
       setGoogleName("");
-      showToast("Website conversion action created. Refresh to retrieve its tag snippet.", "success");
+      showToast("Website conversion action created. Open its details to copy the tag snippet and install it on your site.", "success");
       await loadData(true);
     } catch (mutationError) {
       showToast(mutationError instanceof Error ? mutationError.message : "Unable to create Google conversion action.", "error");
@@ -675,6 +676,7 @@ export default function ConversionsPage() {
             <SectionHeading title="Google conversion tracking" subtitle="Conversion account settings, website actions and recent performance" />
             {!google?.connected ? <Alert severity="info">Select a Google Ads account on the Provider page to view its conversion setup.</Alert> : google.error ? <Alert severity="error">{google.error}</Alert> : googleData ? (
               <Stack spacing={2.5}>
+                {googleData.actionsTruncated && <Alert severity="info">This list shows the first 200 conversion actions. Manage the remaining actions in Google Ads.</Alert>}
                 {googleData.metricsError && <Alert severity="warning">Conversion actions loaded, but Google conversion metrics could not be retrieved: {googleData.metricsError}</Alert>}
                 <Paper variant="outlined" className="rounded-2xl border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900" sx={{ p: 2.5, borderRadius: 3, bgcolor: "background.paper" }}>
                   <Stack sx={{ justifyContent: "space-between", alignItems: { xs: "flex-start", md: "center" } }} direction={{ xs: "column", md: "row" }} spacing={1.5}>
@@ -758,7 +760,7 @@ export default function ConversionsPage() {
 
                 <Box>
                   <SectionHeading title="Custom conversions" subtitle={`${metaConversions.length} rules configured in the selected ad account`} />
-                  {metaConversions.length >= 100 && <Alert severity="warning" sx={{ mb: 1.5 }}>Meta's documented custom-conversion limit is 100 per ad account. AdSyntra has disabled creation for this account.</Alert>}
+                  {metaConversions.length >= 100 && <Alert severity="warning" sx={{ mb: 1.5 }}>Meta&apos;s documented custom-conversion limit is 100 per ad account. AdSyntra has disabled creation for this account.</Alert>}
                   {metaConversions.length ? (
                     <TableContainer component={Paper} variant="outlined" className="overflow-hidden rounded-2xl border-slate-200 dark:border-slate-800" sx={{ borderRadius: 3 }}>
                       <Table size="medium" className="min-w-[760px]" sx={{ minWidth: 760 }}>
@@ -864,7 +866,7 @@ export default function ConversionsPage() {
 
                   <CodePanel title="Meta Pixel base code example" code={pixelBaseCode} onCopy={() => void copyText(pixelBaseCode)} />
                   <Alert severity="info" sx={{ mt: 1.5 }}>
-                    The website scan checks code references in the initial HTML. It does not run the website's JavaScript, bypass cookie consent, or prove event delivery. To confirm PageView and conversion events, open Meta Events Manager → Test Events, visit the website, accept consent if required, and trigger the events you want to test.
+                    The website scan checks code references in the initial HTML. It does not run the website&apos;s JavaScript, bypass cookie consent, or prove event delivery. To confirm PageView and conversion events, open Meta Events Manager → Test Events, visit the website, accept consent if required, and trigger the events you want to test.
                   </Alert>
                 </Box>
 
@@ -906,7 +908,7 @@ export default function ConversionsPage() {
             <TextField label="Conversion action name" value={googleName} onChange={(event) => setGoogleName(event.target.value)} required fullWidth />
             <TextField select label="Category" value={googleCategory} onChange={(event) => setGoogleCategory(event.target.value)} fullWidth>{GOOGLE_CATEGORIES.map((item) => <MenuItem key={item} value={item}>{item.replace(/_/g, " ")}</MenuItem>)}</TextField>
             <TextField select label="Counting method" value={googleCountingType} onChange={(event) => setGoogleCountingType(event.target.value)} fullWidth><MenuItem value="MANY_PER_CLICK">Every conversion</MenuItem><MenuItem value="ONE_PER_CLICK">One conversion</MenuItem></TextField>
-            <TextField label="Default conversion value" type="number" value={googleDefaultValue} onChange={(event) => setGoogleDefaultValue(event.target.value)} slotProps={{ input: { startAdornment: googleCurrency ? <InputAdornment position="start">{googleCurrency}</InputAdornment> : undefined }, htmlInput: { min: 0, step: "0.01" } }} fullWidth />
+            <TextField label="Default conversion value" type="number" value={googleDefaultValue} onChange={(event) => setGoogleDefaultValue(event.target.value)} slotProps={{ input: { startAdornment: googleCurrency ? <InputAdornment position="start">{googleCurrency}</InputAdornment> : undefined }, htmlInput: { min: 0, step: "0.01" } }} helperText="Leave at 0 if your tag sends the value (for example the order total). Enter a number only to count every conversion at a fixed value." fullWidth />
           </Stack>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}><Button onClick={() => setGoogleDialogOpen(false)} disabled={creatingGoogle}>Cancel</Button><Button onClick={() => void createGoogleAction()} disabled={creatingGoogle || !googleName.trim()} variant="contained" disableElevation>{creatingGoogle ? <CircularProgress size={18} color="inherit" /> : "Create action"}</Button></DialogActions>
@@ -958,7 +960,7 @@ export default function ConversionsPage() {
                 {typeof snippet.globalSiteTag === "string" && <CodePanel title="Google global site tag" code={snippet.globalSiteTag} onCopy={() => void copyText(String(snippet.globalSiteTag))} />}
                 {typeof snippet.eventSnippet === "string" && <Box sx={{ mt: 1.5 }}><CodePanel title="Conversion event snippet" code={snippet.eventSnippet} onCopy={() => void copyText(String(snippet.eventSnippet))} /></Box>}
               </Box>
-            )) : <Alert severity="info">No tag snippets were included in Google's response for this action type.</Alert>}
+            )) : <Alert severity="info">No tag snippets were included in Google&apos;s response for this action type.</Alert>}
             <Accordion disableGutters elevation={0}><AccordionSummary><Typography variant="body2" fontWeight={700}>Full provider response</Typography></AccordionSummary><AccordionDetails><Paper variant="outlined" sx={{ p: 1.5, maxHeight: 300, overflow: "auto" }}><Box component="pre" sx={{ m: 0, fontSize: 11.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(selectedAction, null, 2)}</Box></Paper></AccordionDetails></Accordion>
           </Stack>}
         </DialogContent>
@@ -1012,3 +1014,4 @@ export default function ConversionsPage() {
     </Box>
   );
 }
+

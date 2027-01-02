@@ -1,3 +1,4 @@
+import { getMetaGraphApiVersion } from "../../config/meta.js";
 import { getProviderAccessToken } from "../../utils/provider-token.utils.js";
 
 export type MetaGeoSearchType =
@@ -77,17 +78,17 @@ export class MetaTargetingSearchError extends Error {
 }
 
 function getMetaTargetingApiVersion(): string {
-    const version =
-        process.env.META_ADS_API_VERSION?.trim() || "v27.0";
-
-    if (!/^v\d+\.\d+$/.test(version)) {
+    // META_GRAPH_API_VERSION is canonical; META_ADS_API_VERSION is a legacy
+    // fallback (see config/meta.ts). Keeps audience/targeting calls on the same
+    // Graph API version as the rest of the Meta integration.
+    try {
+        return getMetaGraphApiVersion();
+    } catch {
         throw new MetaTargetingSearchError(
-            "Invalid META_ADS_API_VERSION.",
+            "Invalid Meta Graph API version configuration.",
             500,
         );
     }
-
-    return version;
 }
 
 function extractNextCursor(

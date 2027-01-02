@@ -13,6 +13,7 @@ type CacheEntry = {
 
 const lookupCache = new Map<string, CacheEntry>();
 const inFlightLookups = new Map<string, Promise<unknown>>();
+const cacheGenerations = new Map<string, number>();
 const MAX_CACHE_ENTRIES = 500;
 const DEFAULT_CACHE_TTL_MS = 5 * 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
@@ -160,6 +161,40 @@ export function createGoogleAdsLookupCacheKey(
     return `${context.apiVersion}:${context.customerId}:${tokenFingerprint}:${lookupKey}`;
 }
 
+/** Cache keys are `${apiVersion}:${customerId}:${tokenFingerprint}:${lookupKey}`. */
+function customerIdFromCacheKey(key: string): string {
+    return key.split(":")[1] ?? "";
+}
+
+/**
+ * Drops every cached and in-flight lookup for one Google Ads customer.
+ *
+ * Call this after a successful mutation (for example creating an audience) so
+ * the next read does not return a list cached before the change. A per-customer
+ * generation counter also stops a lookup that was already running when the
+ * mutation happened from writing its stale result back into the cache.
+ */
+export function invalidateGoogleAdsLookupCache(customerId: string): void {
+    const normalizedCustomerId = String(customerId).replace(/\D/g, "");
+    if (!normalizedCustomerId) return;
+
+    cacheGenerations.set(
+        normalizedCustomerId,
+        (cacheGenerations.get(normalizedCustomerId) ?? 0) + 1,
+    );
+
+    for (const key of [...lookupCache.keys()]) {
+        if (customerIdFromCacheKey(key) === normalizedCustomerId) {
+            lookupCache.delete(key);
+        }
+    }
+    for (const key of [...inFlightLookups.keys()]) {
+        if (customerIdFromCacheKey(key) === normalizedCustomerId) {
+            inFlightLookups.delete(key);
+        }
+    }
+}
+
 /**
  * Cache successful, read-only lookup results and coalesce identical in-flight
  * lookups. Failures are deliberately never cached.
@@ -179,10 +214,15 @@ export async function memoizeGoogleAdsLookup<T>(
     const pending = inFlightLookups.get(key);
     if (pending) return pending as Promise<T>;
 
+    const customerId = customerIdFromCacheKey(key);
+    const generationAtStart = cacheGenerations.get(customerId) ?? 0;
+
     const operation = Promise.resolve()
         .then(loader)
         .then((value) => {
-            if (ttlMs > 0) {
+            const invalidatedWhileLoading =
+                (cacheGenerations.get(customerId) ?? 0) !== generationAtStart;
+            if (ttlMs > 0 && !invalidatedWhileLoading) {
                 lookupCache.set(key, {
                     expiresAt: Date.now() + ttlMs,
                     value,
@@ -204,3 +244,4 @@ export async function memoizeGoogleAdsLookup<T>(
     inFlightLookups.set(key, operation);
     return operation;
 }
+

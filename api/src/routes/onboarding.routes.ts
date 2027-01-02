@@ -141,6 +141,9 @@ async function reconcileStaleAiCampaignDraftProviderClaims(
 
     const requestId = typeof state.requestId === "string" ? state.requestId.trim() : "";
     const accountId = typeof state.accountId === "string" ? state.accountId.trim() : "";
+    const attachedCampaignId = typeof state.campaignId === "string" && state.campaignId.trim()
+      ? state.campaignId.trim()
+      : null;
     const campaign = requestId && accountId
       ? await CampaignModel.findOne({
           ownerUserId: clerkUserId,
@@ -159,12 +162,24 @@ async function reconcileStaleAiCampaignDraftProviderClaims(
     if (!requestId || !accountId) {
       nextStatus = "NEEDS_ATTENTION";
       lastError = "The stale provider claim is missing its request or account binding. Reconcile it manually; automatic replay is blocked.";
+    } else if (!campaign && attachedCampaignId) {
+      nextStatus = "NEEDS_ATTENTION";
+      lastError = "The stale claim references a campaign record that could not be found. External resources may exist; automatic replay is blocked.";
     } else if (!campaign) {
       // Provider calls happen only after the campaign row is created and the
       // claim is attached. The attachment update is conditional on IN_PROGRESS,
       // so this transition prevents a delayed original request from proceeding.
       nextStatus = "AVAILABLE";
       lastError = "The previous request expired before a campaign record was attached. Its provider mutation could not have started; safe continuation is available.";
+    } else if (!attachedCampaignId) {
+      // The campaign row exists, but the claim attachment never committed.
+      // The original request cannot pass the conditional attachment guard.
+      nextStatus = "AVAILABLE";
+      nextCampaignId = null;
+      lastError = "The campaign record was saved, but the provider claim was never attached. Provider execution could not have started; safe continuation is available.";
+    } else if (attachedCampaignId !== String(campaign._id)) {
+      nextStatus = "NEEDS_ATTENTION";
+      lastError = "The stale provider claim references a different campaign than its idempotency record. Automatic replay is blocked.";
     } else {
       const providerData = asDraftRouteRecord(
         asDraftRouteRecord(campaign.providers)?.[provider],
@@ -206,6 +221,7 @@ async function reconcileStaleAiCampaignDraftProviderClaims(
       clerkUserId,
       [`${providerPath}.status`]: "IN_PROGRESS",
       [`${providerPath}.startedAt`]: { $lte: staleBefore },
+      [`${providerPath}.campaignId`]: attachedCampaignId,
     };
     if (requestId) claimFilter[`${providerPath}.requestId`] = requestId;
     if (accountId) claimFilter[`${providerPath}.accountId`] = accountId;

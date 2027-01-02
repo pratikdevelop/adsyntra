@@ -5060,6 +5060,7 @@ function CampaignBuilder({
     callToAction: string;
   };
   const [templateAdCopyDrafts, setTemplateAdCopyDrafts] = useState<Record<string, TemplateAdCopyDraft>>({});
+  const restoredTemplateAdCopyDraftsRef = useRef<Record<string, TemplateAdCopyDraft> | null>(null);
   const [templateTargetingDrafts, setTemplateTargetingDrafts] = useState<Record<string, TemplateTargetingDraft>>({});
   useEffect(() => {
     if (!templateCampaignHierarchy) {
@@ -5143,7 +5144,13 @@ function CampaignBuilder({
         callToAction: ad.callToAction,
       }));
     });
-    setTemplateAdCopyDrafts(nextDrafts);
+    const restoredDrafts = restoredTemplateAdCopyDraftsRef.current;
+    if (restoredDrafts) {
+      setTemplateAdCopyDrafts({ ...nextDrafts, ...restoredDrafts });
+      restoredTemplateAdCopyDraftsRef.current = null;
+    } else {
+      setTemplateAdCopyDrafts(nextDrafts);
+    }
   }, [templateCampaignHierarchy, generatedCapabilityCopies]);
   const [appliedCapabilityCopyKeys, setAppliedCapabilityCopyKeys] = useState<
     Record<string, true>
@@ -17762,6 +17769,11 @@ function CampaignBuilder({
       description,
       objective,
       draftFieldOverrides,
+      campaignNameTouched: campaignNameTouchedRef.current,
+      businessBriefTouched: { ...businessBriefTouchedRef.current },
+      objectiveTouched: objectiveTouchedRef.current,
+      googleDailyBudgetTouched: googleDailyBudgetTouchedRef.current,
+      googleLocationQueryTouched: googleLocationQueryTouchedRef.current,
       googleCampaignType,
       googleMarketingObjective,
       googleEuPoliticalStatus,
@@ -18200,6 +18212,13 @@ function CampaignBuilder({
         restoreStoredValue(creative, "campaignGeneratedAssets", setCampaignGeneratedAssets);
         restoreStoredValue(creative, "campaignAssetErrors", setCampaignAssetErrors);
         restoreStoredValue(creative, "generatedCapabilityCopies", setGeneratedCapabilityCopies);
+         if (
+          creative.templateAdCopyDrafts
+          && typeof creative.templateAdCopyDrafts === "object"
+          && !Array.isArray(creative.templateAdCopyDrafts)
+        ) {
+          restoredTemplateAdCopyDraftsRef.current = creative.templateAdCopyDrafts as Record<string, TemplateAdCopyDraft>;
+        }
         restoreStoredValue(creative, "templateAdCopyDrafts", setTemplateAdCopyDrafts);
         restoreStoredValue(creative, "templateTargetingDrafts", setTemplateTargetingDrafts);
         restoreStoredValue(creative, "appliedCapabilityCopyKeys", setAppliedCapabilityCopyKeys);
@@ -18208,20 +18227,25 @@ function CampaignBuilder({
         restoreStoredValue(creative, "attachedCreativeAssetIds", setAttachedCreativeAssetIds);
         restoreStoredValue(creative, "savedCampaignAssetIds", setSavedCampaignAssetIds);
         restoreStoredValue(creative, "campaignAssetAssignments", setCampaignAssetAssignments);
-        if (typeof form.campaignName === "string" && form.campaignName.trim()) {
-          campaignNameTouchedRef.current = true;
+        if (typeof form.campaignNameTouched === "boolean") {
+          campaignNameTouchedRef.current = form.campaignNameTouched;
         }
-        businessBriefTouchedRef.current = {
-          businessName: typeof form.businessName === "string" && Boolean(form.businessName.trim()),
-          websiteUrl: typeof form.websiteUrl === "string" && Boolean(form.websiteUrl.trim()),
-          description: typeof form.description === "string" && Boolean(form.description.trim()),
-        };
-        if (Object.prototype.hasOwnProperty.call(form, "objective")) objectiveTouchedRef.current = true;
-        if (typeof form.googleDailyBudget === "string" && form.googleDailyBudget.trim()) {
-          googleDailyBudgetTouchedRef.current = true;
+        if (form.businessBriefTouched && typeof form.businessBriefTouched === "object") {
+          const touched = form.businessBriefTouched as Record<string, unknown>;
+          businessBriefTouchedRef.current = {
+            businessName: touched.businessName === true,
+            websiteUrl: touched.websiteUrl === true,
+            description: touched.description === true,
+          };
         }
-        if (typeof form.googleLocationQuery === "string" && form.googleLocationQuery.trim()) {
-          googleLocationQueryTouchedRef.current = true;
+        if (typeof form.objectiveTouched === "boolean") {
+          objectiveTouchedRef.current = form.objectiveTouched;
+        }
+        if (typeof form.googleDailyBudgetTouched === "boolean") {
+          googleDailyBudgetTouchedRef.current = form.googleDailyBudgetTouched;
+        }
+        if (typeof form.googleLocationQueryTouched === "boolean") {
+          googleLocationQueryTouchedRef.current = form.googleLocationQueryTouched;
         }
         const hasSavedCreative = (
           (Array.isArray(creative.creativeVariations) && creative.creativeVariations.length > 0)

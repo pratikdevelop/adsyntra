@@ -161,6 +161,115 @@ import {
 
 const router = Router();
 
+function buildSavedCampaignExecutionResponse(input: {
+    campaign: any;
+    idempotencyKey: string;
+    aiCampaignDraftConsumption?: unknown;
+}): Record<string, unknown> {
+    const campaign = input.campaign;
+    const platforms = Array.isArray(campaign.platforms) ? campaign.platforms as AdvertisingProvider[] : [];
+    const providers: Record<string, unknown> = {};
+    const successfulProviders: AdvertisingProvider[] = [];
+    const failedProviders: AdvertisingProvider[] = [];
+    let hasRecordedResources = false;
+
+    for (const provider of platforms) {
+        const providerData = campaign.providers?.[provider];
+        const creationStatus = String(providerData?.creationStatus ?? "unknown");
+        const success = creationStatus.toLowerCase() === "created";
+        const resources = Array.isArray(providerData?.resources) ? providerData.resources : [];
+        const partialResources = resources.flatMap((item: unknown) => {
+            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+            const resource = item as Record<string, unknown>;
+            const resourceType = typeof resource.resourceType === "string" ? resource.resourceType : "resource";
+            const resourceIdValue = resource.resourceId ?? resource.id ?? resource.resourceName;
+            const resourceId = typeof resourceIdValue === "string" ? resourceIdValue.trim() : "";
+            if (!resourceId) return [];
+            return [{
+                resourceType,
+                resourceId,
+                ...(typeof resource.resourceName === "string" ? { resourceName: resource.resourceName } : {}),
+                ...(typeof resource.status === "string" ? { status: resource.status } : {}),
+            }];
+        });
+        const createdResources: Record<string, string[]> = {};
+        for (const resource of partialResources) {
+            const key = resource.resourceType;
+            (createdResources[key] ??= []).push(resource.resourceId);
+        }
+        const providerCampaignId = typeof providerData?.providerCampaignId === "string"
+            ? providerData.providerCampaignId
+            : null;
+        if (success) successfulProviders.push(provider);
+        else failedProviders.push(provider);
+        hasRecordedResources ||= Boolean(providerCampaignId || partialResources.length);
+
+        let failedStep: string | undefined;
+        const lastError = typeof providerData?.lastError === "string" ? providerData.lastError : "";
+        if (/during\s+ad\s+set/i.test(lastError)) failedStep = "Ad Set";
+        else if (/during\s+(?:ad\s+)?creative/i.test(lastError)) failedStep = "Ad Creative";
+        else if (/during\s+ad\b/i.test(lastError)) failedStep = "Ad";
+
+        providers[provider] = {
+            success,
+            accountId: providerData?.accountId ?? null,
+            creationStatus,
+            deliveryStatus: providerData?.deliveryStatus ?? "UNKNOWN",
+            ...(providerCampaignId ? { providerCampaignId } : {}),
+            ...(failedStep ? { failedStep } : {}),
+            ...(lastError ? { error: lastError } : {}),
+            ...(typeof providerData?.lastErrorStatusCode === "number"
+                ? { providerStatusCode: providerData.lastErrorStatusCode }
+                : {}),
+            partialResources,
+            createdResources,
+        };
+    }
+
+    const allSucceeded = platforms.length > 0 && successfulProviders.length === platforms.length;
+    const hasFailures = failedProviders.length > 0;
+    const partialSuccess = hasFailures && (
+        successfulProviders.length > 0 || hasRecordedResources
+    );
+    const message = allSucceeded
+        ? "Campaign creation completed successfully on all selected providers."
+        : partialSuccess
+            ? "Campaign request was saved with partial provider creation. Review the saved resource inventory and continue only the missing provider steps."
+            : "Campaign request was saved, but provider creation failed. Review the provider errors before submitting a corrected request.";
+
+    return {
+        success: allSucceeded,
+        partialSuccess,
+        reused: true,
+        idempotencyKey: input.idempotencyKey,
+        message,
+        failedProviders,
+        successfulProviders,
+        campaign: {
+            id: String(campaign._id),
+            name: campaign.name,
+            businessName: campaign.businessName,
+            objective: campaign.objective,
+            platforms,
+            providers: Object.fromEntries(platforms.map((provider) => {
+                const providerData = campaign.providers?.[provider];
+                return [provider, {
+                    accountId: providerData?.accountId ?? null,
+                    creationStatus: providerData?.creationStatus ?? "pending",
+                    deliveryStatus: providerData?.deliveryStatus ?? "UNKNOWN",
+                    providerCampaignId: providerData?.providerCampaignId ?? null,
+                }];
+            })),
+            createdAt: campaign.createdAt,
+        },
+        execution: { validateOnly: false, confirm: true },
+        providers,
+        ...(input.aiCampaignDraftConsumption !== undefined
+            ? { aiCampaignDraftConsumption: input.aiCampaignDraftConsumption }
+            : {}),
+    };
+}
+
 function appendCampaignAudit(
     campaign: any,
     entry: {

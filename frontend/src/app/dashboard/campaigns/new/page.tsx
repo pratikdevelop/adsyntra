@@ -5328,6 +5328,7 @@ function CampaignBuilder({
   const [campaignApiResponse, setCampaignApiResponse] = useState<unknown>(null);
 
   const [campaignApiError, setCampaignApiError] = useState("");
+  const [campaignRetryNotice, setCampaignRetryNotice] = useState("");
   const [campaignSubmissionIdempotencyKey, setCampaignSubmissionIdempotencyKey] = useState("");
   const [campaignSubmissionFingerprint, setCampaignSubmissionFingerprint] = useState("");
   const [campaignSubmissionPending, setCampaignSubmissionPending] = useState(false);
@@ -6649,6 +6650,34 @@ function CampaignBuilder({
     && start.kind === "legacy"
     && Boolean(start.onboardingRunId)
     && remainingAiProviders.length > 0;
+  const isSafeAiDraftRetryAvailable = isOnboardingAiDraft
+    && start.kind === "legacy"
+    && liveApiResponse?.success === false
+    && liveApiResponse?.execution?.validateOnly !== true
+    && !liveApiResponse?.partialSuccess
+    && !hasExistingLiveCampaignResources
+    && !hasUncertainProviderOutcome
+    && selectedPlatforms.length > 0
+    && selectedPlatforms.every((provider) => remainingAiProviders.includes(provider));
+
+  const prepareSafeAiDraftRetry = () => {
+    if (!isSafeAiDraftRetryAvailable) return;
+    setCampaignApiResponse(null);
+    setCampaignApiError("");
+    setCampaignRetryNotice(
+      "The previous attempt created no provider resources. The selected provider branches are safe to retry. Review or edit the settings, then submit a new Live request; the normal confirmation will still be required.",
+    );
+    setCampaignSubmissionIdempotencyKey("");
+    setCampaignSubmissionFingerprint("");
+    setCampaignSubmissionPending(false);
+    setCampaignSubmissionNeedsRecoveryCheck(false);
+    setCampaignSubmissionRecoveryChecking(false);
+    setCampaignSubmissionRecoveryAttempt(0);
+    aiDraftRequestIdRef.current = null;
+    setMetaRetryResult(null);
+    setMetaRetryNeedsAttention(false);
+    scheduleBuilderAutosave(false);
+  };
 
   const googleReady = availableDraftPlatforms.includes("googleAds");
   const metaReady = availableDraftPlatforms.includes("metaAds");
@@ -12476,6 +12505,7 @@ function CampaignBuilder({
       campaignSubmittingRef.current = true;
       setCampaignSubmitting(true);
       setCampaignApiError("");
+      setCampaignRetryNotice("");
       setCampaignApiResponse(null);
       setMetaRetryResult(null);
       setMetaRetryNeedsAttention(false);
@@ -18510,7 +18540,23 @@ function CampaignBuilder({
             savedExecutionPlatforms.length !== currentExecutionPlatforms.length
             || savedExecutionPlatforms.some((provider, index) => provider !== currentExecutionPlatforms[index])
           );
-        if (isRemainingAiProviderContinuation) {
+        const savedExecutionIsValidationOnly = Boolean(
+          savedExecutionResponse?.execution
+          && typeof savedExecutionResponse.execution === "object"
+          && !Array.isArray(savedExecutionResponse.execution)
+          && (savedExecutionResponse.execution as Record<string, unknown>).validateOnly === true,
+        );
+        const isSafeSameProviderAiDraftRetry = isOnboardingAiDraft
+          && start.kind === "legacy"
+          && savedExecutionPlatforms.length > 0
+          && currentExecutionPlatforms.length > 0
+          && currentExecutionPlatforms.every((provider) => savedExecutionPlatforms.includes(provider))
+          && savedExecutionResponse?.success === false
+          && !savedExecutionIsValidationOnly
+          && currentExecutionPlatforms.every(
+            (provider) => String(aiDraftConsumption?.providers?.[provider]?.status ?? "").toUpperCase() === "AVAILABLE",
+          );
+        if (isRemainingAiProviderContinuation || isSafeSameProviderAiDraftRetry) {
           // Keep the shared onboarding draft's manual fields and AI assets, but
           // do not carry the previous provider result/lock into the remaining
           // AVAILABLE provider branch.
@@ -18520,6 +18566,14 @@ function CampaignBuilder({
           setCampaignSubmissionFingerprint("");
           setCampaignSubmissionPending(false);
           setCampaignSubmissionNeedsRecoveryCheck(false);
+          setCampaignSubmissionRecoveryChecking(false);
+          setCampaignSubmissionRecoveryAttempt(0);
+          aiDraftRequestIdRef.current = null;
+          if (isSafeSameProviderAiDraftRetry) {
+            setCampaignRetryNotice(
+              "The previous provider attempt failed before any resources were created. Available providers are ready for a fresh request. Review or edit the saved settings, then submit again.",
+            );
+          }
         }
         restoreStoredValue(form, "campaignName", setCampaignName);
         restoreStoredValue(form, "businessName", setBusinessName);
@@ -29573,7 +29627,7 @@ function CampaignBuilder({
                   </div>
                 )}
 
-                {Boolean(campaignApiError || campaignApiResponse) && (
+                {Boolean(campaignApiError || campaignApiResponse || campaignRetryNotice) && (
                   <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                       <div>
@@ -29611,6 +29665,11 @@ function CampaignBuilder({
                       <p className="mt-4 text-sm leading-6 text-slate-700">
                         {liveApiResponse.message}
                       </p>
+                    )}
+                    {campaignRetryNotice && (
+                      <div role="status" className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                        <p className="text-sm leading-6 text-blue-900">{campaignRetryNotice}</p>
+                      </div>
                     )}
 
                     {liveApiResponse?.execution?.validateOnly === true && liveApiResponse.success === true && (
@@ -30148,6 +30207,22 @@ function CampaignBuilder({
                         a provider results object.
                       </p>
                     ) : null}
+
+                    {isSafeAiDraftRetryAvailable && (
+                      <div role="status" className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                        <p className="text-sm font-bold text-blue-950">No provider resources were created by the failed attempt.</p>
+                        <p className="mt-1 text-sm leading-6 text-blue-900">
+                          AdSyntra confirms that {selectedPlatforms.map((provider) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(" and ")} remain available in this saved AI draft. You can prepare a fresh request without replaying an existing provider campaign.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={prepareSafeAiDraftRetry}
+                          className="mt-3 inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                        >
+                          Prepare retry for available providers
+                        </button>
+                      </div>
+                    )}
 
                     {metaRetryResult && (
                       <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">

@@ -29,13 +29,18 @@ function openDraftDatabase(): Promise<IDBDatabase> {
 
 async function encodeDraftValue(value: unknown, depth = 0): Promise<unknown> {
   if (depth > 30) return null;
-  if (typeof value === "string" && value.startsWith("blob:")) {
+  if (
+    typeof value === "string" &&
+    (value.startsWith("blob:") || value.startsWith("https://") || value.startsWith("http://"))
+  ) {
     try {
       const response = await fetch(value);
       if (!response.ok) return value;
       const blob = await response.blob();
+      if (!blob.size) return value;
       return { [BLOB_MARKER]: true, blob, type: blob.type };
     } catch {
+      // Keep an original URL when the host disallows browser-side copying.
       return value;
     }
   }

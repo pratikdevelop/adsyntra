@@ -15,6 +15,10 @@ const state = {
   metaStatusCalls: [],
   metaPreviewCalls: [],
   metaInsightsCalls: [],
+  googleCreateCalls: [],
+  metaCreativeCreateCalls: [],
+  metaAdCreateCalls: [],
+  idempotencyRecords: new Map(),
 };
 
 function query(result) {
@@ -38,6 +42,35 @@ const providerConnectionModel = {
   },
 };
 
+const adCreationRequestModel = {
+  findOne(filter) {
+    const key = [filter.ownerUserId, filter.provider, filter.accountId, filter.idempotencyKey].join(":");
+    return query(state.idempotencyRecords.get(key) ?? null);
+  },
+  async create(input) {
+    const key = [input.ownerUserId, input.provider, input.accountId, input.idempotencyKey].join(":");
+    if (state.idempotencyRecords.has(key)) {
+      const error = new Error("duplicate key");
+      error.code = 11000;
+      throw error;
+    }
+    const stored = { ...input, _id: `request-${state.idempotencyRecords.size + 1}` };
+    state.idempotencyRecords.set(key, stored);
+    return { toObject: () => ({ ...stored }) };
+  },
+  updateOne(filter, update) {
+    return {
+      exec: async () => {
+        const stored = [...state.idempotencyRecords.values()].find(item =>
+          item._id === filter._id && item.ownerUserId === filter.ownerUserId
+        );
+        if (stored) Object.assign(stored, update.$set);
+        return { matchedCount: stored ? 1 : 0 };
+      },
+    };
+  },
+};
+
 mock.module("@clerk/express", {
   namedExports: {
     getAuth(request) {
@@ -55,10 +88,32 @@ mock.module(new URL("../models/ad-account.model.js", import.meta.url), {
 mock.module(new URL("../models/provider-connection.model.js", import.meta.url), {
   defaultExport: providerConnectionModel,
 });
+mock.module(new URL("../models/ad-creation-request.model.js", import.meta.url), {
+  defaultExport: adCreationRequestModel,
+});
 mock.module(new URL("../metaadsAPI/services/campaign-creation.js", import.meta.url), {
   namedExports: {
     async getMetaAdsCreationContext(userId, accountId) {
-      return { userId, accountId, accessToken: "test-token" };
+      return { userId, accountId, accessToken: "test-token", apiVersion: "v26.0", adAccountId: accountId };
+    },
+    async createMetaAdsAdCreative(context, input) {
+      state.metaCreativeCreateCalls.push({ context, input });
+      return { validateOnly: input.validateOnly !== false, creativeId: input.validateOnly === false ? "55555" : null };
+    },
+    async createMetaAdsAd(context, input) {
+      state.metaAdCreateCalls.push({ context, input });
+      return { validateOnly: false, adId: "66666", status: "PAUSED" };
+    },
+  },
+});
+mock.module(new URL("../googleadsAPI/services/campaign-creation.js", import.meta.url), {
+  namedExports: {
+    async getGoogleAdsCreationContext(userId, accountId) {
+      return { userId, customerId: accountId, accessToken: "test-google-token", apiVersion: "v22" };
+    },
+    async createGoogleAdsResponsiveSearchAd(context, input) {
+      state.googleCreateCalls.push({ context, input });
+      return { validateOnly: input.validateOnly !== false, resourceId: input.validateOnly === false ? "77777" : null };
     },
   },
 });
@@ -71,6 +126,9 @@ mock.module(new URL("../googleadsAPI/services/ads.js", import.meta.url), {
     async listGoogleAdsAdGroups() { return { adGroups: [] }; },
     async listGoogleAdsAssetGroups() { return { assetGroups: [] }; },
     async listGoogleAdsAssetGroupAssets() { return { assets: [] }; },
+    async resolveGoogleAdsAdGroupResourceName(userId, accountId, campaignId, adGroupId) {
+      return `customers/${accountId}/adGroups/${adGroupId}`;
+    },
     async updateGoogleAdsAdStatus(...args) {
       state.googleStatusCalls.push(args);
       return { verifiedStatus: args[3] };
@@ -85,6 +143,7 @@ mock.module(new URL("../metaadsAPI/services/ads.js", import.meta.url), {
     },
     async listMetaCampaignAdSets() { return { adSets: [] }; },
     async listMetaAdSetAds() { return { ads: [] }; },
+    async assertMetaAdSetBelongsToCampaign() { return; },
     async updateMetaAdStatus(...args) {
       state.metaStatusCalls.push(args);
       return { verifiedStatus: args[3] };
@@ -128,6 +187,10 @@ function resetState() {
   state.metaStatusCalls = [];
   state.metaPreviewCalls = [];
   state.metaInsightsCalls = [];
+  state.googleCreateCalls = [];
+  state.metaCreativeCreateCalls = [];
+  state.metaAdCreateCalls = [];
+  state.idempotencyRecords.clear();
 }
 
 async function request(path, { method = "GET", userId = "user-1", body } = {}) {
@@ -309,4 +372,105 @@ test("Meta Insights endpoint validates date presets and returns selected-account
   assert.equal(rejected.status, 400);
   assert.equal(state.accountFilters.length, 0);
   assert.equal(state.metaInsightsCalls.length, 0);
+});
+
+
+test("Google Create Ad defaults to provider validate-only and does not create an idempotency record", async () => {
+  const response = await request("/ads/google/ads", {
+    method: "POST",
+    body: {
+      accountId: "1234567890",
+      campaignId: "100",
+      adGroupId: "200",
+      headlines: ["Headline one", "Headline two", "Headline three"],
+      descriptions: ["Description one", "Description two"],
+      finalUrl: "https://example.com",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.validateOnly, true);
+  assert.equal(state.googleCreateCalls.length, 1);
+  assert.equal(state.googleCreateCalls[0].input.validateOnly, true);
+  assert.equal(state.idempotencyRecords.size, 0);
+});
+
+test("Google live Create Ad requires confirmation and replays the same idempotency key", async () => {
+  const body = {
+    accountId: "1234567890",
+    campaignId: "100",
+    adGroupId: "200",
+    headlines: ["Headline one", "Headline two", "Headline three"],
+    descriptions: ["Description one", "Description two"],
+    finalUrl: "https://example.com",
+    validateOnly: false,
+    confirm: true,
+    idempotencyKey: "google-create-0001",
+  };
+  const created = await request("/ads/google/ads", { method: "POST", body });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.adId, "77777");
+  assert.equal(created.body.status, "PAUSED");
+  assert.equal(state.idempotencyRecords.size, 1);
+
+  const replay = await request("/ads/google/ads", { method: "POST", body });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.idempotentReplay, true);
+  assert.equal(replay.body.adId, "77777");
+  assert.equal(state.googleCreateCalls.filter(call => call.input.validateOnly === false).length, 1);
+});
+
+test("Meta Create Ad validates the selected hierarchy and defaults to validate-only", async () => {
+  state.account = selectedAccount("metaAds", "act_1234567890");
+  const response = await request("/ads/meta/ads", {
+    method: "POST",
+    body: {
+      accountId: "1234567890",
+      campaignId: "100",
+      adSetId: "200",
+      name: "Test Meta Ad",
+      pageId: "300",
+      primaryText: "Primary message",
+      headline: "Meta headline",
+      imageUrl: "https://example.com/ad.jpg",
+      destinationUrl: "https://example.com",
+      callToAction: "SHOP_NOW",
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.validateOnly, true);
+  assert.equal(state.metaCreativeCreateCalls.length, 1);
+  assert.equal(state.metaCreativeCreateCalls[0].input.validateOnly, true);
+  assert.equal(state.metaAdCreateCalls.length, 0);
+  assert.equal(state.idempotencyRecords.size, 0);
+});
+
+test("Meta live Create Ad stores the Creative and Ad under one idempotent request", async () => {
+  state.account = selectedAccount("metaAds", "act_1234567890");
+  const body = {
+    accountId: "1234567890",
+    campaignId: "100",
+    adSetId: "200",
+    name: "Test Meta Ad",
+    pageId: "300",
+    primaryText: "Primary message",
+    headline: "Meta headline",
+    imageUrl: "https://example.com/ad.jpg",
+    destinationUrl: "https://example.com",
+    callToAction: "SHOP_NOW",
+    validateOnly: false,
+    confirm: true,
+    idempotencyKey: "meta-create-0001",
+  };
+  const created = await request("/ads/meta/ads", { method: "POST", body });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.adId, "66666");
+  assert.equal(created.body.creativeId, "55555");
+  assert.equal(created.body.status, "PAUSED");
+  assert.equal(state.metaCreativeCreateCalls.filter(call => call.input.validateOnly === false).length, 1);
+  assert.equal(state.metaAdCreateCalls.length, 1);
+
+  const replay = await request("/ads/meta/ads", { method: "POST", body });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.idempotentReplay, true);
+  assert.equal(state.metaAdCreateCalls.length, 1);
 });

@@ -18571,6 +18571,14 @@ function CampaignBuilder({
     return () => { window.removeEventListener("pagehide", flush); window.removeEventListener("beforeunload", flush); };
   }, [decisionDraftId, furthestStep, start, step]);
 
+  if (!builderDraftHydrated || !providerSelectionLoaded) {
+    return (
+      <Alert severity="info" sx={{ mt: 3, borderRadius: 2 }}>
+        Restoring your saved campaign settings and AI-generated content…
+      </Alert>
+    );
+  }
+
   return (
     <div ref={builderAutosaveRootRef} className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture} onInputCapture={() => scheduleBuilderAutosave()} onClickCapture={() => scheduleBuilderAutosave()}>
       <Paper

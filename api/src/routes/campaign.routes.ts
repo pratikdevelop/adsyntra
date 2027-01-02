@@ -2849,6 +2849,50 @@ const mergeGoogleCampaigns = (
     });
 };
 
+const mergeMetaCampaigns = (
+    apiCampaigns: any[],
+    savedCampaigns: any[],
+    accountId: string,
+) => {
+    const normalizedAccountId = normalizeMetaAccountId(accountId);
+    const savedCampaignMap = new Map<string, any>();
+
+    for (const saved of savedCampaigns) {
+        const metaProvider = saved.providers?.metaAds;
+        if (!metaProvider) continue;
+        if (normalizeMetaAccountId(metaProvider.accountId) !== normalizedAccountId) continue;
+        const campaignId = typeof metaProvider.providerCampaignId === "string"
+            ? metaProvider.providerCampaignId.trim()
+            : "";
+        if (campaignId) savedCampaignMap.set(campaignId, saved);
+    }
+
+    return apiCampaigns.map((apiCampaign) => {
+        const apiCampaignId = typeof apiCampaign?.id === "string"
+            ? apiCampaign.id.trim()
+            : String(apiCampaign?.id ?? "").trim();
+        const saved = savedCampaignMap.get(apiCampaignId);
+        const metaProvider = saved?.providers?.metaAds;
+
+        if (!saved) return { ...apiCampaign, source: "external" };
+
+        return {
+            ...apiCampaign,
+            objective: saved.objective ?? metaProvider?.providerObjective ?? apiCampaign.objective,
+            businessName: saved.businessName ?? null,
+            websiteUrl: saved.websiteUrl ?? null,
+            description: saved.description ?? null,
+            providerCampaignType: metaProvider?.providerCampaignType ?? null,
+            applicationCampaignId: String(saved._id),
+            providerCreationStatus: metaProvider?.creationStatus ?? "created",
+            providerLastError: metaProvider?.lastError ?? null,
+            providerResources: Array.isArray(metaProvider?.resources) ? metaProvider.resources : [],
+            providerDeliveryStatus: metaProvider?.deliveryStatus ?? "UNKNOWN",
+            source: "platform",
+        };
+    });
+};
+
 router.get(
     "/meta/targeting/locations",
     async (req: any, res: Response) => {
@@ -9416,7 +9460,17 @@ router.get("/", async (req: Request, res: Response) => {
                 campaigns: mergeGoogleCampaigns(
                     googleResult.data[`campaigns`],
                     savedCampaigns,
-                    googleResult.accountId!
+                    googleResult.accountId!,
+                ),
+            };
+        }
+        if (metaResult.success && metaResult.data) {
+            metaResult.data = {
+                ...metaResult.data,
+                campaigns: mergeMetaCampaigns(
+                    Array.isArray(metaResult.data.campaigns) ? metaResult.data.campaigns : [],
+                    savedCampaigns,
+                    metaResult.accountId!,
                 ),
             };
         }

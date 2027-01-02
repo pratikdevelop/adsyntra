@@ -830,7 +830,7 @@ router.post("/meta/ads", async (req: Request, res: Response) => {
         const headline = bodyString(req.body, "headline");
         const destinationUrl = bodyString(req.body, "destinationUrl");
         const callToAction = bodyString(req.body, "callToAction");
-        const creativeName = bodyString(req.body, "creativeName") || `${name} Creative`;
+        const creativeName = bodyString(req.body, "creativeName") || `${name.slice(0, 87)} Creative`;
         const format = bodyString(req.body, "format") || "SINGLE_IMAGE";
         const validateOnly = !(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).validateOnly === false);
         const confirm = Boolean(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).confirm === true);

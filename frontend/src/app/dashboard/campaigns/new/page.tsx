@@ -24407,6 +24407,59 @@ function CampaignBuilder({
           </Dialog>
 
           <section className="mt-8 space-y-6">
+            {aiCreativeGenerating && (
+              <Alert severity="info" sx={{ borderRadius: 2 }}>
+                Preparing campaign-aware ad copy and creative assets in the background. You can continue reviewing campaign details and previews.
+              </Alert>
+            )}
+            {aiCreativeError && (
+              <Alert severity="warning" sx={{ borderRadius: 2, whiteSpace: "pre-line" }}>
+                AI creative preparation needs attention: {aiCreativeError}
+              </Alert>
+            )}
+            {!aiCreativeGenerating && aiCreativeMeta && (
+              <Alert severity={aiCreativeMeta.failedCount || aiCreativeMeta.failedAssetCount ? "warning" : "success"} sx={{ borderRadius: 2 }}>
+                AI preparation finished: {aiCreativeMeta.generatedCount ?? 0} copy variation(s), {aiCreativeMeta.generatedAssetCount ?? 0} of {aiCreativeMeta.requestedAssetCount ?? 0} campaign asset(s) generated.
+              </Alert>
+            )}
+            {generatedCapabilityCopies.length > 0 && (
+              <div className="rounded-2xl border border-blue-200 bg-white p-5">
+                <h3 className="font-bold text-slate-900">AI-generated ad copy · Review</h3>
+                <p className="mt-1 text-xs text-slate-500">Suggestions are shown for review and do not publish or modify a live ad.</p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {generatedCapabilityCopies.map((copy) => (
+                    <div key={copy.targetId ?? copy.capabilityId} className="rounded-xl border border-slate-200 p-3">
+                      <p className="text-xs font-semibold text-slate-800">{copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}</p>
+                      {copy.templateAd && <p className="mt-1 text-[11px] text-slate-500">{copy.templateAd.groupName} → {copy.templateAd.adName}</p>}
+                      <div className="mt-2 space-y-2">
+                        {copy.texts.map((item) => (
+                          <div key={`${item.requirementId}:${item.textIndex}`} className="rounded-lg bg-slate-50 p-2">
+                            <p className="text-[10px] font-bold uppercase text-slate-500">{item.field.replaceAll("_", " ")}</p>
+                            <p className="mt-1 whitespace-pre-wrap text-xs text-slate-800">{item.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {campaignGeneratedAssets.length > 0 && (
+              <div className="rounded-2xl border border-violet-200 bg-white p-5">
+                <h3 className="font-bold text-slate-900">AI-generated campaign assets · Review</h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {campaignGeneratedAssets.map((asset) => (
+                    <div key={asset.id} className="overflow-hidden rounded-xl border border-slate-200">
+                      {asset.media.url ? <img src={asset.media.url} alt={asset.name} className="aspect-[4/3] w-full object-contain bg-slate-50" /> : <div className="flex aspect-[4/3] items-center justify-center bg-slate-50 text-xs text-slate-500">Preview unavailable</div>}
+                      <div className="p-3">
+                        <p className="text-xs font-semibold text-slate-800">{asset.name}</p>
+                        <p className="mt-1 text-[10px] text-slate-500">{asset.role.replaceAll("_", " ")} · {asset.media.aspectRatio}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div>
               <h2 className="text-xl font-bold">Ads & Creative</h2>
               <p className="mt-1 text-sm text-slate-500">

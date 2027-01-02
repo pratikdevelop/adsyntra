@@ -50,6 +50,7 @@ import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
 import SettingsSuggestRoundedIcon from "@mui/icons-material/SettingsSuggestRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import { authenticatedApiRequest } from "@/lib/api";
+import MetaPixelCreateDialog, { type CreatedMetaPixel } from "./MetaPixelCreateDialog";
 
 type ProviderKey = "googleAds" | "metaAds";
 type JsonRecord = Record<string, any>;
@@ -297,6 +298,7 @@ export default function ConversionsPage() {
   const [creatingMeta, setCreatingMeta] = useState(false);
   const [googleDialogOpen, setGoogleDialogOpen] = useState(false);
   const [metaDialogOpen, setMetaDialogOpen] = useState(false);
+  const [pixelCreateOpen, setPixelCreateOpen] = useState(false);
   const [selectedAction, setSelectedAction] = useState<GoogleAction | null>(null);
   const [googleName, setGoogleName] = useState("");
   const [googleCategory, setGoogleCategory] = useState("PURCHASE");
@@ -461,6 +463,13 @@ export default function ConversionsPage() {
     } finally {
       setCreatingGoogle(false);
     }
+  };
+
+  const handleMetaPixelCreated = async (pixel: CreatedMetaPixel) => {
+    setPixelCreateOpen(false);
+    setMetaPixelId(pixel.id);
+    showToast(`Meta Pixel "${pixel.name}" created. Add its code to your website, then verify the installation.`, "success");
+    await loadData(true);
   };
 
   const createMetaConversion = async () => {
@@ -755,7 +764,20 @@ export default function ConversionsPage() {
                         </Card>
                       ))}
                     </Box>
-                  ) : <Alert severity="info">No Pixels/Datasets were returned for this selected Meta ad account. Check the business and ad-account asset permissions in Meta.</Alert>}
+                  ) : (
+                    <Stack spacing={1.5} sx={{ alignItems: "flex-start" }}>
+                      <Alert severity="info" sx={{ width: "100%" }}>
+                        {metaData.pixelError
+                          ? "No Pixels/Datasets were returned for this selected Meta ad account. Check the business and ad-account asset permissions in Meta."
+                          : "This Meta ad account has no Pixel yet. Create one to track website events and build website audiences."}
+                      </Alert>
+                      {!metaData.pixelError && !metaData.pagination?.pixelsHasMore && (
+                        <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={() => setPixelCreateOpen(true)}>
+                          Create Meta Pixel
+                        </Button>
+                      )}
+                    </Stack>
+                  )}
                 </Box>
 
                 <Box>
@@ -983,6 +1005,12 @@ export default function ConversionsPage() {
         </Stack></DialogContent>
         <DialogActions sx={{ p: 2 }}><Button onClick={() => setMetaEditTarget(null)} disabled={Boolean(mutatingKey)}>Cancel</Button><Button onClick={() => void saveMetaEdit()} disabled={!metaEditName.trim() || Boolean(mutatingKey)} variant="contained" disableElevation>{mutatingKey ? <CircularProgress size={18} color="inherit" /> : "Save changes"}</Button></DialogActions>
       </Dialog>
+
+      <MetaPixelCreateDialog
+        open={pixelCreateOpen}
+        onClose={() => setPixelCreateOpen(false)}
+        onCreated={handleMetaPixelCreated}
+      />
 
       <Snackbar
         open={toast.open}

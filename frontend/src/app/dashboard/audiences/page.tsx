@@ -1071,6 +1071,20 @@ export default function AudiencesPage() {
                     ))}
                   </TextField>
                 ) : (
+                  <>
+                    {!metaPixelsLoading && (
+                      <Alert
+                        severity="info"
+                        action={(
+                          <Button color="inherit" size="small" href="/dashboard/conversions">
+                            Conversions
+                          </Button>
+                        )}
+                      >
+                        We couldn&apos;t find a Pixel on the selected Meta ad account. You can create one on the
+                        Conversions page, or enter a Pixel ID below.
+                      </Alert>
+                    )}
                   <TextField
                     label="Meta Pixel ID"
                     fullWidth
@@ -1082,6 +1096,7 @@ export default function AudiencesPage() {
                       ? "Loading Pixels from your Meta ad account…"
                       : "Enter the Meta Pixel connected to the website events you want to include. It must belong to your selected ad account."}
                   />
+                  </>
                 )}
                 <FormControl fullWidth size="small">
                   <InputLabel id="meta-audience-event-label">Website event</InputLabel>

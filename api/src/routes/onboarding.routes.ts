@@ -18,6 +18,11 @@ import {
   type OnboardingGateDependencies,
 } from "../services/onboarding/onboarding-gate-status.service.js";
 import OnboardingRunModel from "../models/onboarding-run.model.js";
+import {
+  AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+  classifyAiCampaignDraftProviderOutcome,
+  isAiCampaignDraftProviderClaimStale,
+} from "../services/onboarding/ai-campaign-draft-consumption.service.js";
 import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
 import { getMetaAdsCreationContext, getMetaAdsBillingCapabilities } from "../metaadsAPI/services/campaign-creation.js";
 import { uploadMetaAdsImageAsset } from "../metaadsAPI/services/meta-ads-image-upload.service.js";
@@ -101,6 +106,121 @@ class ProviderAssetUploadError extends Error {
 }
 
 const router = Router();
+
+type DraftRouteRecord = Record<string, any>;
+
+function asDraftRouteRecord(value: unknown): DraftRouteRecord | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as DraftRouteRecord
+    : null;
+}
+
+/**
+ * Reconcile expired initial provider claims against the durable campaign row.
+ * The old request must still pass attachAiCampaignIdToDraftConsumption before
+ * any provider API mutation, so releasing a claim with no campaign row makes
+ * that old request fail its attachment guard before it can call a provider.
+ */
+async function reconcileStaleAiCampaignDraftProviderClaims(
+  run: DraftRouteRecord,
+  clerkUserId: string,
+): Promise<void> {
+  const consumption = asDraftRouteRecord(run.aiCampaignDraftConsumption);
+  const providerStates = asDraftRouteRecord(consumption?.providers);
+  if (!providerStates) return;
+
+  const now = new Date();
+  const staleBefore = new Date(
+    now.getTime() - AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
+  );
+
+  for (const provider of ["googleAds", "metaAds"] as const) {
+    const state = asDraftRouteRecord(providerStates[provider]);
+    if (state?.status !== "IN_PROGRESS") continue;
+    if (!isAiCampaignDraftProviderClaimStale(state.startedAt, now)) continue;
+
+    const requestId = typeof state.requestId === "string" ? state.requestId.trim() : "";
+    const accountId = typeof state.accountId === "string" ? state.accountId.trim() : "";
+    const campaign = requestId && accountId
+      ? await CampaignModel.findOne({
+          ownerUserId: clerkUserId,
+          onboardingRunId: run._id,
+          idempotencyKey: requestId,
+        })
+          .select("_id providers")
+          .lean()
+          .exec()
+      : null;
+
+    let nextStatus: "AVAILABLE" | "SUCCEEDED" | "NEEDS_ATTENTION";
+    let nextCampaignId: string | null = campaign ? String(campaign._id) : null;
+    let lastError: string | null = null;
+
+    if (!requestId || !accountId) {
+      nextStatus = "NEEDS_ATTENTION";
+      lastError = "The stale provider claim is missing its request or account binding. Reconcile it manually; automatic replay is blocked.";
+    } else if (!campaign) {
+      // Provider calls happen only after the campaign row is created and the
+      // claim is attached. The attachment update is conditional on IN_PROGRESS,
+      // so this transition prevents a delayed original request from proceeding.
+      nextStatus = "AVAILABLE";
+      lastError = "The previous request expired before a campaign record was attached. Its provider mutation could not have started; safe continuation is available.";
+    } else {
+      const providerData = asDraftRouteRecord(
+        asDraftRouteRecord(campaign.providers)?.[provider],
+      );
+      if (!providerData || String(providerData.accountId ?? "").trim() !== accountId) {
+        nextStatus = "NEEDS_ATTENTION";
+        lastError = "The saved campaign record does not match the provider account bound to this draft. Automatic replay is blocked.";
+      } else {
+        nextStatus = classifyAiCampaignDraftProviderOutcome({
+          accountId,
+          success: String(providerData.creationStatus ?? "").trim().toLowerCase() === "created",
+          creationStatus: String(providerData.creationStatus ?? "unknown"),
+          providerCampaignId: typeof providerData.providerCampaignId === "string"
+            ? providerData.providerCampaignId
+            : null,
+          providerCampaignResourceName: typeof providerData.providerCampaignResourceName === "string"
+            ? providerData.providerCampaignResourceName
+            : null,
+          resources: Array.isArray(providerData.resources) ? providerData.resources : [],
+          lastError: typeof providerData.lastError === "string" ? providerData.lastError : null,
+          lastErrorStatusCode: typeof providerData.lastErrorStatusCode === "number"
+            ? providerData.lastErrorStatusCode
+            : null,
+        });
+        lastError = nextStatus === "SUCCEEDED"
+          ? null
+          : typeof providerData.lastError === "string" && providerData.lastError.trim()
+            ? providerData.lastError.trim().slice(0, 500)
+            : "The previous provider operation exceeded its claim lease. Its saved outcome requires reconciliation before any replay.";
+      }
+    }
+
+    const providerPath = `aiCampaignDraftConsumption.providers.${provider}`;
+    const claimFilter: Record<string, unknown> = {
+      _id: run._id,
+      clerkUserId,
+      [`${providerPath}.status`]: "IN_PROGRESS",
+      [`${providerPath}.startedAt`]: { $lte: staleBefore },
+    };
+    if (requestId) claimFilter[`${providerPath}.requestId`] = requestId;
+    if (accountId) claimFilter[`${providerPath}.accountId`] = accountId;
+
+    await OnboardingRunModel.updateOne(
+      claimFilter,
+      {
+        $set: {
+          [`${providerPath}.status`]: nextStatus,
+          [`${providerPath}.campaignId`]: nextCampaignId,
+          [`${providerPath}.completedAt`]: now,
+          [`${providerPath}.lastError`]: lastError,
+        },
+      },
+      { runValidators: true },
+    ).exec();
+  }
+}
 
 // Keyed by Clerk user id so a shared office/NAT address is not one shared bucket.
 const aiCampaignDraftLimiter = createPerUserAiLimiter({
@@ -3301,7 +3421,21 @@ router.get("/runs/:runId", async (req: Request, res: Response) => {
   if (!Types.ObjectId.isValid(getSingleRouteParam(req.params.runId))) return sendError(res, 400, "Invalid onboarding run ID.");
 
   try {
-    const run = await OnboardingRunModel.findOne({ _id: req.params.runId, clerkUserId }).lean().exec();
+    const initialRun = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).lean().exec();
+    if (!initialRun) return sendError(res, 404, "Onboarding run not found.");
+
+    await reconcileStaleAiCampaignDraftProviderClaims(
+      initialRun as unknown as DraftRouteRecord,
+      clerkUserId,
+    );
+
+    const run = await OnboardingRunModel.findOne({
+      _id: req.params.runId,
+      clerkUserId,
+    }).lean().exec();
     if (!run) return sendError(res, 404, "Onboarding run not found.");
     return res.status(200).json({ success: true, run });
   } catch (error) {

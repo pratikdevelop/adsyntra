@@ -9487,7 +9487,7 @@ router.get("/", async (req: Request, res: Response) => {
 
         const hasSuccess = googleResult.success || metaResult.success;
 
-        if (!hasSuccess) {
+        if (!hasSuccess && savedCampaigns.length === 0) {
             const providerRateLimited =
                 googleResult.statusCode === 429 || metaResult.statusCode === 429;
             return res.status(providerRateLimited ? 429 : 502).json({
@@ -9503,8 +9503,11 @@ router.get("/", async (req: Request, res: Response) => {
 
         return res.status(200).json({
             success: true,
+            ...(hasSuccess ? {} : {
+                message: "Provider campaign lists could not be refreshed. Showing saved AdSyntra campaign records so you can review creation status and recovery.",
+            }),
             providers,
-            savedCampaigns
+            savedCampaigns,
         });
     } catch (error) {
         console.error("Get campaigns request failed.", safeCampaignErrorMetadata(error));

@@ -145,7 +145,63 @@ type AdsMutationResponse = {
   message?: string;
   verifiedStatus?: string | null;
 };
+type CreateAdForm = {
+  provider: Provider;
+  campaignId: string;
+  parentResourceId: string;
+  name: string;
+  pageId: string;
+  metaFormat: "SINGLE_IMAGE" | "SINGLE_VIDEO";
+  primaryText: string;
+  headline: string;
+  description: string;
+  imageUrl: string;
+  imageHash: string;
+  videoId: string;
+  videoThumbnailUrl: string;
+  destinationUrl: string;
+  callToAction: string;
+  googleHeadlines: string;
+  googleDescriptions: string;
+  googleFinalUrl: string;
+  googlePath1: string;
+  googlePath2: string;
+};
+type CreateAdResponse = {
+  success?: boolean;
+  validateOnly?: boolean;
+  partial?: boolean;
+  idempotentReplay?: boolean;
+  adId?: string;
+  creativeId?: string;
+  message?: string;
+};
 type CachedAssets = { accountId: string; assets: LibraryAsset[] } | null;
+
+function emptyCreateAdForm(provider: Provider): CreateAdForm {
+  return {
+    provider,
+    campaignId: "",
+    parentResourceId: "",
+    name: "",
+    pageId: "",
+    metaFormat: "SINGLE_IMAGE",
+    primaryText: "",
+    headline: "",
+    description: "",
+    imageUrl: "",
+    imageHash: "",
+    videoId: "",
+    videoThumbnailUrl: "",
+    destinationUrl: "",
+    callToAction: "LEARN_MORE",
+    googleHeadlines: "",
+    googleDescriptions: "",
+    googleFinalUrl: "",
+    googlePath1: "",
+    googlePath2: "",
+  };
+}
 
 type GooglePMaxCampaign = {
   id: string;
@@ -1129,6 +1185,13 @@ export default function AdManagementPage() {
   const [hasMore, setHasMore] = useState({ googleAds: false, metaAds: false });
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<AdRecord | null>(null);
+  const [createAdOpen, setCreateAdOpen] = useState(false);
+  const [createAdForm, setCreateAdForm] = useState<CreateAdForm>(() => emptyCreateAdForm("googleAds"));
+  const [createAdStage, setCreateAdStage] = useState<"EDIT" | "REVIEW" | "PARTIAL" | "DONE">("EDIT");
+  const [createAdBusy, setCreateAdBusy] = useState(false);
+  const [createAdFeedback, setCreateAdFeedback] = useState<string | null>(null);
+  const [createAdError, setCreateAdError] = useState<string | null>(null);
+  const [createAdIdempotencyKey, setCreateAdIdempotencyKey] = useState<string | null>(null);
   const [actioningAdId, setActioningAdId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -1516,6 +1579,197 @@ export default function AdManagementPage() {
     URL.revokeObjectURL(url);
   }
 
+  const createCampaignOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const record of ads) {
+      if (record.provider !== createAdForm.provider || record.recordKind !== "STANDARD_AD") continue;
+      if (record.provider === "googleAds") {
+        const google = record.raw as GoogleAd;
+        const id = google.campaignId || "";
+        if (id) options.set(id, google.campaignName || id);
+      } else {
+        const meta = record.raw as MetaAd;
+        const id = asText(meta.campaign_id);
+        if (id) options.set(id, firstText(meta.campaign_name, id));
+      }
+    }
+    return [...options.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [ads, createAdForm.provider]);
+
+  const createParentOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const record of ads) {
+      if (record.provider !== createAdForm.provider || record.recordKind !== "STANDARD_AD") continue;
+      if (record.provider === "googleAds") {
+        const google = record.raw as GoogleAd;
+        if (google.campaignId !== createAdForm.campaignId || !google.adGroupId) continue;
+        options.set(google.adGroupId, google.adGroupName || google.adGroupId);
+      } else {
+        const meta = record.raw as MetaAd;
+        if (asText(meta.campaign_id) !== createAdForm.campaignId) continue;
+        const id = asText(meta.adset_id);
+        if (id) options.set(id, firstText(meta.adset_name, id));
+      }
+    }
+    return [...options.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [ads, createAdForm.campaignId, createAdForm.provider]);
+
+  function updateCreateAdForm<K extends keyof CreateAdForm>(field: K, value: CreateAdForm[K]) {
+    setCreateAdForm((current) => ({ ...current, [field]: value }));
+    setCreateAdStage("EDIT");
+    setCreateAdIdempotencyKey(null);
+    setCreateAdFeedback(null);
+    setCreateAdError(null);
+  }
+
+  function openCreateAd() {
+    const preferredProvider: Provider = connections.googleAds.selectedAccountId
+      ? "googleAds"
+      : "metaAds";
+    setCreateAdForm(emptyCreateAdForm(preferredProvider));
+    setCreateAdStage("EDIT");
+    setCreateAdFeedback(null);
+    setCreateAdError(null);
+    setCreateAdIdempotencyKey(null);
+    setCreateAdOpen(true);
+  }
+
+  function buildCreateAdPayload(validateOnly: boolean): { path: string; body: Record<string, unknown> } {
+    const accountId = connections[createAdForm.provider].selectedAccountId;
+    if (!accountId) throw new Error(`Select an active ${providerName(createAdForm.provider)} account on the Provider page first.`);
+    if (!createAdForm.campaignId) throw new Error("Select an existing campaign.");
+    if (!createAdForm.parentResourceId) {
+      throw new Error(createAdForm.provider === "googleAds" ? "Select an existing Google Ad Group." : "Select an existing Meta Ad Set.");
+    }
+
+    const requireHttpsOrHttp = (value: string, label: string, httpsOnly = false) => {
+      let url: URL;
+      try { url = new URL(value.trim()); } catch { throw new Error(`Enter a valid ${label} URL.`); }
+      const allowed = httpsOnly ? ["https:"] : ["http:", "https:"];
+      if (!allowed.includes(url.protocol) || !url.hostname) throw new Error(`${label} must use ${httpsOnly ? "HTTPS" : "HTTP or HTTPS"}.`);
+      return url.toString();
+    };
+
+    if (createAdForm.provider === "googleAds") {
+      const headlines = createAdForm.googleHeadlines.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+      const descriptions = createAdForm.googleDescriptions.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+      if (headlines.length < 3 || headlines.length > 15 || headlines.some((item) => item.length > 30)) {
+        throw new Error("Google RSA needs 3–15 unique headlines, each 1–30 characters.");
+      }
+      if (new Set(headlines.map((item) => item.toLowerCase())).size !== headlines.length) {
+        throw new Error("Google RSA headlines must be unique.");
+      }
+      if (descriptions.length < 2 || descriptions.length > 4 || descriptions.some((item) => item.length > 90)) {
+        throw new Error("Google RSA needs 2–4 descriptions, each 1–90 characters.");
+      }
+      if (new Set(descriptions.map((item) => item.toLowerCase())).size !== descriptions.length) {
+        throw new Error("Google RSA descriptions must be unique.");
+      }
+      const body = {
+        accountId,
+        campaignId: createAdForm.campaignId,
+        adGroupId: createAdForm.parentResourceId,
+        headlines,
+        descriptions,
+        finalUrl: requireHttpsOrHttp(createAdForm.googleFinalUrl, "Final"),
+        path1: createAdForm.googlePath1.trim() || undefined,
+        path2: createAdForm.googlePath2.trim() || undefined,
+        validateOnly,
+        ...(validateOnly ? {} : { confirm: true }),
+      };
+      return { path: "/api/ads/google/ads", body };
+    }
+
+    if (!createAdForm.name.trim()) throw new Error("Enter an Ad name.");
+    if (!/^\d+$/.test(createAdForm.pageId.trim())) throw new Error("Enter a numeric Facebook Page ID.");
+    if (!createAdForm.primaryText.trim() || !createAdForm.headline.trim()) {
+      throw new Error("Meta Primary Text and Headline are required.");
+    }
+    const destinationUrl = requireHttpsOrHttp(createAdForm.destinationUrl, "Destination", true);
+    const imageUrl = createAdForm.imageUrl.trim()
+      ? requireHttpsOrHttp(createAdForm.imageUrl, "Creative image", true)
+      : "";
+    const videoThumbnailUrl = createAdForm.videoThumbnailUrl.trim()
+      ? requireHttpsOrHttp(createAdForm.videoThumbnailUrl, "Video thumbnail", true)
+      : "";
+    if (createAdForm.metaFormat === "SINGLE_IMAGE" && !imageUrl && !createAdForm.imageHash.trim()) {
+      throw new Error("Provide an HTTPS image URL or a Meta image hash.");
+    }
+    if (createAdForm.metaFormat === "SINGLE_VIDEO" && (!/^\d+$/.test(createAdForm.videoId.trim()) || !videoThumbnailUrl)) {
+      throw new Error("Provide a processed Meta Video ID and an HTTPS video thumbnail URL.");
+    }
+    const body = {
+      accountId,
+      campaignId: createAdForm.campaignId,
+      adSetId: createAdForm.parentResourceId,
+      name: createAdForm.name.trim(),
+      pageId: createAdForm.pageId.trim(),
+      format: createAdForm.metaFormat,
+      primaryText: createAdForm.primaryText.trim(),
+      headline: createAdForm.headline.trim(),
+      description: createAdForm.description.trim() || undefined,
+      imageUrl: imageUrl || undefined,
+      imageHash: createAdForm.imageHash.trim() || undefined,
+      videoId: createAdForm.videoId.trim() || undefined,
+      videoThumbnailUrl: videoThumbnailUrl || undefined,
+      destinationUrl,
+      callToAction: createAdForm.callToAction,
+      validateOnly,
+      ...(validateOnly ? {} : { confirm: true }),
+    };
+    return { path: "/api/ads/meta/ads", body };
+  }
+
+  async function reviewCreateAd() {
+    setCreateAdBusy(true);
+    setCreateAdError(null);
+    setCreateAdFeedback(null);
+    try {
+      const payload = buildCreateAdPayload(true);
+      const token = await getAccessToken();
+      const result = await adsMutationRequest<CreateAdResponse>(payload.path, token, payload.body);
+      setCreateAdFeedback(result.message || "Provider validation passed. No live Ad was created.");
+      setCreateAdStage("REVIEW");
+    } catch (error) {
+      setCreateAdError(error instanceof Error ? error.message : "Unable to validate this Ad.");
+    } finally {
+      setCreateAdBusy(false);
+    }
+  }
+
+  async function submitCreateAd() {
+    setCreateAdBusy(true);
+    setCreateAdError(null);
+    try {
+      const payload = buildCreateAdPayload(false);
+      const idempotencyKey = createAdIdempotencyKey || window.crypto.randomUUID();
+      setCreateAdIdempotencyKey(idempotencyKey);
+      const token = await getAccessToken();
+      const result = await adsMutationRequest<CreateAdResponse>(payload.path, token, {
+        ...payload.body,
+        validateOnly: false,
+        confirm: true,
+        idempotencyKey,
+      });
+      if (result.partial) {
+        setCreateAdFeedback(result.message || "Meta created a Creative but the Ad needs manual reconciliation.");
+        setCreateAdStage("PARTIAL");
+        return;
+      }
+      setCreateAdFeedback(result.message || "Ad created and left paused.");
+      setCreateAdStage("DONE");
+      await loadInitial();
+    } catch (error) {
+      setCreateAdError(error instanceof Error ? error.message : "Ad creation could not be completed.");
+    } finally {
+      setCreateAdBusy(false);
+    }
+  }
+
   const campaignOptions = useMemo(
     () => unique(ads.map((ad) => ad.campaign).filter(Boolean)).sort((a, b) => a.localeCompare(b)),
     [ads],
@@ -1562,6 +1816,12 @@ export default function AdManagementPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <button
+            onClick={openCreateAd}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+          >
+            + Create Ad
+          </button>
+          <button
             onClick={exportLoadedAdsCsv}
             disabled={loading || filtered.length === 0}
             className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
@@ -1578,6 +1838,189 @@ export default function AdManagementPage() {
           </button>
         </div>
       </header>
+
+      {createAdOpen && (
+        <div
+          className="fixed inset-0 z-[60] overflow-y-auto bg-slate-950/60 p-3 sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !createAdBusy) setCreateAdOpen(false);
+          }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="create-ad-title" className="mx-auto my-5 max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-start justify-between border-b border-slate-100 p-5">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-blue-600">Existing campaign setup</p>
+                <h2 id="create-ad-title" className="mt-1 text-xl font-bold text-slate-900">Create Ad</h2>
+                <p className="mt-1 text-xs text-slate-500">Creates a new provider Ad under the selected existing campaign hierarchy. New Ads are created paused.</p>
+              </div>
+              <button onClick={() => setCreateAdOpen(false)} disabled={createAdBusy} className="rounded-lg border px-3 py-1.5 text-sm disabled:opacity-50">✕</button>
+            </div>
+            <div className="max-h-[72vh] space-y-4 overflow-y-auto p-5">
+              {createAdStage === "EDIT" ? (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Platform
+                      <select
+                        value={createAdForm.provider}
+                        onChange={(event) => updateCreateAdForm("provider", event.target.value as Provider)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      >
+                        <option value="googleAds">Google Ads</option>
+                        <option value="metaAds">Meta Ads</option>
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Connected account
+                      <input
+                        readOnly
+                        value={connections[createAdForm.provider].selectedAccountId || "No active account selected"}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600"
+                      />
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Existing campaign
+                      <select
+                        value={createAdForm.campaignId}
+                        onChange={(event) => {
+                          updateCreateAdForm("campaignId", event.target.value);
+                          setCreateAdForm((current) => ({ ...current, parentResourceId: "" }));
+                        }}
+                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      >
+                        <option value="">Select campaign</option>
+                        {createCampaignOptions.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {createAdForm.provider === "googleAds" ? "Existing Google Ad Group" : "Existing Meta Ad Set"}
+                      <select
+                        value={createAdForm.parentResourceId}
+                        onChange={(event) => updateCreateAdForm("parentResourceId", event.target.value)}
+                        disabled={!createAdForm.campaignId}
+                        className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-50"
+                      >
+                        <option value="">Select {createAdForm.provider === "googleAds" ? "Ad Group" : "Ad Set"}</option>
+                        {createParentOptions.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  {(createCampaignOptions.length === 0 || (createAdForm.campaignId && createParentOptions.length === 0)) && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      This selector is populated from ads currently loaded on this page. Refresh or use Load more to bring the campaign and its existing Ad Group / Ad Set into the list. The API re-checks the selected hierarchy before validation and creation.
+                    </p>
+                  )}
+                  {createAdForm.provider === "googleAds" ? (
+                    <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+                      <h3 className="text-sm font-semibold text-slate-900">Google Responsive Search Ad</h3>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Headlines · one per line
+                        <textarea
+                          rows={5}
+                          value={createAdForm.googleHeadlines}
+                          onChange={(event) => updateCreateAdForm("googleHeadlines", event.target.value)}
+                          placeholder={"Headline 1 (max 30 characters)\nHeadline 2\nHeadline 3"}
+                          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                        />
+                        <span className="mt-1 block font-normal text-slate-500">{createAdForm.googleHeadlines.split(/\r?\n/).filter((item) => item.trim()).length}/15 headlines · 30 characters each</span>
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Descriptions · one per line
+                        <textarea
+                          rows={4}
+                          value={createAdForm.googleDescriptions}
+                          onChange={(event) => updateCreateAdForm("googleDescriptions", event.target.value)}
+                          placeholder={"Description 1 (max 90 characters)\nDescription 2"}
+                          className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                        />
+                        <span className="mt-1 block font-normal text-slate-500">{createAdForm.googleDescriptions.split(/\r?\n/).filter((item) => item.trim()).length}/4 descriptions · 90 characters each</span>
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Final URL
+                        <input value={createAdForm.googleFinalUrl} onChange={(event) => updateCreateAdForm("googleFinalUrl", event.target.value)} placeholder="https://example.com/product" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                      </label>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block text-xs font-semibold text-slate-700">Display path 1 (optional, max 15)<input value={createAdForm.googlePath1} onChange={(event) => updateCreateAdForm("googlePath1", event.target.value)} maxLength={15} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                        <label className="block text-xs font-semibold text-slate-700">Display path 2 (optional, max 15)<input value={createAdForm.googlePath2} onChange={(event) => updateCreateAdForm("googlePath2", event.target.value)} maxLength={15} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 rounded-xl border border-slate-200 p-4">
+                      <h3 className="text-sm font-semibold text-slate-900">Meta Ad Creative</h3>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="block text-xs font-semibold text-slate-700">Ad name<input value={createAdForm.name} onChange={(event) => updateCreateAdForm("name", event.target.value)} maxLength={255} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                        <label className="block text-xs font-semibold text-slate-700">Facebook Page ID<input value={createAdForm.pageId} onChange={(event) => updateCreateAdForm("pageId", event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                      </div>
+                      <label className="block text-xs font-semibold text-slate-700">Creative format
+                        <select value={createAdForm.metaFormat} onChange={(event) => updateCreateAdForm("metaFormat", event.target.value as CreateAdForm["metaFormat"])} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                          <option value="SINGLE_IMAGE">Single image</option>
+                          <option value="SINGLE_VIDEO">Single video</option>
+                        </select>
+                      </label>
+                      <label className="block text-xs font-semibold text-slate-700">Primary text<textarea rows={3} value={createAdForm.primaryText} onChange={(event) => updateCreateAdForm("primaryText", event.target.value)} maxLength={5000} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                      <label className="block text-xs font-semibold text-slate-700">Headline<input value={createAdForm.headline} onChange={(event) => updateCreateAdForm("headline", event.target.value)} maxLength={255} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                      <label className="block text-xs font-semibold text-slate-700">Description (optional)<input value={createAdForm.description} onChange={(event) => updateCreateAdForm("description", event.target.value)} maxLength={255} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                      {createAdForm.metaFormat === "SINGLE_IMAGE" ? (
+                        <>
+                          <label className="block text-xs font-semibold text-slate-700">Creative image URL (HTTPS)<input value={createAdForm.imageUrl} onChange={(event) => updateCreateAdForm("imageUrl", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" placeholder="https://example.com/image.jpg" /></label>
+                          <label className="block text-xs font-semibold text-slate-700">Or existing Meta image hash (optional)<input value={createAdForm.imageHash} onChange={(event) => updateCreateAdForm("imageHash", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                        </>
+                      ) : (
+                        <>
+                          <label className="block text-xs font-semibold text-slate-700">Processed Meta Video ID<input value={createAdForm.videoId} onChange={(event) => updateCreateAdForm("videoId", event.target.value)} inputMode="numeric" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                          <label className="block text-xs font-semibold text-slate-700">Video thumbnail URL (HTTPS)<input value={createAdForm.videoThumbnailUrl} onChange={(event) => updateCreateAdForm("videoThumbnailUrl", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                        </>
+                      )}
+                      <label className="block text-xs font-semibold text-slate-700">Destination URL (HTTPS)<input value={createAdForm.destinationUrl} onChange={(event) => updateCreateAdForm("destinationUrl", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+                      <label className="block text-xs font-semibold text-slate-700">Call to action
+                        <select value={createAdForm.callToAction} onChange={(event) => updateCreateAdForm("callToAction", event.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                          <option value="LEARN_MORE">Learn More</option>
+                          <option value="SHOP_NOW">Shop Now</option>
+                          <option value="SIGN_UP">Sign Up</option>
+                          <option value="CONTACT_US">Contact Us</option>
+                          <option value="GET_QUOTE">Get Quote</option>
+                          <option value="DOWNLOAD">Download</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="text-xs font-semibold text-slate-700">Review before provider creation</p>
+                    <p className="mt-2 text-sm text-slate-900">{providerName(createAdForm.provider)} · {createAdCampaignOptionsLabel(createAdForm, createCampaignOptions)} · {createParentOptions.find((item) => item.id === createAdForm.parentResourceId)?.name || createAdForm.parentResourceId}</p>
+                    <p className="mt-2 text-xs text-slate-500">The live operation requires a new idempotency key, creates the ad paused, and does not change the campaign or parent group status.</p>
+                  </div>
+                  {createAdStage === "REVIEW" && <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">Validation passed. Review the selected provider resources and content, then confirm Create paused ad.</p>}
+                  {createAdStage === "PARTIAL" && <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">Partial provider creation detected. Do not retry this form. Reconcile the existing Creative / Ad in Meta Ads Manager.</p>}
+                  {createAdStage === "DONE" && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">Provider confirmed the ad creation. The list has been refreshed.</p>}
+                </div>
+              )}
+              {createAdFeedback && <p role="status" className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-blue-800">{createAdFeedback}</p>}
+              {createAdError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{createAdError}</p>}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 p-4">
+              <button onClick={() => setCreateAdOpen(false)} disabled={createAdBusy} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 disabled:opacity-50">
+                {createAdStage === "DONE" || createAdStage === "PARTIAL" ? "Close" : "Cancel"}
+              </button>
+              {createAdStage === "EDIT" && (
+                <button onClick={() => void reviewCreateAd()} disabled={createAdBusy} className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                  {createAdBusy ? "Validating…" : "Review & Validate"}
+                </button>
+              )}
+              {createAdStage === "REVIEW" && (
+                <>
+                  <button onClick={() => setCreateAdStage("EDIT")} disabled={createAdBusy} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700">Edit details</button>
+                  <button onClick={() => void submitCreateAd()} disabled={createAdBusy} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                    {createAdBusy ? "Creating paused ad…" : "Confirm & Create paused ad"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

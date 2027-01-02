@@ -98,12 +98,20 @@ type MetaRecoveryPageResource = {
   instagram_business_account?: { id: string; username?: string } | null;
 };
 
+type MetaRecoveryPageLookup = {
+  pages: MetaRecoveryPageResource[];
+  nextCursor: string | null;
+};
+
 async function requestMetaRecoveryPages(
   getToken: () => Promise<string | null>,
-): Promise<MetaRecoveryPageResource[]> {
+  after?: string,
+): Promise<MetaRecoveryPageLookup> {
   const token = await getToken();
   if (!token) throw new Error("Please sign in again.");
-  const response = await fetch(`${API_BASE_URL}/api/campaigns/lookups/meta/pages`, {
+  const url = new URL(`${API_BASE_URL}/api/campaigns/lookups/meta/pages`);
+  if (after) url.searchParams.set("after", after);
+  const response = await fetch(url.toString(), {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
     cache: "no-store",
   });
@@ -111,7 +119,7 @@ async function requestMetaRecoveryPages(
   if (!response.ok || payload.success !== true) {
     throw new Error(payload.message || "Unable to load Facebook Pages connected to this Meta account.");
   }
-  return Array.isArray(payload.pages)
+  const pages = Array.isArray(payload.pages)
     ? payload.pages.filter((page: unknown): page is MetaRecoveryPageResource =>
         isRecoveryRecord(page) && typeof page.id === "string" &&
         (page.instagram_business_account == null ||
@@ -120,6 +128,12 @@ async function requestMetaRecoveryPages(
             (!("username" in page.instagram_business_account) ||
               typeof page.instagram_business_account.username === "string"))))
     : [];
+  return {
+    pages,
+    nextCursor: typeof payload.pagination?.nextCursor === "string"
+      ? payload.pagination.nextCursor
+      : null,
+  };
 }
 
 type RecoveryDetails = {
@@ -189,6 +203,7 @@ export default function CampaignRetryPage() {
   const [pagePostsNextCursor, setPagePostsNextCursor] = useState<string | null>(null);
   const [availablePages, setAvailablePages] = useState<MetaRecoveryPageResource[]>([]);
   const [pagesLoading, setPagesLoading] = useState(false);
+  const [pagesNextCursor, setPagesNextCursor] = useState<string | null>(null);
   const [pagesError, setPagesError] = useState("");
   const [primaryText, setPrimaryText] = useState("");
   const [headline, setHeadline] = useState("");
@@ -270,8 +285,11 @@ export default function CampaignRetryPage() {
     setPagesLoading(true);
     setPagesError("");
     requestMetaRecoveryPages(getToken)
-      .then((pages) => {
-        if (active) setAvailablePages(pages);
+      .then((result) => {
+        if (active) {
+          setAvailablePages(result.pages);
+          setPagesNextCursor(result.nextCursor);
+        }
       })
       .catch((err) => {
         if (active) setPagesError(err instanceof Error ? err.message : "Unable to load connected Facebook Pages.");
@@ -281,6 +299,24 @@ export default function CampaignRetryPage() {
       });
     return () => { active = false; };
   }, [recovery?.failedStep, getToken, isLoaded, isSignedIn]);
+
+  async function loadMoreRecoveryPages() {
+    if (!pagesNextCursor || pagesLoading) return;
+    setPagesLoading(true);
+    setPagesError("");
+    try {
+      const result = await requestMetaRecoveryPages(getToken, pagesNextCursor);
+      setAvailablePages((current) => {
+        const existingIds = new Set(current.map((page) => page.id));
+        return [...current, ...result.pages.filter((page) => !existingIds.has(page.id))];
+      });
+      setPagesNextCursor(result.nextCursor);
+    } catch (err) {
+      setPagesError(err instanceof Error ? err.message : "Unable to load more Facebook Pages.");
+    } finally {
+      setPagesLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!recovery || recovery.failedStep !== "Ad Creative" || !useExistingPagePost || !pageId.trim()) return;
@@ -604,6 +640,11 @@ export default function CampaignRetryPage() {
                 ))}
               </select>
             </label>
+            {pagesNextCursor && (
+              <button type="button" onClick={() => void loadMoreRecoveryPages()} disabled={pagesLoading} className="text-xs font-semibold text-blue-700 underline disabled:opacity-50">
+                {pagesLoading ? "Loading Pages…" : "Load more Facebook Pages"}
+              </button>
+            )}
             {pagesLoading && <p className="text-xs text-slate-500">Checking Facebook Pages and their linked Instagram accounts…</p>}
             {pagesError && <p role="alert" className="text-xs text-red-700">{pagesError}</p>}
             {(() => {

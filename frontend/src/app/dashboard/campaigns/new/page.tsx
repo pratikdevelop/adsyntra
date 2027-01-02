@@ -18852,7 +18852,7 @@ function CampaignBuilder({
           setCampaignApiError("No saved campaign record was found for the previous request. Your request key is retained, so submitting the same details again remains protected against duplicate creation.");
           return;
         }
-        if (!response?.ok || !payload || payload.success !== true || !payload.campaign) {
+        if (!response?.ok || !payload || !payload.campaign) {
           throw new Error(
             typeof payload?.message === "string"
               ? payload.message

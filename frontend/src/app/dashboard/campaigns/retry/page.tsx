@@ -92,6 +92,32 @@ async function requestMetaRecoveryPagePosts(
   };
 }
 
+type MetaRecoveryPageResource = {
+  id: string;
+  name?: string;
+  instagram_business_account?: { id: string; username?: string } | null;
+};
+
+async function requestMetaRecoveryPages(
+  getToken: () => Promise<string | null>,
+): Promise<MetaRecoveryPageResource[]> {
+  const token = await getToken();
+  if (!token) throw new Error("Please sign in again.");
+  const response = await fetch(`${API_BASE_URL}/api/campaigns/lookups/meta/pages`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    cache: "no-store",
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload.success !== true) {
+    throw new Error(payload.message || "Unable to load Facebook Pages connected to this Meta account.");
+  }
+  return Array.isArray(payload.pages)
+    ? payload.pages.filter((page: unknown): page is MetaRecoveryPageResource =>
+        isRecoveryRecord(page) && typeof page.id === "string" &&
+        (!page.instagram_business_account || isRecoveryRecord(page.instagram_business_account)))
+    : [];
+}
+
 type RecoveryDetails = {
   campaignName: string;
   platformLabel: string;
@@ -104,6 +130,7 @@ type RecoveryDetails = {
   creativeSettings: {
     name: string;
     pageId: string;
+    instagramActorId: string;
     format: string;
     destinationType: string;
     existingPostId: string;
@@ -156,6 +183,9 @@ export default function CampaignRetryPage() {
   const [pagePostsLoading, setPagePostsLoading] = useState(false);
   const [pagePostsError, setPagePostsError] = useState("");
   const [pagePostsNextCursor, setPagePostsNextCursor] = useState<string | null>(null);
+  const [availablePages, setAvailablePages] = useState<MetaRecoveryPageResource[]>([]);
+  const [pagesLoading, setPagesLoading] = useState(false);
+  const [pagesError, setPagesError] = useState("");
   const [primaryText, setPrimaryText] = useState("");
   const [headline, setHeadline] = useState("");
   const [description, setDescription] = useState("");
@@ -166,6 +196,7 @@ export default function CampaignRetryPage() {
 
   // The page never disables retries based on retry count or API eligibility flags.
   // The API still serializes in-flight attempts and prevents duplicate resources.
+  const selectedRecoveryPage = availablePages.find((page) => page.id === pageId) ?? null;
   const retryDisabled = saving;
 
   useEffect(() => {
@@ -225,6 +256,27 @@ export default function CampaignRetryPage() {
     void load();
     return () => controller.abort();
   }, [campaignId, getToken, isLoaded, isSignedIn]);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || recovery?.failedStep !== "Ad Creative") {
+      setAvailablePages([]);
+      return;
+    }
+    let active = true;
+    setPagesLoading(true);
+    setPagesError("");
+    requestMetaRecoveryPages(getToken)
+      .then((pages) => {
+        if (active) setAvailablePages(pages);
+      })
+      .catch((err) => {
+        if (active) setPagesError(err instanceof Error ? err.message : "Unable to load connected Facebook Pages.");
+      })
+      .finally(() => {
+        if (active) setPagesLoading(false);
+      });
+    return () => { active = false; };
+  }, [recovery?.failedStep, getToken, isLoaded, isSignedIn]);
 
   useEffect(() => {
     if (!recovery || recovery.failedStep !== "Ad Creative" || !useExistingPagePost || !pageId.trim()) return;
@@ -331,12 +383,18 @@ export default function CampaignRetryPage() {
         };
         requestBody = { confirm: true, adSet };
       } else {
+        const selectedPage = availablePages.find((page) => page.id === pageId.trim());
+        if (!selectedPage) {
+          throw new Error("Choose a Facebook Page currently returned by your connected Meta account. AdSyntra will not submit an unverified Page ID.");
+        }
+        const verifiedInstagramActorId = selectedPage.instagram_business_account?.id?.trim() ?? "";
         requestPath = `${API_BASE_URL}/api/campaigns/${encodeURIComponent(campaignId)}/meta/creative/retry`;
         requestBody = {
           confirm: true,
           creative: {
             ...(creativeName.trim() ? { name: creativeName.trim() } : {}),
-            ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
+            pageId: selectedPage.id,
+            instagramActorId: verifiedInstagramActorId,
             existingPostId: useExistingPagePost ? existingPostId : "",
 
             ...(!useExistingPagePost && primaryText.trim() ? { primaryText: primaryText.trim() } : {}),
@@ -518,7 +576,41 @@ export default function CampaignRetryPage() {
               <p className="mt-1 text-sm text-slate-600">Only the missing creative will be retried. The existing Meta Campaign and Ad Set will be reused.</p>
             </div>
             <label className="block text-sm font-semibold text-slate-700">Creative name<input value={creativeName} onChange={e => setCreativeName(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <label className="block text-sm font-semibold text-slate-700">Facebook Page ID<input value={pageId} onChange={e => { setPageId(e.target.value); setExistingPostId(""); setPagePosts([]); setPagePostsNextCursor(null); }} required className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
+            <label className="block text-sm font-semibold text-slate-700">Facebook Page
+              <select
+                value={pageId}
+                onChange={event => {
+                  setPageId(event.target.value);
+                  setExistingPostId("");
+                  setPagePosts([]);
+                  setPagePostsNextCursor(null);
+                }}
+                required
+                disabled={pagesLoading}
+                className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal"
+              >
+                <option value="">Select a Facebook Page verified by Meta</option>
+                {pageId && !availablePages.some(page => page.id === pageId) && (
+                  <option value={pageId}>Previously saved Page ({pageId}) — not returned by Meta</option>
+                )}
+                {availablePages.map(page => (
+                  <option key={page.id} value={page.id}>
+                    {(page.name || "Facebook Page") + " · " + page.id}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {pagesLoading && <p className="text-xs text-slate-500">Checking Facebook Pages and their linked Instagram accounts…</p>}
+            {pagesError && <p role="alert" className="text-xs text-red-700">{pagesError}</p>}
+            {(() => {
+              const selectedPage = availablePages.find(page => page.id === pageId);
+              const instagram = selectedPage?.instagram_business_account;
+              return selectedPage && instagram?.id
+                ? <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">Verified linked Instagram identity: {instagram.username ? "@" + instagram.username + " · " : ""}{instagram.id}. This provider-returned ID will replace the saved value during retry.</p>
+                : selectedPage
+                  ? <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Meta did not return a linked Instagram professional account for this Page. If the selected placements require Instagram, connect an eligible Instagram professional account to this Page before retrying.</p>
+                  : <p className="text-xs text-slate-500">Select a Page returned by Meta. AdSyntra will use only the Instagram identity linked to that Page.</p>;
+            })()}
 
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <label className="flex items-start gap-3 text-sm font-semibold text-slate-800">

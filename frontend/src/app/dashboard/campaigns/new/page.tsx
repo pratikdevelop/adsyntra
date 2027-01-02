@@ -22806,7 +22806,8 @@ function CampaignBuilder({
         </section>
       )}
 
-      {step === 4 && (
+      {/* Temporarily hide the manual creative UI; background generation will reuse the shared AI Creative Studio service. */}
+      {false && (
         <>
           {!isOnboardingAiDraft && (
             <section

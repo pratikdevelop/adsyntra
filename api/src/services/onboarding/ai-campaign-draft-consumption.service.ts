@@ -612,17 +612,10 @@ export async function finalizeAiCampaignDraftProviders(input: {
     ).exec();
   }
 
-  const hasPartialProvider = Object.values(input.outcomes).some((outcome) =>
-    outcome && classifyAiCampaignDraftProviderOutcome(outcome) === "NEEDS_ATTENTION"
-  );
-  if (hasPartialProvider) {
-    // A partially-created provider is no longer a reusable campaign draft.
-    // Recovery must operate on the persisted campaign/resource record instead.
-    await OnboardingRunModel.updateOne(
-      { _id: input.runId, clerkUserId: input.clerkUserId },
-      { $unset: { aiCampaignDraft: 1, aiCampaignDraftGeneratedAt: 1 } },
-    ).exec();
-  }
+  // Keep the shared draft until every selected provider is complete.
+  // NEEDS_ATTENTION providers remain excluded by validateProviderRequest and
+  // campaignStartFromSavedAiDraft; AVAILABLE providers can still be resumed
+  // without replaying or recreating the resources of a successful/partial peer.
 
   const completionFilter: FilterQuery<OnboardingRun> = {
     _id: input.runId,

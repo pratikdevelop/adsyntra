@@ -61,6 +61,7 @@ import {
     createGoogleAdsYouTubeVideoAsset,
     createGoogleAdsImageAsset,
     GoogleAdsCreationError,
+    extractGoogleAdsResourceInventoryFromMutationDetails,
 } from "../googleadsAPI/services/campaign-creation.js";
 import {
     createMetaAdsCampaignForUser,
@@ -5346,6 +5347,11 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     retryAfterSeconds?: unknown;
                     providerDiagnostics?: unknown;
                 };
+                const verifiedMutationResources =
+                    extractGoogleAdsResourceInventoryFromMutationDetails(
+                        googleError.details,
+                        googleRequest?.accountId ?? "",
+                    );
 
                 const providerStatusCode =
                     typeof googleError.statusCode === "number"
@@ -5450,10 +5456,43 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                         ];
                     }
 
+                    // Persist server-assigned resources present in verified mutation
+                    // Result objects, even when the overall response is incomplete.
+                    const currentGoogleResources = Array.isArray(googleProvider.resources)
+                        ? [...googleProvider.resources]
+                        : [];
+                    const knownMutationResourceNames = new Set(
+                        currentGoogleResources
+                            .map((resource: any) => resource?.resourceName)
+                            .filter((value: unknown): value is string => typeof value === "string"),
+                    );
+                    for (const resource of verifiedMutationResources) {
+                        if (!knownMutationResourceNames.has(resource.resourceName)) {
+                            currentGoogleResources.push({
+                                resourceType: resource.resourceType,
+                                resourceId: resource.resourceId,
+                                resourceName: resource.resourceName,
+                            });
+                            knownMutationResourceNames.add(resource.resourceName);
+                        }
+                    }
+                    googleProvider.resources = currentGoogleResources;
+
+                    const createdCampaignResource = verifiedMutationResources.find(
+                        (resource) => resource.resourceType === "campaign",
+                    );
+                    if (createdCampaignResource) {
+                        googleProvider.providerCampaignResourceName =
+                            googleProvider.providerCampaignResourceName ?? createdCampaignResource.resourceName;
+                        googleProvider.providerCampaignId =
+                            googleProvider.providerCampaignId ?? createdCampaignResource.resourceId;
+                    }
+
                     const hasUploadedGoogleResources =
                         uploadedGoogleDisplayAssets.length > 0 ||
                         uploadedGooglePmaxAssets.length > 0 ||
                         uploadedGoogleDemandGenAssets.length > 0 ||
+                        verifiedMutationResources.length > 0 ||
                         Boolean(googleProvider.providerCampaignId) ||
                         Boolean(googleProvider.providerCampaignResourceName) ||
                         Boolean(Array.isArray(googleProvider.resources) && googleProvider.resources.length > 0);
@@ -5507,6 +5546,11 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                         ? { retryAfterSeconds: googleError.retryAfterSeconds }
                         : {}),
                     partialResources: [
+                        ...verifiedMutationResources.map((resource) => ({
+                            resourceType: resource.resourceType,
+                            resourceId: resource.resourceId,
+                            resourceName: resource.resourceName,
+                        })),
                         ...uploadedGoogleDisplayAssets.map((asset) => ({
                             resourceType: "imageAsset",
                             resourceId: asset.resourceId ?? asset.resourceName,

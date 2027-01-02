@@ -27,11 +27,13 @@ function openDraftDatabase(): Promise<IDBDatabase> {
   });
 }
 
-async function encodeDraftValue(value: unknown, depth = 0): Promise<unknown> {
+async function encodeDraftValue(value: unknown, depth = 0, keyPath: string[] = []): Promise<unknown> {
   if (depth > 30) return null;
+  const isMediaUrl = keyPath[keyPath.length - 1] === "url" &&
+    keyPath.some((key) => /^(media|motionSourceMedia|motionSceneMedia)$/i.test(key));
   if (
     typeof value === "string" &&
-    (value.startsWith("blob:") || value.startsWith("https://") || value.startsWith("http://"))
+    (value.startsWith("blob:") || (isMediaUrl && (value.startsWith("https://") || value.startsWith("http://"))))
   ) {
     try {
       const response = await fetch(value);
@@ -45,14 +47,14 @@ async function encodeDraftValue(value: unknown, depth = 0): Promise<unknown> {
     }
   }
   if (Array.isArray(value)) {
-    return Promise.all(value.map((item) => encodeDraftValue(item, depth + 1)));
+    return Promise.all(value.map((item) => encodeDraftValue(item, depth + 1, keyPath)));
   }
   if (value && typeof value === "object") {
     if (value instanceof Blob) return { [BLOB_MARKER]: true, blob: value, type: value.type };
     const entries = await Promise.all(
       Object.entries(value as Record<string, unknown>).map(async ([key, item]) => [
         key,
-        await encodeDraftValue(item, depth + 1),
+        await encodeDraftValue(item, depth + 1, [...keyPath, key]),
       ] as const),
     );
     return Object.fromEntries(entries);

@@ -1688,6 +1688,135 @@ export async function listGoogleAdsAssetGroupAssets(
     };
 }
 
+export type GoogleMutableAdStatus = "ENABLED" | "PAUSED";
+
+export interface UpdateGoogleAdsAdStatusResult {
+    adId: string;
+    accountId: string;
+    requestedStatus: GoogleMutableAdStatus;
+    verifiedStatus: GoogleMutableAdStatus;
+}
+
+/**
+ * Update one standard Google ad after confirming its resource is owned by the
+ * selected customer. Re-read provider state before reporting success.
+ */
+export async function updateGoogleAdsAdStatus(
+    userId: string,
+    accountId: string,
+    adId: string,
+    status: GoogleMutableAdStatus,
+): Promise<UpdateGoogleAdsAdStatusResult> {
+    if (!userId?.trim()) {
+        throw new GoogleAdsAdServiceError("Authenticated user ID is required.", 401);
+    }
+    const normalizedAdId = validateNumericId(adId, "adId");
+    if (!normalizedAdId) {
+        throw new GoogleAdsAdServiceError("A valid numeric adId is required.", 400);
+    }
+    if (status !== "ENABLED" && status !== "PAUSED") {
+        throw new GoogleAdsAdServiceError("Google ad status must be ENABLED or PAUSED.", 400);
+    }
+
+    const context = await getGoogleAdsCreationContext(userId, accountId);
+    const query = [
+        "SELECT ad_group_ad.resource_name, ad_group_ad.status",
+        "FROM ad_group_ad",
+        `WHERE ad_group_ad.ad.id = ${normalizedAdId}`,
+        "AND ad_group_ad.status != 'REMOVED'",
+        "LIMIT 2",
+    ].join(" ");
+    const lookup = await searchGoogleAds<{
+        results?: Array<{ adGroupAd?: UnknownRecord }>;
+    }>(context, query);
+    const matchingRows = lookup.results ?? [];
+    if (matchingRows.length !== 1) {
+        throw new GoogleAdsAdServiceError(
+            matchingRows.length === 0
+                ? "The requested ad was not found in the selected Google Ads account."
+                : "Google Ads returned an ambiguous ad resource for this account.",
+            matchingRows.length === 0 ? 404 : 409,
+        );
+    }
+
+    const adGroupAd = asRecord(matchingRows[0]?.adGroupAd);
+    const resourceName = normalizeString(adGroupAd.resourceName);
+    const resourcePrefix = `customers/${context.customerId}/adGroupAds/`;
+    if (!resourceName?.startsWith(resourcePrefix)) {
+        throw new GoogleAdsAdServiceError(
+            "The requested ad does not belong to the selected Google Ads account.",
+            403,
+        );
+    }
+
+    const currentStatus = normalizeString(adGroupAd.status)?.toUpperCase();
+    if (currentStatus !== status) {
+        const url =
+            `https://googleads.googleapis.com/${context.apiVersion}/customers/` +
+            `${context.customerId}/adGroupAds:mutate`;
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${context.accessToken}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    operations: [{
+                        update: { resourceName, status },
+                        updateMask: "status",
+                    }],
+                }),
+                signal: AbortSignal.timeout(30_000),
+            });
+        } catch (error) {
+            throw new GoogleAdsAdServiceError(
+                error instanceof Error ? "Unable to connect to Google Ads to update this ad." : "Unable to connect to Google Ads to update this ad.",
+                502,
+            );
+        }
+
+        const responseText = await response.text();
+        let payload: UnknownRecord = {};
+        try {
+            payload = responseText ? asRecord(JSON.parse(responseText)) : {};
+        } catch {
+            throw new GoogleAdsAdServiceError("Google Ads returned an invalid status-update response.", 502);
+        }
+        if (!response.ok) {
+            const providerError = asRecord(payload.error);
+            throw new GoogleAdsAdServiceError(
+                normalizeString(providerError.message) ?? "Google Ads rejected the ad status update.",
+                response.status >= 400 && response.status < 600 ? response.status : 502,
+                payload,
+            );
+        }
+    }
+
+    const verified = await searchGoogleAds<{
+        results?: Array<{ adGroupAd?: UnknownRecord }>;
+    }>(context, query);
+    const verifiedRows = verified.results ?? [];
+    const verifiedStatus = verifiedRows.length === 1
+        ? normalizeString(asRecord(verifiedRows[0]?.adGroupAd).status)?.toUpperCase()
+        : null;
+    if (verifiedStatus !== status) {
+        throw new GoogleAdsAdServiceError(
+            "Google Ads accepted the update request, but the ad status could not yet be verified. Refresh the ad before retrying.",
+            502,
+            { adId: normalizedAdId, requestedStatus: status, verifiedStatus },
+        );
+    }
+
+    return {
+        adId: normalizedAdId,
+        accountId: context.customerId,
+        requestedStatus: status,
+        verifiedStatus: status,
+    };
+}
+
 export type GoogleShareablePreviewResult = {
     assetGroupResourceName: string;
     previewType: "UI_PREVIEW";

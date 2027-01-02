@@ -17183,6 +17183,18 @@ function CampaignBuilder({
     if (autoCreativeGenerationKeyRef.current === generationContextKey) return;
 
     autoCreativeGenerationKeyRef.current = generationContextKey;
+    if (builderDraftStateRef.current) {
+      builderDraftStateRef.current = {
+        ...builderDraftStateRef.current,
+        creative: {
+          ...builderDraftStateRef.current.creative,
+          autoCreativeGenerationKey: generationContextKey,
+        },
+      };
+    }
+    // Persist the request fingerprint before starting the API call. If the user
+    // refreshes mid-generation, the same automatic request is not launched twice.
+    persistBuilderAutosaveNow();
     void generateCampaignCreatives({ textOnly: false });
   }, [
     builderDraftHydrated,
@@ -18478,6 +18490,9 @@ function CampaignBuilder({
         }
         if (typeof creative.autoCreativeGenerationKey === "string") {
           autoCreativeGenerationKeyRef.current = creative.autoCreativeGenerationKey;
+          if (!hasSavedCreative) {
+            setAiCreativeNotice("A previous AI generation request was saved but has no completed result yet. It will not run again automatically; use Generate to retry.");
+          }
         }
       }
 

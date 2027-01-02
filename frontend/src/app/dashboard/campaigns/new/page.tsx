@@ -3013,22 +3013,28 @@ function CampaignEntry({ search }: { search: string }) {
   }, [decisionDraftId, decisionSource, isLoaded, isOnboardingAiDraft, isSignedIn, recordBuilderEvent, start]);
   const [connections, setConnections] = useState<Connections | null>(null);
   const [explicit, setExplicit] = useState<CampaignTemplateProvider[] | null>(null);
+  const [providerSelectionLoaded, setProviderSelectionLoaded] = useState(false);
   const explicitPlatformsStorageKey = decisionDraftId
     ? `adsyntra:campaign-builder:${encodeURIComponent(decisionDraftId)}:selected-providers`
     : "";
   useEffect(() => {
+    setProviderSelectionLoaded(false);
     if (!explicitPlatformsStorageKey) return;
     try {
       const raw = window.localStorage.getItem(explicitPlatformsStorageKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as unknown;
-      if (!Array.isArray(parsed)) return;
-      const providers = parsed.filter((value): value is CampaignTemplateProvider =>
-        value === "googleAds" || value === "metaAds",
-      );
-      if (providers.length) setExplicit(providers);
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          const providers = parsed.filter((value): value is CampaignTemplateProvider =>
+            value === "googleAds" || value === "metaAds",
+          );
+          if (providers.length) setExplicit(providers);
+        }
+      }
     } catch {
       // Ignore malformed or unavailable local provider-selection state.
+    } finally {
+      setProviderSelectionLoaded(true);
     }
   }, [explicitPlatformsStorageKey]);
   const handleExplicitProviderSelection = (providers: CampaignTemplateProvider[]) => {
@@ -3183,7 +3189,7 @@ function CampaignEntry({ search }: { search: string }) {
   }
   if (!start || !connections) return <Alert severity="info">Loading your advertising accounts…</Alert>;
   return (
-    <CampaignBuilder builderStartKey={builderStartKey} start={start} connections={connections} explicit={explicit}
+    <CampaignBuilder builderStartKey={builderStartKey} start={start} connections={connections} explicit={explicit} providerSelectionLoaded={providerSelectionLoaded}
       onSelect={handleExplicitProviderSelection} loadingConnections={loading} connectionError={error} refresh={refresh}
       recordBuilderEvent={recordBuilderEvent} decisionSource={decisionSource}
       decisionDraftId={decisionDraftId} builderPatchHistory={builderPatchHistory} campaignSubmittingRef={campaignSubmittingRef} />
@@ -3266,13 +3272,14 @@ function StarterAlternatives({ start, platform }: {
 }
 
 function CampaignBuilder({
-  start, connections, explicit, onSelect, loadingConnections, connectionError, refresh,
+  start, connections, explicit, providerSelectionLoaded, onSelect, loadingConnections, connectionError, refresh,
   recordBuilderEvent, decisionSource, decisionDraftId, builderPatchHistory, campaignSubmittingRef, builderStartKey
 }: {
   start: Exclude<CampaignStart, { kind: "invalid" | "completed" }> & { normalizedDraft?: NormalizedCampaignDraft };
   decisionDraftId: string;
   connections: Connections;
   explicit: CampaignTemplateProvider[] | null;
+  providerSelectionLoaded: boolean;
   onSelect: (providers: CampaignTemplateProvider[]) => void;
   loadingConnections: boolean;
   connectionError: string;
@@ -17153,7 +17160,7 @@ function CampaignBuilder({
   // The context key prevents duplicate requests when React rerenders or the user
   // navigates away and back during the same browser session.
   useEffect(() => {
-    if (!builderDraftHydrated || step !== 4 || loadingConnections || aiCreativeGenerating || aiCreativeError || selectedPlatforms.length === 0) return;
+    if (!builderDraftHydrated || !providerSelectionLoaded || step !== 4 || loadingConnections || aiCreativeGenerating || aiCreativeError || selectedPlatforms.length === 0) return;
     if (creativeVariations.length > 0 || campaignGeneratedAssets.length > 0 || generatedCapabilityCopies.length > 0 || aiCreativeMeta?.generationId) return;
 
     const generationContextKey = JSON.stringify({
@@ -17175,6 +17182,7 @@ function CampaignBuilder({
     void generateCampaignCreatives({ textOnly: false });
   }, [
     builderDraftHydrated,
+    providerSelectionLoaded,
     step,
     loadingConnections,
     aiCreativeGenerating,
@@ -17972,7 +17980,210 @@ function CampaignBuilder({
       autoCreativeGenerationKey: autoCreativeGenerationKeyRef.current,
     },
   };
-  const builderDraftPersistenceFingerprint = JSON.stringify(builderDraftStateRef.current);
+  const builderDraftPersistenceFingerprint = useMemo(
+    () => JSON.stringify(builderDraftStateRef.current),
+    [
+      campaignName,
+      businessName,
+      websiteUrl,
+      description,
+      objective,
+      draftFieldOverrides,
+      googleCampaignType,
+      googleMarketingObjective,
+      googleEuPoliticalStatus,
+      googleBiddingMode,
+      googlePerformanceGoal,
+      googleBudgetMode,
+      googleDailyBudget,
+      googleCampaignTotalBudget,
+      googleBiddingScope,
+      googleStartDate,
+      googleEndDate,
+      googleGeoTargetResources,
+      googleExcludedGeoTargetResources,
+      googleLocationTargetMode,
+      googleProximityTargets,
+      googleProximityDraft,
+      googleLanguageResources,
+      googleTargetCpa,
+      googleTargetRoas,
+      googleAdGroupUserLists,
+      googleImpressionSharePercent,
+      googleImpressionShareLocation,
+      googleImpressionShareMaxCpc,
+      googleSearchPartners,
+      googleDisplayExpansion,
+      googleHotelCenterId,
+      googleHotelBidStrategy,
+      googleHotelBidCeiling,
+      googleHotelAdGroupName,
+      googleHotelTargetCountry,
+      googleHotelLanguage,
+      googleHotelListingMode,
+      googleHotelPropertyIds,
+      demandGenChannels,
+      googleAppSubtype,
+      googleAppGoalType,
+      googleAppId,
+      googleAppStore,
+      googleAppTargetCost,
+      googleAppTargetRoas,
+      googleAppHeadlines,
+      googleAppDescriptions,
+      googleAdGroupName,
+      googleKeywordLines,
+      googleNegativeKeywordLines,
+      googleKeywordMatchType,
+      googleDefaultCpcBid,
+      googleMerchantCenterId,
+      googleShoppingPriority,
+      googleShoppingFeedLabel,
+      googleShoppingContentLanguage,
+      googleShoppingProductGroupType,
+      googleShoppingProductGroupValue,
+      pmaxFinalUrl,
+      pmaxHeadlines,
+      pmaxLongHeadline,
+      pmaxDescriptions,
+      pmaxBusinessName,
+      pmaxPortraitImageUrl,
+      pmaxYoutubeVideoIds,
+      pmaxLogoUrl,
+      pmaxLandscapeImageUrl,
+      pmaxSquareImageUrl,
+      pmaxSearchThemes,
+      googleCreativeAspectRatio,
+      googleSearchFinalUrl,
+      googleSearchHeadlines,
+      googleSearchDescriptions,
+      googleSearchPath1,
+      googleSearchPath2,
+      googleDisplayFinalUrl,
+      googleDisplayHeadlines,
+      googleDisplayDescriptions,
+      googleDisplayImageUrl,
+      googleDisplaySquareImageUrl,
+      googleDisplayLongHeadline,
+      googleDisplayBusinessName,
+      googleDemandGenFormat,
+      googleDemandGenProductHeadline,
+      googleDemandGenProductLogoUrl,
+      googleDemandGenProductGroupMode,
+      googleDemandGenLogoUrl,
+      googleDemandGenVideoIds,
+      googleDemandGenLandscapeImageResources,
+      googleDemandGenSquareImageResources,
+      googleDemandGenLogoResources,
+      googleDemandGenVideoResources,
+      googleDemandGenCarouselCardResources,
+      googleDemandGenCarouselHeadline,
+      googleDemandGenCarouselDescription,
+      googleDemandGenCarouselCards,
+      metaBuyingType,
+      metaBudgetLevel,
+      metaIsAdsetBudgetSharingEnabled,
+      metaBudgetMode,
+      metaDailyBudget,
+      metaLifetimeBudget,
+      metaStartTime,
+      metaEndTime,
+      metaLocaleResourceIds,
+      metaOptimizationGoal,
+      metaBillingEvent,
+      metaBidStrategy,
+      metaBidAmount,
+      metaMinimumRoas,
+      metaCountries,
+      metaRegionKeys,
+      metaCityKeys,
+      metaZipKeys,
+      metaCityRadius,
+      metaCityDistanceUnit,
+      metaExcludedCountries,
+      metaExcludedRegionKeys,
+      metaExcludedCityKeys,
+      metaExcludedZipKeys,
+      metaExcludedCityRadius,
+      metaExcludedCityDistanceUnit,
+      metaIncludedCountryContexts,
+      metaExcludedCountryContexts,
+      metaAgeMin,
+      metaAgeMax,
+      metaGender,
+      metaSpecialAdCategories,
+      metaPlacementMode,
+      metaPublisherPlatforms,
+      metaFacebookPositions,
+      metaInstagramPositions,
+      metaMessengerPositions,
+      metaAudienceNetworkPositions,
+      metaAudienceInterestIds,
+      metaIncludedCustomAudienceIds,
+      metaExcludedCustomAudienceIds,
+      metaAdSetName,
+      metaPageId,
+      metaUseExistingPagePost,
+      metaExistingPostId,
+      metaInstagramActorId,
+      metaPixelId,
+      metaConversionEvent,
+      metaPrimaryText,
+      metaAdHeadline,
+      metaAdDescription,
+      metaCreativeImageUrl,
+      metaCreativeImageAssetId,
+      metaCreativeVideoAssetId,
+      metaCreativeFormat,
+      metaCarouselCardAssets,
+      metaDestinationType,
+      metaInstantFormId,
+      metaMessagingDestinationId,
+      metaAppId,
+      metaAppStorePlatform,
+      metaAppStoreUrl,
+      metaMessagingType,
+      metaDestinationUrl,
+      metaCallToAction,
+      metaCatalogCreativeEnabled,
+      metaCatalogId,
+      metaProductSetId,
+      metaSelectedSavedAudience,
+      metaSelectedInterestOptions,
+      metaSelectedLocationOptions,
+      metaIncludedLocationLabels,
+      metaExcludedLocationLabels,
+      metaSelectedAiLocationMatches,
+      metaAiLocationApplied,
+      metaAiLocationTargetMode,
+      googleSelectedAiAudienceMatches,
+      metaSelectedAiAudienceMatches,
+      selectedAiGoogleLocationOptions,
+      googleLocationQuery,
+      metaLocationQuery,
+      metaLocationKind,
+      metaLocationTargetMode,
+      aiCreativePrompt,
+      aiCreativeStyle,
+      aiCreativeAspectRatio,
+      aiCreativeTextOnly,
+      aiCreativeGeneratePmaxLogoConcepts,
+      aiCreativeVariationCount,
+      aiCreativeMeta,
+      creativeVariations,
+      campaignGeneratedAssets,
+      campaignAssetErrors,
+      generatedCapabilityCopies,
+      templateAdCopyDrafts,
+      templateTargetingDrafts,
+      appliedCapabilityCopyKeys,
+      creativeBrandIdentity,
+      selectedCreativeId,
+      attachedCreativeAssetIds,
+      savedCampaignAssetIds,
+      campaignAssetAssignments,
+    ],
+  );
 
   useEffect(() => {
     if (!builderDraftHydrated || !builderDraftHydratedRef.current || builderAutosaveRestoringRef.current) return;

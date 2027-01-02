@@ -2843,6 +2843,11 @@ const mergeGoogleCampaigns = (
 
             providerCampaignType:
                 googleProvider?.providerCampaignType ?? null,
+            applicationCampaignId: String(saved._id),
+            providerCreationStatus: googleProvider?.creationStatus ?? "created",
+            providerLastError: googleProvider?.lastError ?? null,
+            providerResources: Array.isArray(googleProvider?.resources) ? googleProvider.resources : [],
+            providerDeliveryStatus: googleProvider?.deliveryStatus ?? "UNKNOWN",
 
             source: "platform",
         };

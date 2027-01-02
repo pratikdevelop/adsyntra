@@ -356,99 +356,14 @@ function TemplateCreativeArtwork({
         </div>
         <div className="relative z-10 mt-auto flex items-center justify-between gap-2 pt-3">
           <span className="inline-flex items-center rounded-full px-3 py-1.5 text-[10px] font-extrabold text-white shadow-sm" style={{ backgroundColor: accent }}>{c.cta}</span>
-          <span
-            className="rounded-full border px-2.5 py-1 text-[9px] font-bold tracking-wide backdrop-blur"
-            style={{
-              borderColor: withAlpha(text, 0.16),
-              backgroundColor: "rgba(255,255,255,0.72)",
-              color: withAlpha(text, 0.78),
-            }}
-          >
-            {compact ? c.aspectRatio : "CREATIVE CONCEPT"}
-          </span>
+          <span className="rounded-full border border-white/70 bg-white/65 px-2.5 py-1 text-[9px] font-bold tracking-wide text-slate-600 backdrop-blur">CREATIVE CONCEPT</span>
         </div>
       </Box>
-      <Box
-        className="flex items-center justify-between gap-3"
-        sx={{
-          px: 1.75,
-          py: 1,
-          bgcolor: "background.paper",
-          borderTop: "1px solid",
-          borderColor: "divider",
-        }}
-      >
-        <Typography variant="caption" fontWeight={750} color="text.secondary">
-          {compact ? c.style : "Visual direction"}
-        </Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right", fontWeight: 600 }}>
-          {compact ? "Click to preview" : `${c.aspectRatio} · ${c.style}`}
-        </Typography>
+      <Box className="flex items-center justify-between gap-3" sx={{ px: 1.75, py: 1.1, bgcolor: "background.paper" }}>
+        <Typography variant="caption" fontWeight={800}>Visual direction</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ textAlign: "right" }}>{c.aspectRatio} · {c.style}</Typography>
       </Box>
     </div>
-  );
-}
-
-function TemplateFinderSteps({ activeStep }: { activeStep: 1 | 2 }) {
-  const steps = [
-    { num: 1, label: "Business details" },
-    { num: 2, label: "Choose template" },
-    { num: 3, label: "Customize & launch" },
-  ] as const;
-  return (
-    <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center" aria-label="Template Finder progress">
-      {steps.map((step, index) => {
-        const done = step.num < activeStep;
-        const current = step.num === activeStep;
-        return (
-          <Stack key={step.num} direction="row" alignItems="center" spacing={0.75}>
-            <Box
-              sx={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 0.75,
-                px: 1.15,
-                py: 0.45,
-                borderRadius: 99,
-                border: "1px solid",
-                borderColor: current ? "primary.main" : done ? "success.main" : "divider",
-                bgcolor: (theme) => current
-                  ? alpha(theme.palette.primary.main, theme.palette.mode === "dark" ? 0.18 : 0.1)
-                  : done
-                    ? alpha(theme.palette.success.main, theme.palette.mode === "dark" ? 0.14 : 0.08)
-                    : "transparent",
-              }}
-            >
-              <Box
-                sx={{
-                  width: 18,
-                  height: 18,
-                  borderRadius: "50%",
-                  display: "grid",
-                  placeItems: "center",
-                  fontSize: 11,
-                  fontWeight: 800,
-                  bgcolor: current ? "primary.main" : done ? "success.main" : "action.selected",
-                  color: current || done ? "#fff" : "text.secondary",
-                }}
-              >
-                {done ? <CheckRoundedIcon sx={{ fontSize: 12 }} /> : step.num}
-              </Box>
-              <Typography
-                variant="caption"
-                fontWeight={current ? 800 : 650}
-                color={current ? "text.primary" : done ? "success.main" : "text.secondary"}
-              >
-                {step.label}
-              </Typography>
-            </Box>
-            {index < steps.length - 1 && (
-              <Box sx={{ width: 12, height: 1, bgcolor: "divider", display: { xs: "none", sm: "block" } }} />
-            )}
-          </Stack>
-        );
-      })}
-    </Stack>
   );
 }
 
@@ -2808,100 +2723,6 @@ export default function CampaignTemplatePickerPage() {
             </Box>
           </Box>
 
-          <Stack direction={{ xs: "column", md: "row" }} alignItems={{ xs: "stretch", md: "center" }} justifyContent="space-between" spacing={1}>
-            <Box sx={{ flex: 1 }}>
-              <AiProcessingDisclosure compact />
-            </Box>
-            {decisionHistory.length > 0 && (
-              <Button
-                size="small"
-                variant="outlined"
-                color="inherit"
-                onClick={() => setShowRecentActivity((current) => !current)}
-                endIcon={(
-                  <ExpandMoreRoundedIcon
-                    fontSize="small"
-                    sx={{ transform: showRecentActivity ? "rotate(180deg)" : "rotate(0deg)", transition: "transform .2s ease" }}
-                  />
-                )}
-                sx={{
-                  alignSelf: { xs: "flex-start", md: "center" },
-                  borderColor: "divider",
-                  bgcolor: "background.paper",
-                  textTransform: "none",
-                  fontWeight: 700,
-                  borderRadius: 2,
-                  flexShrink: 0,
-                }}
-              >
-                Recent activity ({decisionHistory.length})
-              </Button>
-            )}
-          </Stack>
-
-          <Collapse in={showRecentActivity && decisionHistory.length > 0}>
-            <Box
-              sx={{
-                p: 1.5,
-                borderRadius: 2.5,
-                border: "1px solid",
-                borderColor: "divider",
-                bgcolor: "background.paper",
-              }}
-            >
-              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1 }}>
-                <Typography variant="subtitle2" fontWeight={850}>
-                  Recent template finder activity
-                </Typography>
-                <Chip size="small" variant="outlined" label={`Last ${Math.min(decisionHistory.length, 5)} of ${decisionHistory.length}`} />
-              </Stack>
-              <Stack spacing={0.75}>
-                {decisionHistory.slice(-5).reverse().map((event, index) => {
-                  const eventType = typeof event.eventType === "string" ? event.eventType : "EVENT";
-                  const fieldPath = typeof event.fieldPath === "string" ? event.fieldPath : "";
-                  const stepId = typeof event.stepId === "string" ? event.stepId.replace(/_/g, " ") : "";
-                  const createdAt = event.createdAt instanceof Date
-                    ? event.createdAt.toLocaleString()
-                    : typeof event.createdAt === "string"
-                      ? new Date(event.createdAt).toLocaleString()
-                      : "";
-                  const labels: Record<string, string> = {
-                    FUNNEL_STEP_STARTED: "Started",
-                    FUNNEL_STEP_COMPLETED: "Completed",
-                    FUNNEL_STEP_ABANDONED: "Step abandoned",
-                    SUGGESTION_SHOWN: "AI suggestion shown",
-                    SUGGESTION_ACCEPTED: "Suggestion accepted",
-                    SUGGESTION_EDITED: "Suggestion edited",
-                    SUGGESTION_REJECTED: "Suggestion rejected",
-                    SUGGESTION_DISMISSED: "Suggestion dismissed",
-                    DRAFT_CREATED: "Template draft created",
-                    DRAFT_REVISED: "Template draft revised",
-                    DRAFT_HANDED_OFF: "Template handed to Campaign Builder",
-                  };
-                  return (
-                    <Box key={String(event.eventId ?? index)} sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1 }}>
-                      <Box sx={{ minWidth: 0 }}>
-                        <Typography variant="body2" fontWeight={700}>
-                          {labels[eventType] ?? eventType.replace(/_/g, " ")}
-                          {stepId ? ` · ${stepId}` : ""}
-                        </Typography>
-                        {fieldPath && (
-                          <Typography variant="caption" color="text.secondary">
-                            {fieldPath}
-                          </Typography>
-                        )}
-                      </Box>
-                      {createdAt && (
-                        <Typography variant="caption" color="text.secondary" sx={{ flexShrink: 0 }}>
-                          {createdAt}
-                        </Typography>
-                      )}
-                    </Box>
-                  );
-                })}
-              </Stack>
-            </Box>
-          </Collapse>
 
           <Box
             sx={{

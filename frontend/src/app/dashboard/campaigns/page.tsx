@@ -1423,147 +1423,221 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
           pb: 5,
         }}
       >
-        {/* Header */}
+        {/* Campaign command header */}
         <Box
+          component="header"
           sx={{
             ...reveal(0),
-            display: "flex",
-            flexDirection: { xs: "column", lg: "row" },
-            alignItems: { lg: "flex-end" },
-            justifyContent: "space-between",
-            gap: 2,
+            position: "relative",
+            isolation: "isolate",
+            overflow: "hidden",
+            borderRadius: 3,
+            px: { xs: 2.25, sm: 3, lg: 3.5 },
+            py: { xs: 2.5, sm: 3, lg: 3.5 },
+            color: "#FFFFFF",
+            background:
+              "linear-gradient(118deg, #111827 0%, #25245F 52%, #4338CA 100%)",
+            boxShadow: "0 16px 36px rgba(49,46,129,.16)",
+            "&::before": {
+              content: '""',
+              position: "absolute",
+              zIndex: -1,
+              width: 290,
+              height: 290,
+              right: { xs: -130, sm: 60 },
+              top: -190,
+              borderRadius: "50%",
+              border: "1px solid rgba(255,255,255,.13)",
+              boxShadow:
+                "0 0 0 34px rgba(255,255,255,.035), 0 0 0 72px rgba(255,255,255,.025)",
+            },
+            "&::after": {
+              content: '""',
+              position: "absolute",
+              zIndex: -1,
+              width: 190,
+              height: 190,
+              right: { xs: 20, sm: 250 },
+              bottom: -150,
+              borderRadius: "50%",
+              bgcolor: "rgba(129,140,248,.12)",
+              filter: "blur(2px)",
+            },
           }}
         >
-          <Box sx={{ minWidth: 0 }}>
-            <Typography
-              component="h1"
-              sx={{
-                fontSize: { xs: 20, sm: 24 },
-                fontWeight: 700,
-                letterSpacing: "-0.02em",
-                color: "text.primary",
-              }}
-            >
-              {pageTitle}
-            </Typography>
-            <Typography
-              sx={{
-                mt: 0.5,
-                maxWidth: 560,
-                fontSize: 14,
-                color: "text.secondary",
-                lineHeight: 1.6,
-              }}
-            >
-              {pageDescription}
-            </Typography>
-            <Box
-              sx={{
-                mt: 1.5,
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 1,
-              }}
-            >
+          <Box
+            sx={{
+              position: "relative",
+              zIndex: 1,
+              display: "flex",
+              flexDirection: { xs: "column", lg: "row" },
+              alignItems: { xs: "stretch", lg: "center" },
+              justifyContent: "space-between",
+              gap: 2.5,
+            }}
+          >
+            <Box sx={{ minWidth: 0 }}>
               <Box
-                component="span"
                 sx={{
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 0.75,
-                  px: 1,
-                  py: 0.25,
+                  mb: 1.25,
+                  px: 1.1,
+                  py: 0.55,
+                  border: "1px solid rgba(255,255,255,.2)",
                   borderRadius: 999,
-                  bgcolor: stats.connectedCount > 0 ? "#ECFDF5" : "#F1F5F9",
-                  color: stats.connectedCount > 0 ? "#047857" : "#475569",
-                  fontSize: 11,
-                  fontWeight: 700,
+                  bgcolor: "rgba(255,255,255,.09)",
+                  color: "#C7D2FE",
+                  fontSize: 10,
+                  fontWeight: 800,
+                  letterSpacing: ".11em",
+                  textTransform: "uppercase",
                 }}
+              >
+                <InsightsRoundedIcon sx={{ fontSize: 14 }} />
+                Campaign command center
+              </Box>
+              <Typography
+                component="h1"
+                sx={{
+                  fontSize: { xs: 25, sm: 29, lg: 32 },
+                  fontWeight: 800,
+                  letterSpacing: "-.035em",
+                  lineHeight: 1.12,
+                  color: "#FFFFFF",
+                }}
+              >
+                {pageTitle}
+              </Typography>
+              <Typography
+                sx={{
+                  mt: 0.9,
+                  maxWidth: 590,
+                  fontSize: { xs: 12.5, sm: 13.5 },
+                  color: "rgba(255,255,255,.74)",
+                  lineHeight: 1.65,
+                }}
+              >
+                {pageDescription}
+              </Typography>
+              <Stack
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{ mt: 2, flexWrap: "wrap", alignItems: "center" }}
               >
                 <Box
                   component="span"
                   sx={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: "50%",
-                    bgcolor: stats.connectedCount > 0 ? "#10B981" : "#94A3B8",
-                  }}
-                />
-                {stats.connectedCount}/2 providers connected
-              </Box>
-              <Box
-                component="span"
-                sx={{
-                  px: 1,
-                  py: 0.25,
-                  borderRadius: 999,
-                  border: "1px solid #E2E8F0",
-                  bgcolor: "#FFFFFF",
-                  fontSize: 11,
-                  fontWeight: 500,
-                  color: "text.secondary",
-                }}
-              >
-                {stats.total} campaign{stats.total === 1 ? "" : "s"}
-              </Box>
-            </Box>
-          </Box>
-
-          <Stack
-            direction="row"
-            spacing={1}
-            useFlexGap
-            sx={{ flexWrap: "wrap", flexShrink: 0 }}
-          >
-            <Tooltip title="Refresh campaigns" arrow>
-              <span>
-                <IconButton
-                  onClick={handleRefresh}
-                  disabled={refreshing}
-                  aria-label="Refresh campaigns"
-                  sx={{
-                    border: "1px solid #E2E8F0",
-                    borderRadius: 1.5,
-                    width: 40,
-                    height: 40,
-                    color: "text.secondary",
-                    transition: "background-color .15s, border-color .15s",
-                    "&:hover": { bgcolor: "#F8FAFC", borderColor: "#CBD5E1" },
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 0.8,
+                    px: 1.15,
+                    py: 0.65,
+                    borderRadius: 999,
+                    border: "1px solid rgba(167,243,208,.22)",
+                    bgcolor: "rgba(16,185,129,.13)",
+                    color: "#D1FAE5",
+                    fontSize: 11,
+                    fontWeight: 700,
                   }}
                 >
-                  <RefreshRoundedIcon
-                    fontSize="small"
+                  <Box
+                    component="span"
                     sx={{
-                      animation: refreshing ? "csSpin 1s linear infinite" : "none",
+                      width: 7,
+                      height: 7,
+                      borderRadius: "50%",
+                      bgcolor: stats.connectedCount > 0 ? "#34D399" : "#A1A1AA",
+                      boxShadow:
+                        stats.connectedCount > 0
+                          ? "0 0 0 3px rgba(52,211,153,.14)"
+                          : "none",
                     }}
                   />
-                </IconButton>
-              </span>
-            </Tooltip>
-            <Button
-              component={Link}
-              href="/dashboard/campaigns/start"
-              variant="contained"
-              disableElevation
-              startIcon={<AddRoundedIcon sx={{ fontSize: 18 }} />}
-              sx={{
-                textTransform: "none",
-                fontWeight: 600,
-                fontSize: 13,
-                borderRadius: 1.5,
-                bgcolor: "#4F46E5",
-                boxShadow: "0 1px 2px rgba(15,23,42,.08)",
-                whiteSpace: "nowrap",
-                "&:hover": {
-                  bgcolor: "#4338CA",
-                  boxShadow: "0 2px 8px rgba(79,70,229,.25)",
-                },
-              }}
+                  {stats.connectedCount}/2 providers connected
+                </Box>
+                <Box
+                  component="span"
+                  sx={{
+                    px: 1.15,
+                    py: 0.65,
+                    borderRadius: 999,
+                    border: "1px solid rgba(255,255,255,.16)",
+                    bgcolor: "rgba(255,255,255,.08)",
+                    color: "rgba(255,255,255,.86)",
+                    fontSize: 11,
+                    fontWeight: 600,
+                  }}
+                >
+                  {stats.total} campaign{stats.total === 1 ? "" : "s"} in workspace
+                </Box>
+              </Stack>
+            </Box>
+
+            <Stack
+              direction={{ xs: "row", sm: "row" }}
+              spacing={1}
+              useFlexGap
+              sx={{ flexWrap: "wrap", flexShrink: 0 }}
             >
-              Create campaign
-            </Button>
-          </Stack>
+              <Tooltip title="Refresh campaigns" arrow>
+                <span>
+                  <IconButton
+                    onClick={handleRefresh}
+                    disabled={refreshing}
+                    aria-label="Refresh campaigns"
+                    sx={{
+                      width: 44,
+                      height: 44,
+                      color: "#FFFFFF",
+                      border: "1px solid rgba(255,255,255,.2)",
+                      borderRadius: 1.75,
+                      bgcolor: "rgba(255,255,255,.09)",
+                      "&:hover": {
+                        bgcolor: "rgba(255,255,255,.16)",
+                        borderColor: "rgba(255,255,255,.34)",
+                      },
+                      "&.Mui-disabled": { color: "rgba(255,255,255,.45)" },
+                    }}
+                  >
+                    <RefreshRoundedIcon
+                      fontSize="small"
+                      sx={{
+                        animation: refreshing ? "csSpin 1s linear infinite" : "none",
+                      }}
+                    />
+                  </IconButton>
+                </span>
+              </Tooltip>
+              <Button
+                component={Link}
+                href="/dashboard/campaigns/start"
+                variant="contained"
+                disableElevation
+                startIcon={<AddRoundedIcon sx={{ fontSize: 18 }} />}
+                sx={{
+                  minHeight: 44,
+                  px: 2,
+                  textTransform: "none",
+                  fontWeight: 750,
+                  fontSize: 13,
+                  borderRadius: 1.75,
+                  color: "#312E81",
+                  bgcolor: "#FFFFFF",
+                  boxShadow: "0 5px 14px rgba(15,23,42,.16)",
+                  whiteSpace: "nowrap",
+                  "&:hover": {
+                    bgcolor: "#EEF2FF",
+                    boxShadow: "0 7px 18px rgba(15,23,42,.2)",
+                  },
+                }}
+              >
+                Create campaign
+              </Button>
+            </Stack>
+          </Box>
         </Box>
 
         {/* KPI strip — 6 cards incl. impressions + clicks */}
@@ -1836,9 +1910,24 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                     },
                   }}
                 >
-                  <ToggleButton value="all">All</ToggleButton>
-                  <ToggleButton value="googleAds">Google</ToggleButton>
-                  <ToggleButton value="metaAds">Meta</ToggleButton>
+                  <ToggleButton value="all">
+                    <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.65 }}>
+                      <Icon.Layers />
+                      All
+                    </Box>
+                  </ToggleButton>
+                  <ToggleButton value="googleAds">
+                    <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.65 }}>
+                      <Icon.Google />
+                      Google
+                    </Box>
+                  </ToggleButton>
+                  <ToggleButton value="metaAds">
+                    <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: 0.65 }}>
+                      <Icon.Meta />
+                      Meta
+                    </Box>
+                  </ToggleButton>
                 </ToggleButtonGroup>
 
                 <Box sx={{ ml: "auto", display: "flex", alignItems: "center", gap: 1.5 }}>

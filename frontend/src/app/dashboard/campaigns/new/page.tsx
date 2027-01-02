@@ -3294,6 +3294,7 @@ function CampaignBuilder({
   const builderDraftHydratedRef = useRef(false);
   const builderDraftUserInteractedRef = useRef(false);
   const [builderDraftHydrated, setBuilderDraftHydrated] = useState(false);
+  const activeBuilderDraftIdRef = useRef("");
   const pendingBuilderAutosaveRef = useRef<ReturnType<typeof JSON.parse> | null>(null);
   const [builderAutosaveState, setBuilderAutosaveState] = useState<"idle" | "saved" | "restored">("idle");
   const [showBuilderPatchHistory, setShowBuilderPatchHistory] = useState(false);
@@ -17747,6 +17748,501 @@ function CampaignBuilder({
       setGoogleMerchantRegistrationLoading(false);
     }
   };
+
+  builderDraftStateRef.current = {
+    version: 1,
+    form: {
+      campaignName,
+      businessName,
+      websiteUrl,
+      description,
+      objective,
+      draftFieldOverrides,
+      googleCampaignType,
+      googleMarketingObjective,
+      googleEuPoliticalStatus,
+      googleBiddingMode,
+      googlePerformanceGoal,
+      googleBudgetMode,
+      googleDailyBudget,
+      googleCampaignTotalBudget,
+      googleBiddingScope,
+      googleStartDate,
+      googleEndDate,
+      googleGeoTargetResources,
+      googleExcludedGeoTargetResources,
+      googleLocationTargetMode,
+      googleProximityTargets,
+      googleProximityDraft,
+      googleLanguageResources,
+      googleTargetCpa,
+      googleTargetRoas,
+      googleAdGroupUserLists,
+      googleImpressionSharePercent,
+      googleImpressionShareLocation,
+      googleImpressionShareMaxCpc,
+      googleSearchPartners,
+      googleDisplayExpansion,
+      googleHotelCenterId,
+      googleHotelBidStrategy,
+      googleHotelBidCeiling,
+      googleHotelAdGroupName,
+      googleHotelTargetCountry,
+      googleHotelLanguage,
+      googleHotelListingMode,
+      googleHotelPropertyIds,
+      demandGenChannels,
+      googleAppSubtype,
+      googleAppGoalType,
+      googleAppId,
+      googleAppStore,
+      googleAppTargetCost,
+      googleAppTargetRoas,
+      googleAppHeadlines,
+      googleAppDescriptions,
+      googleAdGroupName,
+      googleKeywordLines,
+      googleNegativeKeywordLines,
+      googleKeywordMatchType,
+      googleDefaultCpcBid,
+      googleMerchantCenterId,
+      googleShoppingPriority,
+      googleShoppingFeedLabel,
+      googleShoppingContentLanguage,
+      googleShoppingProductGroupType,
+      googleShoppingProductGroupValue,
+      pmaxFinalUrl,
+      pmaxHeadlines,
+      pmaxLongHeadline,
+      pmaxDescriptions,
+      pmaxBusinessName,
+      pmaxPortraitImageUrl,
+      pmaxYoutubeVideoIds,
+      pmaxLogoUrl,
+      pmaxLandscapeImageUrl,
+      pmaxSquareImageUrl,
+      pmaxSearchThemes,
+      googleCreativeAspectRatio,
+      googleSearchFinalUrl,
+      googleSearchHeadlines,
+      googleSearchDescriptions,
+      googleSearchPath1,
+      googleSearchPath2,
+      googleDisplayFinalUrl,
+      googleDisplayHeadlines,
+      googleDisplayDescriptions,
+      googleDisplayImageUrl,
+      googleDisplaySquareImageUrl,
+      googleDisplayLongHeadline,
+      googleDisplayBusinessName,
+      googleDemandGenFormat,
+      googleDemandGenProductHeadline,
+      googleDemandGenProductLogoUrl,
+      googleDemandGenProductGroupMode,
+      googleDemandGenLogoUrl,
+      googleDemandGenVideoIds,
+      googleDemandGenLandscapeImageResources,
+      googleDemandGenSquareImageResources,
+      googleDemandGenLogoResources,
+      googleDemandGenVideoResources,
+      googleDemandGenCarouselCardResources,
+      googleDemandGenCarouselHeadline,
+      googleDemandGenCarouselDescription,
+      googleDemandGenCarouselCards,
+      metaBuyingType,
+      metaBudgetLevel,
+      metaIsAdsetBudgetSharingEnabled,
+      metaBudgetMode,
+      metaDailyBudget,
+      metaLifetimeBudget,
+      metaStartTime,
+      metaEndTime,
+      metaLocaleResourceIds,
+      metaOptimizationGoal,
+      metaBillingEvent,
+      metaBidStrategy,
+      metaBidAmount,
+      metaMinimumRoas,
+      metaCountries,
+      metaRegionKeys,
+      metaCityKeys,
+      metaZipKeys,
+      metaCityRadius,
+      metaCityDistanceUnit,
+      metaExcludedCountries,
+      metaExcludedRegionKeys,
+      metaExcludedCityKeys,
+      metaExcludedZipKeys,
+      metaExcludedCityRadius,
+      metaExcludedCityDistanceUnit,
+      metaIncludedCountryContexts,
+      metaExcludedCountryContexts,
+      metaAgeMin,
+      metaAgeMax,
+      metaGender,
+      metaSpecialAdCategories,
+      metaPlacementMode,
+      metaPublisherPlatforms,
+      metaFacebookPositions,
+      metaInstagramPositions,
+      metaMessengerPositions,
+      metaAudienceNetworkPositions,
+      metaAudienceInterestIds,
+      metaIncludedCustomAudienceIds,
+      metaExcludedCustomAudienceIds,
+      metaAdSetName,
+      metaPageId,
+      metaUseExistingPagePost,
+      metaExistingPostId,
+      metaInstagramActorId,
+      metaPixelId,
+      metaConversionEvent,
+      metaPrimaryText,
+      metaAdHeadline,
+      metaAdDescription,
+      metaCreativeImageUrl,
+      metaCreativeImageAssetId,
+      metaCreativeVideoAssetId,
+      metaCreativeFormat,
+      metaCarouselCardAssets,
+      metaDestinationType,
+      metaInstantFormId,
+      metaMessagingDestinationId,
+      metaAppId,
+      metaAppStorePlatform,
+      metaAppStoreUrl,
+      metaMessagingType,
+      metaDestinationUrl,
+      metaCallToAction,
+      metaCatalogCreativeEnabled,
+      metaCatalogId,
+      metaProductSetId,
+      metaSelectedSavedAudience,
+      metaSelectedInterestOptions,
+      metaSelectedLocationOptions,
+      metaIncludedLocationLabels,
+      metaExcludedLocationLabels,
+      metaSelectedAiLocationMatches,
+      metaAiLocationApplied,
+      metaAiLocationTargetMode,
+      googleSelectedAiAudienceMatches,
+      metaSelectedAiAudienceMatches,
+      selectedAiGoogleLocationOptions,
+      googleLocationQuery,
+      metaLocationQuery,
+      metaLocationKind,
+      metaLocationTargetMode,
+    },
+    creative: {
+      aiCreativePrompt,
+      aiCreativeStyle,
+      aiCreativeAspectRatio,
+      aiCreativeTextOnly,
+      aiCreativeGeneratePmaxLogoConcepts,
+      aiCreativeVariationCount,
+      aiCreativeMeta,
+      creativeVariations,
+      campaignGeneratedAssets,
+      campaignAssetErrors,
+      generatedCapabilityCopies,
+      templateAdCopyDrafts,
+      templateTargetingDrafts,
+      appliedCapabilityCopyKeys,
+      creativeBrandIdentity,
+      selectedCreativeId,
+      attachedCreativeAssetIds,
+      savedCampaignAssetIds,
+      campaignAssetAssignments,
+      autoCreativeGenerationKey: autoCreativeGenerationKeyRef.current,
+    },
+  };
+
+  useEffect(() => {
+    if (!decisionDraftId) {
+      builderDraftHydratedRef.current = false;
+      setBuilderDraftHydrated(false);
+      return;
+    }
+
+    let active = true;
+    const previousDraftId = activeBuilderDraftIdRef.current;
+    if (previousDraftId && previousDraftId !== decisionDraftId) {
+      builderDraftUserInteractedRef.current = false;
+      builderControlsByStepRef.current = {};
+    }
+    activeBuilderDraftIdRef.current = decisionDraftId;
+    builderDraftHydratedRef.current = false;
+    setBuilderDraftHydrated(false);
+
+    void loadAiCreationDraft<CampaignBuilderStoredDraft>(
+      createCampaignBuilderDraftPersistenceKey(decisionDraftId),
+    ).then((saved) => {
+      if (!active) return;
+      if (
+        saved?.version === 1
+        && saved.form
+        && typeof saved.form === "object"
+        && saved.creative
+        && typeof saved.creative === "object"
+        && !builderDraftUserInteractedRef.current
+      ) {
+        const restoreStoredValue = <T,>(
+          values: Record<string, unknown>,
+          key: string,
+          setter: Dispatch<SetStateAction<T>>,
+        ) => {
+          if (Object.prototype.hasOwnProperty.call(values, key)) {
+            setter(values[key] as T);
+          }
+        };
+        const form = saved.form;
+        const creative = saved.creative;
+        restoreStoredValue(form, "campaignName", setCampaignName);
+        restoreStoredValue(form, "businessName", setBusinessName);
+        restoreStoredValue(form, "websiteUrl", setWebsiteUrl);
+        restoreStoredValue(form, "description", setDescription);
+        restoreStoredValue(form, "objective", setObjective);
+        restoreStoredValue(form, "draftFieldOverrides", setDraftFieldOverrides);
+        restoreStoredValue(form, "googleCampaignType", setGoogleCampaignType);
+        restoreStoredValue(form, "googleMarketingObjective", setGoogleMarketingObjective);
+        restoreStoredValue(form, "googleEuPoliticalStatus", setGoogleEuPoliticalStatus);
+        restoreStoredValue(form, "googleBiddingMode", setGoogleBiddingMode);
+        restoreStoredValue(form, "googlePerformanceGoal", setGooglePerformanceGoal);
+        restoreStoredValue(form, "googleBudgetMode", setGoogleBudgetMode);
+        restoreStoredValue(form, "googleDailyBudget", setGoogleDailyBudget);
+        restoreStoredValue(form, "googleCampaignTotalBudget", setGoogleCampaignTotalBudget);
+        restoreStoredValue(form, "googleBiddingScope", setGoogleBiddingScope);
+        restoreStoredValue(form, "googleStartDate", setGoogleStartDate);
+        restoreStoredValue(form, "googleEndDate", setGoogleEndDate);
+        restoreStoredValue(form, "googleGeoTargetResources", setGoogleGeoTargetResources);
+        restoreStoredValue(form, "googleExcludedGeoTargetResources", setGoogleExcludedGeoTargetResources);
+        restoreStoredValue(form, "googleLocationTargetMode", setGoogleLocationTargetMode);
+        restoreStoredValue(form, "googleProximityTargets", setGoogleProximityTargets);
+        restoreStoredValue(form, "googleProximityDraft", setGoogleProximityDraft);
+        restoreStoredValue(form, "googleLanguageResources", setGoogleLanguageResources);
+        restoreStoredValue(form, "googleTargetCpa", setGoogleTargetCpa);
+        restoreStoredValue(form, "googleTargetRoas", setGoogleTargetRoas);
+        restoreStoredValue(form, "googleAdGroupUserLists", setGoogleAdGroupUserLists);
+        restoreStoredValue(form, "googleImpressionSharePercent", setGoogleImpressionSharePercent);
+        restoreStoredValue(form, "googleImpressionShareLocation", setGoogleImpressionShareLocation);
+        restoreStoredValue(form, "googleImpressionShareMaxCpc", setGoogleImpressionShareMaxCpc);
+        restoreStoredValue(form, "googleSearchPartners", setGoogleSearchPartners);
+        restoreStoredValue(form, "googleDisplayExpansion", setGoogleDisplayExpansion);
+        restoreStoredValue(form, "googleHotelCenterId", setGoogleHotelCenterId);
+        restoreStoredValue(form, "googleHotelBidStrategy", setGoogleHotelBidStrategy);
+        restoreStoredValue(form, "googleHotelBidCeiling", setGoogleHotelBidCeiling);
+        restoreStoredValue(form, "googleHotelAdGroupName", setGoogleHotelAdGroupName);
+        restoreStoredValue(form, "googleHotelTargetCountry", setGoogleHotelTargetCountry);
+        restoreStoredValue(form, "googleHotelLanguage", setGoogleHotelLanguage);
+        restoreStoredValue(form, "googleHotelListingMode", setGoogleHotelListingMode);
+        restoreStoredValue(form, "googleHotelPropertyIds", setGoogleHotelPropertyIds);
+        restoreStoredValue(form, "demandGenChannels", setDemandGenChannels);
+        restoreStoredValue(form, "googleAppSubtype", setGoogleAppSubtype);
+        restoreStoredValue(form, "googleAppGoalType", setGoogleAppGoalType);
+        restoreStoredValue(form, "googleAppId", setGoogleAppId);
+        restoreStoredValue(form, "googleAppStore", setGoogleAppStore);
+        restoreStoredValue(form, "googleAppTargetCost", setGoogleAppTargetCost);
+        restoreStoredValue(form, "googleAppTargetRoas", setGoogleAppTargetRoas);
+        restoreStoredValue(form, "googleAppHeadlines", setGoogleAppHeadlines);
+        restoreStoredValue(form, "googleAppDescriptions", setGoogleAppDescriptions);
+        restoreStoredValue(form, "googleAdGroupName", setGoogleAdGroupName);
+        restoreStoredValue(form, "googleKeywordLines", setGoogleKeywordLines);
+        restoreStoredValue(form, "googleNegativeKeywordLines", setGoogleNegativeKeywordLines);
+        restoreStoredValue(form, "googleKeywordMatchType", setGoogleKeywordMatchType);
+        restoreStoredValue(form, "googleDefaultCpcBid", setGoogleDefaultCpcBid);
+        restoreStoredValue(form, "googleMerchantCenterId", setGoogleMerchantCenterId);
+        restoreStoredValue(form, "googleShoppingPriority", setGoogleShoppingPriority);
+        restoreStoredValue(form, "googleShoppingFeedLabel", setGoogleShoppingFeedLabel);
+        restoreStoredValue(form, "googleShoppingContentLanguage", setGoogleShoppingContentLanguage);
+        restoreStoredValue(form, "googleShoppingProductGroupType", setGoogleShoppingProductGroupType);
+        restoreStoredValue(form, "googleShoppingProductGroupValue", setGoogleShoppingProductGroupValue);
+        restoreStoredValue(form, "pmaxFinalUrl", setPmaxFinalUrl);
+        restoreStoredValue(form, "pmaxHeadlines", setPmaxHeadlines);
+        restoreStoredValue(form, "pmaxLongHeadline", setPmaxLongHeadline);
+        restoreStoredValue(form, "pmaxDescriptions", setPmaxDescriptions);
+        restoreStoredValue(form, "pmaxBusinessName", setPmaxBusinessName);
+        restoreStoredValue(form, "pmaxPortraitImageUrl", setPmaxPortraitImageUrl);
+        restoreStoredValue(form, "pmaxYoutubeVideoIds", setPmaxYoutubeVideoIds);
+        restoreStoredValue(form, "pmaxLogoUrl", setPmaxLogoUrl);
+        restoreStoredValue(form, "pmaxLandscapeImageUrl", setPmaxLandscapeImageUrl);
+        restoreStoredValue(form, "pmaxSquareImageUrl", setPmaxSquareImageUrl);
+        restoreStoredValue(form, "pmaxSearchThemes", setPmaxSearchThemes);
+        restoreStoredValue(form, "googleCreativeAspectRatio", setGoogleCreativeAspectRatio);
+        restoreStoredValue(form, "googleSearchFinalUrl", setGoogleSearchFinalUrl);
+        restoreStoredValue(form, "googleSearchHeadlines", setGoogleSearchHeadlines);
+        restoreStoredValue(form, "googleSearchDescriptions", setGoogleSearchDescriptions);
+        restoreStoredValue(form, "googleSearchPath1", setGoogleSearchPath1);
+        restoreStoredValue(form, "googleSearchPath2", setGoogleSearchPath2);
+        restoreStoredValue(form, "googleDisplayFinalUrl", setGoogleDisplayFinalUrl);
+        restoreStoredValue(form, "googleDisplayHeadlines", setGoogleDisplayHeadlines);
+        restoreStoredValue(form, "googleDisplayDescriptions", setGoogleDisplayDescriptions);
+        restoreStoredValue(form, "googleDisplayImageUrl", setGoogleDisplayImageUrl);
+        restoreStoredValue(form, "googleDisplaySquareImageUrl", setGoogleDisplaySquareImageUrl);
+        restoreStoredValue(form, "googleDisplayLongHeadline", setGoogleDisplayLongHeadline);
+        restoreStoredValue(form, "googleDisplayBusinessName", setGoogleDisplayBusinessName);
+        restoreStoredValue(form, "googleDemandGenFormat", setGoogleDemandGenFormat);
+        restoreStoredValue(form, "googleDemandGenProductHeadline", setGoogleDemandGenProductHeadline);
+        restoreStoredValue(form, "googleDemandGenProductLogoUrl", setGoogleDemandGenProductLogoUrl);
+        restoreStoredValue(form, "googleDemandGenProductGroupMode", setGoogleDemandGenProductGroupMode);
+        restoreStoredValue(form, "googleDemandGenLogoUrl", setGoogleDemandGenLogoUrl);
+        restoreStoredValue(form, "googleDemandGenVideoIds", setGoogleDemandGenVideoIds);
+        restoreStoredValue(form, "googleDemandGenLandscapeImageResources", setGoogleDemandGenLandscapeImageResources);
+        restoreStoredValue(form, "googleDemandGenSquareImageResources", setGoogleDemandGenSquareImageResources);
+        restoreStoredValue(form, "googleDemandGenLogoResources", setGoogleDemandGenLogoResources);
+        restoreStoredValue(form, "googleDemandGenVideoResources", setGoogleDemandGenVideoResources);
+        restoreStoredValue(form, "googleDemandGenCarouselCardResources", setGoogleDemandGenCarouselCardResources);
+        restoreStoredValue(form, "googleDemandGenCarouselHeadline", setGoogleDemandGenCarouselHeadline);
+        restoreStoredValue(form, "googleDemandGenCarouselDescription", setGoogleDemandGenCarouselDescription);
+        restoreStoredValue(form, "googleDemandGenCarouselCards", setGoogleDemandGenCarouselCards);
+        restoreStoredValue(form, "metaBuyingType", setMetaBuyingType);
+        restoreStoredValue(form, "metaBudgetLevel", setMetaBudgetLevel);
+        restoreStoredValue(form, "metaIsAdsetBudgetSharingEnabled", setMetaIsAdsetBudgetSharingEnabled);
+        restoreStoredValue(form, "metaBudgetMode", setMetaBudgetMode);
+        restoreStoredValue(form, "metaDailyBudget", setMetaDailyBudget);
+        restoreStoredValue(form, "metaLifetimeBudget", setMetaLifetimeBudget);
+        restoreStoredValue(form, "metaStartTime", setMetaStartTime);
+        restoreStoredValue(form, "metaEndTime", setMetaEndTime);
+        restoreStoredValue(form, "metaLocaleResourceIds", setMetaLocaleResourceIds);
+        restoreStoredValue(form, "metaOptimizationGoal", setMetaOptimizationGoal);
+        restoreStoredValue(form, "metaBillingEvent", setMetaBillingEvent);
+        restoreStoredValue(form, "metaBidStrategy", setMetaBidStrategy);
+        restoreStoredValue(form, "metaBidAmount", setMetaBidAmount);
+        restoreStoredValue(form, "metaMinimumRoas", setMetaMinimumRoas);
+        restoreStoredValue(form, "metaCountries", setMetaCountries);
+        restoreStoredValue(form, "metaRegionKeys", setMetaRegionKeys);
+        restoreStoredValue(form, "metaCityKeys", setMetaCityKeys);
+        restoreStoredValue(form, "metaZipKeys", setMetaZipKeys);
+        restoreStoredValue(form, "metaCityRadius", setMetaCityRadius);
+        restoreStoredValue(form, "metaCityDistanceUnit", setMetaCityDistanceUnit);
+        restoreStoredValue(form, "metaExcludedCountries", setMetaExcludedCountries);
+        restoreStoredValue(form, "metaExcludedRegionKeys", setMetaExcludedRegionKeys);
+        restoreStoredValue(form, "metaExcludedCityKeys", setMetaExcludedCityKeys);
+        restoreStoredValue(form, "metaExcludedZipKeys", setMetaExcludedZipKeys);
+        restoreStoredValue(form, "metaExcludedCityRadius", setMetaExcludedCityRadius);
+        restoreStoredValue(form, "metaExcludedCityDistanceUnit", setMetaExcludedCityDistanceUnit);
+        restoreStoredValue(form, "metaIncludedCountryContexts", setMetaIncludedCountryContexts);
+        restoreStoredValue(form, "metaExcludedCountryContexts", setMetaExcludedCountryContexts);
+        restoreStoredValue(form, "metaAgeMin", setMetaAgeMin);
+        restoreStoredValue(form, "metaAgeMax", setMetaAgeMax);
+        restoreStoredValue(form, "metaGender", setMetaGender);
+        restoreStoredValue(form, "metaSpecialAdCategories", setMetaSpecialAdCategories);
+        restoreStoredValue(form, "metaPlacementMode", setMetaPlacementMode);
+        restoreStoredValue(form, "metaPublisherPlatforms", setMetaPublisherPlatforms);
+        restoreStoredValue(form, "metaFacebookPositions", setMetaFacebookPositions);
+        restoreStoredValue(form, "metaInstagramPositions", setMetaInstagramPositions);
+        restoreStoredValue(form, "metaMessengerPositions", setMetaMessengerPositions);
+        restoreStoredValue(form, "metaAudienceNetworkPositions", setMetaAudienceNetworkPositions);
+        restoreStoredValue(form, "metaAudienceInterestIds", setMetaAudienceInterestIds);
+        restoreStoredValue(form, "metaIncludedCustomAudienceIds", setMetaIncludedCustomAudienceIds);
+        restoreStoredValue(form, "metaExcludedCustomAudienceIds", setMetaExcludedCustomAudienceIds);
+        restoreStoredValue(form, "metaAdSetName", setMetaAdSetName);
+        restoreStoredValue(form, "metaPageId", setMetaPageId);
+        restoreStoredValue(form, "metaUseExistingPagePost", setMetaUseExistingPagePost);
+        restoreStoredValue(form, "metaExistingPostId", setMetaExistingPostId);
+        restoreStoredValue(form, "metaInstagramActorId", setMetaInstagramActorId);
+        restoreStoredValue(form, "metaPixelId", setMetaPixelId);
+        restoreStoredValue(form, "metaConversionEvent", setMetaConversionEvent);
+        restoreStoredValue(form, "metaPrimaryText", setMetaPrimaryText);
+        restoreStoredValue(form, "metaAdHeadline", setMetaAdHeadline);
+        restoreStoredValue(form, "metaAdDescription", setMetaAdDescription);
+        restoreStoredValue(form, "metaCreativeImageUrl", setMetaCreativeImageUrl);
+        restoreStoredValue(form, "metaCreativeImageAssetId", setMetaCreativeImageAssetId);
+        restoreStoredValue(form, "metaCreativeVideoAssetId", setMetaCreativeVideoAssetId);
+        restoreStoredValue(form, "metaCreativeFormat", setMetaCreativeFormat);
+        restoreStoredValue(form, "metaCarouselCardAssets", setMetaCarouselCardAssets);
+        restoreStoredValue(form, "metaDestinationType", setMetaDestinationType);
+        restoreStoredValue(form, "metaInstantFormId", setMetaInstantFormId);
+        restoreStoredValue(form, "metaMessagingDestinationId", setMetaMessagingDestinationId);
+        restoreStoredValue(form, "metaAppId", setMetaAppId);
+        restoreStoredValue(form, "metaAppStorePlatform", setMetaAppStorePlatform);
+        restoreStoredValue(form, "metaAppStoreUrl", setMetaAppStoreUrl);
+        restoreStoredValue(form, "metaMessagingType", setMetaMessagingType);
+        restoreStoredValue(form, "metaDestinationUrl", setMetaDestinationUrl);
+        restoreStoredValue(form, "metaCallToAction", setMetaCallToAction);
+        restoreStoredValue(form, "metaCatalogCreativeEnabled", setMetaCatalogCreativeEnabled);
+        restoreStoredValue(form, "metaCatalogId", setMetaCatalogId);
+        restoreStoredValue(form, "metaProductSetId", setMetaProductSetId);
+        restoreStoredValue(form, "metaSelectedSavedAudience", setMetaSelectedSavedAudience);
+        restoreStoredValue(form, "metaSelectedInterestOptions", setMetaSelectedInterestOptions);
+        restoreStoredValue(form, "metaSelectedLocationOptions", setMetaSelectedLocationOptions);
+        restoreStoredValue(form, "metaIncludedLocationLabels", setMetaIncludedLocationLabels);
+        restoreStoredValue(form, "metaExcludedLocationLabels", setMetaExcludedLocationLabels);
+        restoreStoredValue(form, "metaSelectedAiLocationMatches", setMetaSelectedAiLocationMatches);
+        restoreStoredValue(form, "metaAiLocationApplied", setMetaAiLocationApplied);
+        restoreStoredValue(form, "metaAiLocationTargetMode", setMetaAiLocationTargetMode);
+        restoreStoredValue(form, "googleSelectedAiAudienceMatches", setGoogleSelectedAiAudienceMatches);
+        restoreStoredValue(form, "metaSelectedAiAudienceMatches", setMetaSelectedAiAudienceMatches);
+        restoreStoredValue(form, "selectedAiGoogleLocationOptions", setSelectedAiGoogleLocationOptions);
+        restoreStoredValue(form, "googleLocationQuery", setGoogleLocationQuery);
+        restoreStoredValue(form, "metaLocationQuery", setMetaLocationQuery);
+        restoreStoredValue(form, "metaLocationKind", setMetaLocationKind);
+        restoreStoredValue(form, "metaLocationTargetMode", setMetaLocationTargetMode);
+        restoreStoredValue(creative, "aiCreativePrompt", setAiCreativePrompt);
+        restoreStoredValue(creative, "aiCreativeStyle", setAiCreativeStyle);
+        restoreStoredValue(creative, "aiCreativeAspectRatio", setAiCreativeAspectRatio);
+        restoreStoredValue(creative, "aiCreativeTextOnly", setAiCreativeTextOnly);
+        restoreStoredValue(creative, "aiCreativeGeneratePmaxLogoConcepts", setAiCreativeGeneratePmaxLogoConcepts);
+        restoreStoredValue(creative, "aiCreativeVariationCount", setAiCreativeVariationCount);
+        restoreStoredValue(creative, "aiCreativeMeta", setAiCreativeMeta);
+        restoreStoredValue(creative, "creativeVariations", setCreativeVariations);
+        restoreStoredValue(creative, "campaignGeneratedAssets", setCampaignGeneratedAssets);
+        restoreStoredValue(creative, "campaignAssetErrors", setCampaignAssetErrors);
+        restoreStoredValue(creative, "generatedCapabilityCopies", setGeneratedCapabilityCopies);
+        restoreStoredValue(creative, "templateAdCopyDrafts", setTemplateAdCopyDrafts);
+        restoreStoredValue(creative, "templateTargetingDrafts", setTemplateTargetingDrafts);
+        restoreStoredValue(creative, "appliedCapabilityCopyKeys", setAppliedCapabilityCopyKeys);
+        restoreStoredValue(creative, "creativeBrandIdentity", setCreativeBrandIdentity);
+        restoreStoredValue(creative, "selectedCreativeId", setSelectedCreativeId);
+        restoreStoredValue(creative, "attachedCreativeAssetIds", setAttachedCreativeAssetIds);
+        restoreStoredValue(creative, "savedCampaignAssetIds", setSavedCampaignAssetIds);
+        restoreStoredValue(creative, "campaignAssetAssignments", setCampaignAssetAssignments);
+        if (typeof form.campaignName === "string" && form.campaignName.trim()) {
+          campaignNameTouchedRef.current = true;
+        }
+        businessBriefTouchedRef.current = {
+          businessName: typeof form.businessName === "string" && Boolean(form.businessName.trim()),
+          websiteUrl: typeof form.websiteUrl === "string" && Boolean(form.websiteUrl.trim()),
+          description: typeof form.description === "string" && Boolean(form.description.trim()),
+        };
+        if (Object.prototype.hasOwnProperty.call(form, "objective")) objectiveTouchedRef.current = true;
+        if (typeof form.googleDailyBudget === "string" && form.googleDailyBudget.trim()) {
+          googleDailyBudgetTouchedRef.current = true;
+        }
+        if (typeof form.googleLocationQuery === "string" && form.googleLocationQuery.trim()) {
+          googleLocationQueryTouchedRef.current = true;
+        }
+        const hasSavedCreative = (
+          (Array.isArray(creative.creativeVariations) && creative.creativeVariations.length > 0)
+          || (Array.isArray(creative.campaignGeneratedAssets) && creative.campaignGeneratedAssets.length > 0)
+          || (Array.isArray(creative.generatedCapabilityCopies) && creative.generatedCapabilityCopies.length > 0)
+        );
+        if (hasSavedCreative) {
+          setAiCreativeProgressStage("complete");
+          setAiCreativeNotice("Restored your saved campaign copy and AI assets. Nothing was regenerated.");
+        }
+        if (typeof creative.autoCreativeGenerationKey === "string") {
+          autoCreativeGenerationKeyRef.current = creative.autoCreativeGenerationKey;
+        }
+      }
+
+      builderDraftHydratedRef.current = true;
+      setBuilderDraftHydrated(true);
+      if (builderDraftUserInteractedRef.current) {
+        window.setTimeout(() => scheduleBuilderAutosave(), 0);
+      }
+    }).catch(() => {
+      if (!active) return;
+      builderDraftHydratedRef.current = true;
+      setBuilderDraftHydrated(true);
+      if (builderDraftUserInteractedRef.current) {
+        window.setTimeout(() => scheduleBuilderAutosave(), 0);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [decisionDraftId]);
 
   useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;

@@ -410,7 +410,7 @@ router.get("/meta/campaigns/:campaignId/ad-sets", async (req: Request, res: Resp
             limit: queryNumber(req, "limit", 25),
             after: queryString(req, "after"),
         });
-        return res.status(200).json({ success: true, provider: "metaAds", previewType: "OFFICIAL_META_PREVIEW", ...result });
+        return res.status(200).json({ success: true, provider: "metaAds", ...result });
     } catch (error) {
         return sendError(res, error);
     }

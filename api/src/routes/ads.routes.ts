@@ -307,7 +307,7 @@ router.get("/meta/campaigns/:campaignId/ad-sets", async (req: Request, res: Resp
             limit: queryNumber(req, "limit", 25),
             after: queryString(req, "after"),
         });
-        return res.status(200).json({ success: true, provider: "metaAds", ...result });
+        return res.status(200).json({ success: true, provider: "metaAds", previewType: "OFFICIAL_META_PREVIEW", ...result });
     } catch (error) {
         return sendError(res, error);
     }
@@ -523,28 +523,17 @@ router.get("/meta/ads/:adId/insights", async (req: Request, res: Response) => {
             throw new RouteError("Unsupported Meta Insights date preset.");
         }
         const adId = String(req.params.adId ?? "").trim();
-        const [insights, accountDetails] = await Promise.all([
-            getMetaAdInsightsForAccount(
-                context,
-                account.externalAccountId,
-                adId,
-                requestedPreset as MetaAdInsightsDatePreset,
-            ),
-            (async () => {
-                const response = await fetch(
-                    `https://graph.facebook.com/${context.apiVersion}/${account.externalAccountId}?fields=currency,timezone`,
-                    { headers: { Authorization: `Bearer ${context.accessToken}` }, signal: AbortSignal.timeout(20_000) },
-                );
-                const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
-                if (!response.ok) throw new RouteError("Unable to read Meta account reporting settings.", 502);
-                return payload;
-            })(),
-        ]);
+        const insights = await getMetaAdInsightsForAccount(
+            context,
+            account.externalAccountId,
+            adId,
+            requestedPreset as MetaAdInsightsDatePreset,
+        );
         return res.status(200).json({
             success: true,
             ...insights,
-            currency: typeof accountDetails.currency === "string" ? accountDetails.currency : null,
-            timezone: typeof accountDetails.timezone === "string" ? accountDetails.timezone : null,
+            currency: account.currency ?? null,
+            timezone: account.timezone ?? null,
         });
     } catch (error) {
         return sendError(res, error);

@@ -16,6 +16,15 @@ import { getClientApiBaseUrl } from "@/lib/api-base-url";
 import {
   renderMotionVideo,
 } from "@/lib/motion-video-builder";
+import {
+  loadAiCreationDraft,
+  saveAiCreationDraft,
+} from "@/lib/ai-creation-draft-persistence";
+import {
+  captureCampaignBuilderControls,
+  restoreCampaignBuilderControls,
+  type CampaignBuilderControlSnapshot,
+} from "@/features/campaign-builder/campaign-builder-autosave";
 
 /* -------------------------------------------------------------------------- */
 /* Frontend contracts                                                         */
@@ -774,6 +783,12 @@ function selectDefaultWebsiteReferenceImages(
 
 function Page() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
+  const aiDraftRootRef = useRef<HTMLElement | null>(null);
+  const aiDraftPersistenceIdRef = useRef("");
+  const aiDraftHydratedRef = useRef(false);
+  const aiDraftSaveTimerRef = useRef<number | null>(null);
+  const [aiDraftPersistenceId, setAiDraftPersistenceId] = useState("");
+  const [aiDraftPersistenceState, setAiDraftPersistenceState] = useState<"loading" | "saved" | "restored" | "idle">("loading");
 
   const [connections, setConnections] = useState<Record<ProviderName, ConnectionState>>({
     googleAds: DEFAULT_CONNECTION,
@@ -878,6 +893,177 @@ function Page() {
   const [savedCapabilityCopyIds, setSavedCapabilityCopyIds] = useState<string[]>([]);
   const [savedGeneratedAssetIds, setSavedGeneratedAssetIds] = useState<string[]>([]);
   const [assetSaveMessage, setAssetSaveMessage] = useState("");
+  const aiDraftSnapshotRef = useRef<Record<string, unknown> | null>(null);
+  aiDraftSnapshotRef.current = {
+    creativeVariations,
+    generatedAssets,
+    generatedCapabilityCopies,
+    generationMeta,
+    lastGenerationRequest: lastCampaignGenerationRequestRef.current,
+    brandIdentity,
+    assetErrors,
+    selectedCreativeId,
+    savedVariationIds,
+    savedVariationMediaIds,
+    savedVariationCopyIds,
+    savedVariationExtensionIds,
+    savedCapabilityExtensionIds,
+    savedCapabilityCopyIds,
+    savedGeneratedAssetIds,
+  };
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const explicitDraftId =
+        params.get("campaignDraftId") ||
+        params.get("draftId") ||
+        params.get("campaignId") ||
+        params.get("aiDraftRunId");
+      let persistenceId = explicitDraftId
+        ? "campaign:" + explicitDraftId.trim()
+        : window.localStorage.getItem("adsyntra:ai-creation:workspace-id") || "";
+      if (!persistenceId) {
+        persistenceId = "workspace:" + (window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
+        window.localStorage.setItem("adsyntra:ai-creation:workspace-id", persistenceId);
+      }
+      aiDraftPersistenceIdRef.current = persistenceId;
+      setAiDraftPersistenceId(persistenceId);
+    } catch {
+      const fallback = "workspace:ai-creative-studio";
+      aiDraftPersistenceIdRef.current = fallback;
+      setAiDraftPersistenceId(fallback);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!aiDraftPersistenceId) return;
+    let cancelled = false;
+    aiDraftHydratedRef.current = false;
+    setAiDraftPersistenceState("loading");
+    void (async () => {
+      try {
+        const snapshot = await loadAiCreationDraft<{
+          controls?: CampaignBuilderControlSnapshot[];
+          creativeVariations?: CreativeVariation[];
+          generatedAssets?: GeneratedCreativeAsset[];
+          generatedCapabilityCopies?: GeneratedCapabilityCopy[];
+          generationMeta?: typeof generationMeta;
+          lastGenerationRequest?: Record<string, unknown> | null;
+          brandIdentity?: CreativeBrandIdentity | null;
+          assetErrors?: NonNullable<GenerateCreativeResponse["assetErrors"]>;
+          selectedCreativeId?: string | null;
+          savedVariationIds?: string[];
+          savedVariationMediaIds?: string[];
+          savedVariationCopyIds?: string[];
+          savedVariationExtensionIds?: string[];
+          savedCapabilityExtensionIds?: string[];
+          savedCapabilityCopyIds?: string[];
+          savedGeneratedAssetIds?: string[];
+        }>(aiDraftPersistenceId);
+        if (cancelled) return;
+        if (snapshot) {
+          if (snapshot.controls && aiDraftRootRef.current) {
+            restoreCampaignBuilderControls(aiDraftRootRef.current, snapshot.controls);
+          }
+          setCreativeVariations(snapshot.creativeVariations ?? []);
+          setGeneratedAssets(snapshot.generatedAssets ?? []);
+          setGeneratedCapabilityCopies(snapshot.generatedCapabilityCopies ?? []);
+          setGenerationMeta(snapshot.generationMeta ?? null);
+          lastCampaignGenerationRequestRef.current = snapshot.lastGenerationRequest ?? null;
+          setBrandIdentity(snapshot.brandIdentity ?? null);
+          setAssetErrors(snapshot.assetErrors ?? []);
+          setSelectedCreativeId(snapshot.selectedCreativeId ?? snapshot.creativeVariations?.[0]?.id ?? null);
+          setSavedVariationIds(snapshot.savedVariationIds ?? []);
+          setSavedVariationMediaIds(snapshot.savedVariationMediaIds ?? []);
+          setSavedVariationCopyIds(snapshot.savedVariationCopyIds ?? []);
+          setSavedVariationExtensionIds(snapshot.savedVariationExtensionIds ?? []);
+          setSavedCapabilityExtensionIds(snapshot.savedCapabilityExtensionIds ?? []);
+          setSavedCapabilityCopyIds(snapshot.savedCapabilityCopyIds ?? []);
+          setSavedGeneratedAssetIds(snapshot.savedGeneratedAssetIds ?? []);
+          (snapshot.generatedAssets ?? []).forEach((asset) => {
+            registerMotionObjectUrl(asset.media?.url);
+            (asset.motionSceneMedia ?? []).forEach((media) => registerMotionObjectUrl(media.url));
+          });
+          (snapshot.creativeVariations ?? []).forEach((variation) => {
+            registerMotionObjectUrl(variation.media?.url);
+            registerMotionObjectUrl(variation.motionSourceMedia?.url);
+            (variation.motionSceneMedia ?? []).forEach((media) => registerMotionObjectUrl(media.url));
+          });
+          setAiDraftPersistenceState("restored");
+        } else {
+          setAiDraftPersistenceState("idle");
+        }
+        aiDraftHydratedRef.current = true;
+      } catch {
+        if (!cancelled) {
+          aiDraftHydratedRef.current = true;
+          setAiDraftPersistenceState("idle");
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [aiDraftPersistenceId]);
+
+  const scheduleAiDraftPersistence = () => {
+    if (!aiDraftHydratedRef.current || !aiDraftPersistenceIdRef.current || !aiDraftRootRef.current) return;
+    if (aiDraftSaveTimerRef.current) window.clearTimeout(aiDraftSaveTimerRef.current);
+    aiDraftSaveTimerRef.current = window.setTimeout(() => {
+      const current = aiDraftSnapshotRef.current;
+      const root = aiDraftRootRef.current;
+      const draftId = aiDraftPersistenceIdRef.current;
+      if (!current || !root || !draftId || !aiDraftHydratedRef.current) return;
+      void saveAiCreationDraft(draftId, {
+        ...current,
+        controls: captureCampaignBuilderControls(root),
+      }).then(() => {
+        setAiDraftPersistenceState("saved");
+      }).catch(() => {
+        setAiDraftPersistenceState("idle");
+      });
+    }, 500);
+  };
+
+  useEffect(() => {
+    scheduleAiDraftPersistence();
+  }, [
+    creativeVariations,
+    generatedAssets,
+    generatedCapabilityCopies,
+    generationMeta,
+    brandIdentity,
+    assetErrors,
+    selectedCreativeId,
+    savedVariationIds,
+    savedVariationMediaIds,
+    savedVariationCopyIds,
+    savedVariationExtensionIds,
+    savedCapabilityExtensionIds,
+    savedCapabilityCopyIds,
+    savedGeneratedAssetIds,
+  ]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (!aiDraftHydratedRef.current || !aiDraftPersistenceIdRef.current || !aiDraftRootRef.current) return;
+      const current = aiDraftSnapshotRef.current;
+      if (!current) return;
+      void saveAiCreationDraft(aiDraftPersistenceIdRef.current, {
+        ...current,
+        controls: captureCampaignBuilderControls(aiDraftRootRef.current),
+      }).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      if (aiDraftSaveTimerRef.current) window.clearTimeout(aiDraftSaveTimerRef.current);
+    };
+  }, []);
+
+  const handleAiDraftControlChange = () => scheduleAiDraftPersistence();
+
 
   const registerMotionObjectUrl = (url?: string | null) => {
     if (url && url.startsWith("blob:")) {
@@ -2919,7 +3105,12 @@ function Page() {
   /* ------------------------------------------------------------------------ */
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+    <main
+      ref={aiDraftRootRef}
+      onInputCapture={handleAiDraftControlChange}
+      onChangeCapture={handleAiDraftControlChange}
+      className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
+    >
       <section className="space-y-6">
         <header>
           <p className="text-sm font-semibold text-violet-700">Creative workspace</p>
@@ -2931,6 +3122,16 @@ function Page() {
         </header>
 
         <AiProcessingDisclosure compact />
+        <div className="flex items-center gap-2 text-[11px] text-slate-500" aria-live="polite">
+          <span className={aiDraftPersistenceState === "saved" || aiDraftPersistenceState === "restored" ? "h-2 w-2 rounded-full bg-emerald-500" : "h-2 w-2 rounded-full bg-slate-300"} />
+          {aiDraftPersistenceState === "loading"
+            ? "Restoring your saved creative draft…"
+            : aiDraftPersistenceState === "restored"
+              ? "Saved creative draft restored. No AI generation was triggered."
+              : aiDraftPersistenceState === "saved"
+                ? "Draft changes saved automatically."
+                : "Draft autosave is available in this browser."}
+        </div>
 
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-xs leading-5 text-blue-900">
           <strong>Standalone mode:</strong> Generated media and copy remain drafts until you save them.

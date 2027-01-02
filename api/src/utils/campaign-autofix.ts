@@ -8,7 +8,7 @@ type Obj = Record<string, any>;
 // Match the same unsupported claims rejected by advertising-claims.ts.
 // Shipping, delivery and price statements are not automatically unsupported;
 // they must be evaluated against supplied business evidence.
-const RISKY_CLAIM = /\\b100%\\s*(?:guaranteed|safe|effective)\\b|\\b(?:guaranteed|guarantees)\\b|\\bcheapest\\b|\\b(?:risk[- ]free|cure|miracle)\\b|\\b(?:no experience needed|instant approval)\\b/i;
+const RISKY_CLAIM = /\b100%\s*(?:guaranteed|safe|effective)\b|\b(?:guaranteed|guarantees)\b|\bcheapest\b|\b(?:risk[- ]free|cure|miracle)\b|\b(?:no experience needed|instant approval)\b/i;
 
 export function stripRiskyClaims(text: string): string {
     return (text.match(/[^.!?]+[.!?]*/g) ?? [])

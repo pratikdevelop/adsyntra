@@ -1394,7 +1394,10 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
       .exec();
 
     const run = candidates.find((candidate: any) => {
-      const providerDrafts = candidate.aiCampaignDraft?.providerDrafts?.providers ?? {};
+      const savedDraft = candidate.aiCampaignDraft && typeof candidate.aiCampaignDraft === "object"
+        ? candidate.aiCampaignDraft as Record<string, any>
+        : {};
+      const providerDrafts = savedDraft.providerDrafts?.providers ?? {};
       const savedExpected = candidate.aiCampaignDraftConsumption?.expectedProviders;
       const expectedProviders: string[] = Array.isArray(savedExpected) && savedExpected.length > 0
         ? savedExpected

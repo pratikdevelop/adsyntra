@@ -873,6 +873,7 @@ function Page() {
   const [generatedCapabilityCopies, setGeneratedCapabilityCopies] =
     useState<GeneratedCapabilityCopy[]>([]);
   const lastCampaignGenerationRequestRef = useRef<Record<string, unknown> | null>(null);
+  const lastGenerationFingerprintRef = useRef<string | null>(null);
   const [regeneratingStoryboardFrameIds, setRegeneratingStoryboardFrameIds] = useState<string[]>([]);
   const [regeneratingCampaignAssetIds, setRegeneratingCampaignAssetIds] = useState<string[]>([]);
   const [renderingStoryboardAssetIds, setRenderingStoryboardAssetIds] = useState<string[]>([]);
@@ -939,6 +940,7 @@ function Page() {
     generatedCapabilityCopies,
     generationMeta,
     lastGenerationRequest: lastCampaignGenerationRequestRef.current,
+    lastGenerationFingerprint: lastGenerationFingerprintRef.current,
     brandIdentity,
     assetErrors,
     selectedCreativeId,
@@ -993,6 +995,7 @@ function Page() {
           generatedCapabilityCopies?: GeneratedCapabilityCopy[];
           generationMeta?: typeof generationMeta;
           lastGenerationRequest?: Record<string, unknown> | null;
+          lastGenerationFingerprint?: string | null;
           brandIdentity?: CreativeBrandIdentity | null;
           assetErrors?: NonNullable<GenerateCreativeResponse["assetErrors"]>;
           selectedCreativeId?: string | null;
@@ -1071,6 +1074,7 @@ function Page() {
           setGeneratedCapabilityCopies(snapshot.generatedCapabilityCopies ?? []);
           setGenerationMeta(snapshot.generationMeta ?? null);
           lastCampaignGenerationRequestRef.current = snapshot.lastGenerationRequest ?? null;
+          lastGenerationFingerprintRef.current = snapshot.lastGenerationFingerprint ?? null;
           setBrandIdentity(snapshot.brandIdentity ?? null);
           setAssetErrors(snapshot.assetErrors ?? []);
           setSelectedCreativeId(snapshot.selectedCreativeId ?? snapshot.creativeVariations?.[0]?.id ?? null);
@@ -2659,6 +2663,51 @@ function Page() {
       return;
     }
 
+    const generationFingerprint = JSON.stringify({
+      prompt,
+      creativeKind,
+      creativeStyle,
+      creativeAspectRatio,
+      googleCreativeAspectRatio,
+      googleCampaignType,
+      googleDemandGenFormat,
+      campaignObjective,
+      selectedPlatforms,
+      numberOfVariations,
+      copyOptionCount,
+      videoDurationSeconds,
+      textOnly,
+      mediaOnly,
+      metaCreativeFormat,
+      metaCarouselCardCount,
+      demandGenCarouselCardCount,
+      demandGenCarouselAspectRatio,
+      generatePmaxLogoConcepts,
+      businessName: businessName.trim(),
+      productHint: productHint.trim(),
+      websiteUrl: websiteUrl.trim(),
+      businessDescription: businessDescription.trim(),
+      industry: industry.trim(),
+      businessModel: businessModel.trim(),
+      targetAudience: targetAudience.trim(),
+      differentiator: differentiator.trim(),
+      customerWorkflow: customerWorkflow.trim(),
+      offerDetails: offerDetails.trim(),
+      keyMessage: keyMessage.trim(),
+      serviceAreas,
+      selectedReferenceImageUrls,
+      selectedReferenceAssetIds,
+      useDiscoveredBrandColors,
+      brandColors: useDiscoveredBrandColors ? websiteResearch?.brandColors ?? [] : [],
+    });
+    if (
+      lastGenerationFingerprintRef.current === generationFingerprint &&
+      (creativeVariations.length > 0 || generatedAssets.length > 0 || generatedCapabilityCopies.length > 0)
+    ) {
+      setGenerationNotice("These exact inputs already have a saved generation. Use Regenerate on an asset to request a new version, or change the brief/settings to generate a different set.");
+      return;
+    }
+
     generationLockRef.current = true;
     revokeAllMotionObjectUrls();
     setCreativeVariations([]);
@@ -3071,6 +3120,7 @@ function Page() {
       setGeneratedCapabilityCopies(validCapabilityCopies);
       setBrandIdentity(data.brandIdentity ?? null);
       setAssetErrors(Array.isArray(data.assetErrors) ? data.assetErrors : []);
+      lastGenerationFingerprintRef.current = generationFingerprint;
       setGenerationMeta({
         generationId: data.generationId,
         model: data.model,

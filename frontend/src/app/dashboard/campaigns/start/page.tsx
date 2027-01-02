@@ -26,6 +26,11 @@ const API_BASE_URL =
 type LatestAiCampaignDraft = {
   runId: string;
   status?: string;
+  selectedProviders?: string[];
+  aiCampaignDraftConsumption?: {
+    expectedProviders?: string[];
+    providers?: Partial<Record<"googleAds" | "metaAds", { status?: string }>>;
+  };
   aiCampaignDraft?: {
     blueprint?: {
       businessProfile?: { businessName?: string };
@@ -962,15 +967,19 @@ export default function CampaignStartPage() {
   }, [getToken, isLoaded, isSignedIn]);
 
   const aiDraft = latestDraft?.aiCampaignDraft;
+  const expectedAiProviders = latestDraft?.aiCampaignDraftConsumption?.expectedProviders?.length
+    ? latestDraft.aiCampaignDraftConsumption.expectedProviders
+    : latestDraft?.selectedProviders ?? [];
   const providerDrafts = Object.entries(
     aiDraft?.providerDrafts?.providers ?? {},
-  ).filter(
-    ([, draft]) =>
-      draft &&
-      draft.status !== "NOT_SELECTED" &&
-      draft.status !== "NOT_RECOMMENDED" &&
-      draft.status !== "BLOCKED",
-  );
+  ).filter(([provider, draft]) => {
+    if (!draft || !expectedAiProviders.includes(provider)) return false;
+    if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(draft.status ?? "")) return false;
+    const consumptionStatus = latestDraft?.aiCampaignDraftConsumption?.providers?.[
+      provider as "googleAds" | "metaAds"
+    ]?.status;
+    return !consumptionStatus || consumptionStatus === "AVAILABLE";
+  });
   const hasAiDraft = !latestDraftLoading && Boolean(latestDraft);
 
   const continueWithAiDraft = () => {

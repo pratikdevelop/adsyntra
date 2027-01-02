@@ -17134,7 +17134,7 @@ function CampaignBuilder({
 
   const saveAndAttachCampaignGeneratedAsset = async (
     generatedAsset: GeneratedCreativeAsset,
-  ) => {
+  ): Promise<boolean> => {
     if (
       generatedAsset.role === "SQUARE_LOGO" ||
       generatedAsset.role === "LANDSCAPE_LOGO"
@@ -17142,14 +17142,14 @@ function CampaignBuilder({
       setAiCreativeError(
         "AI-generated logo concepts must be saved as drafts, not attached as approved campaign logos.",
       );
-      return;
+      return false;
     }
     if (savedCampaignAssetIds[generatedAsset.id]) {
       setAssetNotice(
         "This generated image is already saved and attached to the campaign.",
       );
       setAssetLibraryOpen(true);
-      return;
+      return true;
     }
 
 
@@ -17157,7 +17157,7 @@ function CampaignBuilder({
       setAiCreativeError(
         "This generated image is a development placeholder or has no media URL, so it cannot be saved as a campaign asset.",
       );
-      return;
+      return false;
     }
 
     const platform = generatedAsset.capabilityId.startsWith("google-")
@@ -17170,14 +17170,14 @@ function CampaignBuilder({
       setAiCreativeError(
         `Unsupported campaign capability: ${generatedAsset.capabilityId}.`,
       );
-      return;
+      return false;
     }
 
     if (!selectedPlatforms.includes(platform)) {
       setAiCreativeError(
         `The generated asset targets ${platform === "googleAds" ? "Google Ads" : "Meta Ads"}, but that platform is not selected for this campaign.`,
       );
-      return;
+      return false;
     }
 
     setSavingCampaignAssetIds((current) =>
@@ -17317,17 +17317,23 @@ function CampaignBuilder({
       setAssetNotice(
         `${savedAsset.name} was saved to the Asset Library and attached to ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} · ${generatedAsset.requirementId}${templateAdLabel}.`,
       );
+      if (platform === "metaAds" && metaCreativeFormat === "SINGLE_IMAGE" && !manuallySelectedMetaCreativeImageRef.current) {
+        setMetaCreativeImageAssetId(savedAsset.id);
+        setMetaCreativeImageUrl("");
+      }
       setAiCreativeNotice(
         generatedAsset.templateAd
           ? `Saved ${generatedAsset.name} to the Asset Library and recorded its campaign-draft target ${generatedAsset.templateAd.groupName} → ${generatedAsset.templateAd.adName} (${generatedAsset.requirementId}). Provider upload and creation of the separate live ad are still required.`
           : `Saved and attached ${generatedAsset.name} to the ${platform === "googleAds" ? "Google Ads" : "Meta Ads"} campaign requirement ${generatedAsset.requirementId}. The private media must still be uploaded to the provider before LIVE ad creation.`,
       );
+      return true;
     } catch (saveError) {
       setAiCreativeError(
         saveError instanceof Error
           ? saveError.message
           : "Unable to save the generated campaign asset.",
       );
+      return false;
     } finally {
       setSavingCampaignAssetIds((current) =>
         current.filter((id) => id !== generatedAsset.id),

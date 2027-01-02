@@ -6673,11 +6673,12 @@ router.get(
                 ? campaign.onboardingRunId
                 : campaign.onboardingRunId ? String(campaign.onboardingRunId) : "";
             if (onboardingRunId) {
+                let run = await loadOwnedAiCampaignDraftRun(onboardingRunId, userId);
                 const providerWorkPending = (campaign.platforms ?? []).some((provider: AdvertisingProvider) => {
                     const status = String(campaign.providers?.[provider]?.creationStatus ?? "").toLowerCase();
                     return status === "pending" || status.endsWith("_in_progress");
                 });
-                if (!providerWorkPending) {
+                if (run && !providerWorkPending) {
                     await reconcileAiCampaignDraftIdempotencyReplay({
                         runId: onboardingRunId,
                         clerkUserId: userId,
@@ -6686,8 +6687,8 @@ router.get(
                         platforms: campaign.platforms,
                         providers: campaign.providers,
                     });
+                    run = await loadOwnedAiCampaignDraftRun(onboardingRunId, userId);
                 }
-                const run = await loadOwnedAiCampaignDraftRun(onboardingRunId, userId);
                 aiCampaignDraftConsumption = run?.aiCampaignDraftConsumption ?? null;
             }
 

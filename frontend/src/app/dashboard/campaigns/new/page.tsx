@@ -4934,6 +4934,16 @@ function CampaignBuilder({
       builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
     }
   };
+
+  const markBuilderLongHeadlineEdited = (
+    provider: "googleAds",
+    campaignType: string,
+  ) => {
+    const accountId = String(connections[provider].selectedAccountId ?? "").trim();
+    const scopeKey = builderPatchScopeKey(provider, campaignType, accountId);
+    userEditedBuilderFieldsRef.current.add(`${scopeKey}::campaign.messaging.longHeadline`);
+    builderPatchRevisionsRef.current.set(scopeKey, currentBuilderPatchRevision(scopeKey) + 1);
+  };
   type TemplateAdCopyDraft = {
     primaryTexts: string[];
     headlines: string[];
@@ -24917,6 +24927,7 @@ function CampaignBuilder({
                         value={pmaxLongHeadline}
                         onChange={(e) => {
                           setPmaxLongHeadline(e.target.value);
+                          markBuilderLongHeadlineEdited("googleAds", googleCampaignType);
                           clearPreview();
                         }}
                         className={inputClass}
@@ -25244,6 +25255,7 @@ function CampaignBuilder({
                         value={googleDisplayLongHeadline}
                         onChange={(e) => {
                           setGoogleDisplayLongHeadline(e.target.value);
+                          markBuilderLongHeadlineEdited("googleAds", googleCampaignType);
                           clearPreview();
                         }}
                         className={inputClass}

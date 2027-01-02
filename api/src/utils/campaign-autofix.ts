@@ -5,7 +5,10 @@ import { isMetaExistingPostCreativeConfiguration } from "./advertising-claims.js
 type Obj = Record<string, any>;
 
 // Sentences making promises or offers that ad review commonly rejects when unverified.
-const RISKY_CLAIM = /guarantee|risk[- ]free|\bfree\b|\breturns\b|refund|shipping|delivery|warranty|\d+\s?% ?(off)?|\bdiscount|lowest price|\bbest\b|\bcheapest\b|#1|all[- ]night|\b100%\s*(?:safe|effective)\b|\b(?:no experience needed|instant approval|cure|miracle)\b/i;
+// Match the same unsupported claims rejected by advertising-claims.ts.
+// Shipping, delivery and price statements are not automatically unsupported;
+// they must be evaluated against supplied business evidence.
+const RISKY_CLAIM = /\\b100%\\s*(?:guaranteed|safe|effective)\\b|\\b(?:guaranteed|guarantees)\\b|\\bcheapest\\b|\\b(?:risk[- ]free|cure|miracle)\\b|\\b(?:no experience needed|instant approval)\\b/i;
 
 export function stripRiskyClaims(text: string): string {
     return (text.match(/[^.!?]+[.!?]*/g) ?? [])

@@ -15426,7 +15426,6 @@ function CampaignBuilder({
       if (
         copy.platform !== provider ||
         !selectedPlatforms.includes(provider) ||
-        copy.targetId ||
         copy.templateAd ||
         (provider === "googleAds" && copy.campaignType !== campaignType)
       ) return [];
@@ -15480,6 +15479,20 @@ function CampaignBuilder({
         mergeField("googleAds", googleType, "campaign.messaging.description",
           googleSearchDescriptions, matchingItems("googleAds", googleType, "DESCRIPTION"),
           { maxCount: 4, maxCharacters: 90 }, setGoogleSearchDescriptions);
+        if (!googleSearchPath1.trim()) {
+          const path1 = matchingItems("googleAds", googleType, "DISPLAY_PATH_1")[0];
+          if (path1 && path1.item.text.trim().length <= 15) {
+            setGoogleSearchPath1(path1.item.text.trim());
+            prefilledKeys.add(getCapabilityCopyKey(path1.copy, path1.item));
+          }
+        }
+        if (!googleSearchPath2.trim()) {
+          const path2 = matchingItems("googleAds", googleType, "DISPLAY_PATH_2")[0];
+          if (path2 && path2.item.text.trim().length <= 15) {
+            setGoogleSearchPath2(path2.item.text.trim());
+            prefilledKeys.add(getCapabilityCopyKey(path2.copy, path2.item));
+          }
+        }
       } else if (googleType === "PERFORMANCE_MAX") {
         mergeField("googleAds", googleType, "campaign.messaging.headline",
           pmaxHeadlines, matchingItems("googleAds", googleType, "HEADLINE"),
@@ -24589,44 +24602,6 @@ function CampaignBuilder({
                 {aiCreativeNotice}
               </Alert>
             )}
-            {generatedCapabilityCopies.length > 0 && (
-              <div className="rounded-2xl border border-blue-200 bg-white p-5">
-                <h3 className="font-bold text-slate-900">AI-generated ad copy · Review</h3>
-                <p className="mt-1 text-xs text-slate-500">Suggestions are shown for review and do not publish or modify a live ad.</p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {generatedCapabilityCopies.map((copy) => (
-                    <div key={copy.targetId ?? copy.capabilityId} className="rounded-xl border border-slate-200 p-3">
-                      <p className="text-xs font-semibold text-slate-800">{copy.platform === "googleAds" ? "Google Ads" : "Meta Ads"} · {copy.campaignType.replaceAll("_", " ")} · {copy.adFormat.replaceAll("_", " ")}</p>
-                      {copy.templateAd && <p className="mt-1 text-[11px] text-slate-500">{copy.templateAd.groupName} → {copy.templateAd.adName}</p>}
-                      <div className="mt-2 space-y-2">
-                        {copy.texts.map((item) => (
-                          <div key={`${item.requirementId}:${item.textIndex}`} className="rounded-lg bg-slate-50 p-2">
-                            <p className="text-[10px] font-bold uppercase text-slate-500">{item.field.replaceAll("_", " ")}</p>
-                            <p className="mt-1 whitespace-pre-wrap text-xs text-slate-800">{item.text}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-            {campaignGeneratedAssets.length > 0 && (
-              <div className="rounded-2xl border border-violet-200 bg-white p-5">
-                <h3 className="font-bold text-slate-900">AI-generated campaign assets · Review</h3>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {campaignGeneratedAssets.map((asset) => (
-                    <div key={asset.id} className="overflow-hidden rounded-xl border border-slate-200">
-                      {asset.media.url ? <img src={asset.media.url} alt={asset.name} className="aspect-[4/3] w-full object-contain bg-slate-50" /> : <div className="flex aspect-[4/3] items-center justify-center bg-slate-50 text-xs text-slate-500">Preview unavailable</div>}
-                      <div className="p-3">
-                        <p className="text-xs font-semibold text-slate-800">{asset.name}</p>
-                        <p className="mt-1 text-[10px] text-slate-500">{asset.role.replaceAll("_", " ")} · {asset.media.aspectRatio}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
             <div>
               <h2 className="text-xl font-bold">Ads & Creative</h2>
               <p className="mt-1 text-sm text-slate-500">
@@ -24663,38 +24638,14 @@ function CampaignBuilder({
                   </Button>
                 </div>
 
+                <div className="mt-5 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+                  <div className="min-w-0 space-y-5">
                 {googleCampaignType === "SEARCH" && (
-                  <div className="mt-5">
-                    <ProviderAdPreview
-                      provider="googleAds"
-                      businessName={pmaxBusinessName || campaignName}
-                      finalUrl={googleSearchFinalUrl}
-                      headlines={googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
-                      descriptions={googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
-                    />
-                  </div>
+                  
                 )}
 
                 {!["SEARCH", "PERFORMANCE_MAX", "DISPLAY", "DEMAND_GEN"].includes(googleCampaignType) && (
-                  <div className="mt-5">
-                    <ProviderAdPreview
-                      provider="googleAds"
-                      format="DISPLAY"
-                      businessName={campaignName}
-                      finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
-                      headlines={
-                        googleSearchHeadlines
-                          ? googleSearchHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)
-                          : pmaxHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)
-                      }
-                      descriptions={
-                        googleSearchDescriptions
-                          ? googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
-                          : pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
-                      }
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
-                    />
-                  </div>
+                  
                 )}
 
                 {googleCampaignType === "SEARCH" && (
@@ -24825,18 +24776,7 @@ function CampaignBuilder({
 
                 {googleCampaignType === "PERFORMANCE_MAX" && (
                   <div className="mt-5 space-y-4">
-                    <ProviderAdPreview
-                      provider="googleAds"
-                      format="PERFORMANCE_MAX"
-                      businessName={pmaxBusinessName || campaignName}
-                      finalUrl={pmaxFinalUrl}
-                      headlines={pmaxHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
-                      descriptions={[
-                        ...pmaxLongHeadline.split("\n").map((item) => item.trim()).filter(Boolean),
-                        ...pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean),
-                      ]}
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
-                    />
+                    
                     <div>
                       <label className={labelClass}>Final URL *</label>
                       <input
@@ -25199,15 +25139,7 @@ function CampaignBuilder({
 
                 {googleCampaignType === "DISPLAY" && (
                   <div className="mt-5 space-y-4">
-                    <ProviderAdPreview
-                      provider="googleAds"
-                      format="DISPLAY"
-                      businessName={campaignName}
-                      finalUrl={googleDisplayFinalUrl}
-                      headlines={googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
-                      descriptions={googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
-                    />
+                    
                     <div>
                       <label className={labelClass}>Final URL *</label>
                       <input
@@ -25446,15 +25378,7 @@ function CampaignBuilder({
 
                 {googleCampaignType === "DEMAND_GEN" && (
                   <div className="mt-5 space-y-4">
-                    <ProviderAdPreview
-                      provider="googleAds"
-                      format="DISPLAY"
-                      businessName={campaignName}
-                      finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
-                      headlines={[googleDemandGenProductHeadline].filter(Boolean)}
-                      descriptions={[googleDemandGenProductDescription].filter(Boolean)}
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
-                    />
+                    
                     <div>
                       <label className={labelClass}>
                         Demand Gen Ad Format *
@@ -25952,6 +25876,67 @@ function CampaignBuilder({
                       "App campaign creatives use subtype-specific AppAdInfo, AppEngagementAdInfo or AppPreRegistrationAdInfo. Add the text and existing media assets below."}
                   </div>
                 )}
+
+                  </div>
+                  <aside className="min-w-0 xl:sticky xl:top-20 xl:self-start">
+                    <div className="mb-2">
+                      <h4 className="text-sm font-bold text-slate-900">Google Ads preview</h4>
+                      <p className="mt-1 text-xs text-slate-500">Updates automatically as AI recommendations or your edits change the ad fields.</p>
+                    </div>
+                    <ProviderAdPreview
+                      provider="googleAds"
+                      format={googleCampaignType === "PERFORMANCE_MAX"
+                        ? "PERFORMANCE_MAX"
+                        : googleCampaignType === "DISPLAY" || googleCampaignType === "DEMAND_GEN"
+                          ? "DISPLAY"
+                          : "SEARCH"}
+                      businessName={
+                        googleCampaignType === "PERFORMANCE_MAX"
+                          ? pmaxBusinessName || campaignName
+                          : googleCampaignType === "DISPLAY" || googleCampaignType === "DEMAND_GEN"
+                            ? googleDisplayBusinessName || campaignName
+                            : campaignName
+                      }
+                      finalUrl={
+                        googleCampaignType === "SEARCH"
+                          ? googleSearchFinalUrl || websiteUrl
+                          : googleCampaignType === "PERFORMANCE_MAX"
+                            ? pmaxFinalUrl || websiteUrl
+                            : googleDisplayFinalUrl || websiteUrl
+                      }
+                      headlines={(
+                        googleCampaignType === "SEARCH"
+                          ? googleSearchHeadlines
+                          : googleCampaignType === "PERFORMANCE_MAX"
+                            ? pmaxHeadlines
+                            : googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")
+                              ? googleDisplayHeadlines
+                              : googleCampaignType === "APP"
+                                ? googleAppHeadlines
+                                : googleDemandGenProductHeadline || googleDemandGenCarouselHeadline
+                      ).split("\n").map((item) => item.trim()).filter(Boolean)}
+                      descriptions={(
+                        googleCampaignType === "SEARCH"
+                          ? googleSearchDescriptions
+                          : googleCampaignType === "PERFORMANCE_MAX"
+                            ? [pmaxLongHeadline, pmaxDescriptions].filter(Boolean).join("\n")
+                            : googleCampaignType === "DISPLAY" || (googleCampaignType === "DEMAND_GEN" && googleDemandGenFormat === "MULTI_ASSET")
+                              ? googleDisplayDescriptions
+                              : googleCampaignType === "APP"
+                                ? googleAppDescriptions
+                                : googleDemandGenProductDescription || googleDemandGenCarouselDescription
+                      ).split("\n").map((item) => item.trim()).filter(Boolean)}
+                      imageUrls={[
+                        pmaxLandscapeImageUrl,
+                        pmaxSquareImageUrl,
+                        pmaxPortraitImageUrl,
+                        ...campaignGeneratedAssets
+                          .filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-"))
+                          .map((asset) => asset.media.url),
+                      ].filter(Boolean)}
+                    />
+                  </aside>
+                </div>
               </div>
             )}
 
@@ -25978,50 +25963,8 @@ function CampaignBuilder({
                     Open Asset Library
                   </button>
                 </div>
-                <div className="mt-5 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-3 sm:p-4">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Creative preview</p>
-                      <p className="mt-1 text-sm text-slate-700">
-                        {metaUseExistingPagePost
-                          ? "Preview is driven by the selected published Facebook Page post."
-                          : "Preview updates as you edit the ad copy, media and call to action."}
-                      </p>
-                    </div>
-                    <span className={metaUseExistingPagePost
-                      ? "rounded-full bg-blue-100 px-3 py-1.5 text-[11px] font-semibold text-blue-800"
-                      : "rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-600"}>
-                      {metaUseExistingPagePost ? "Existing Page post" : "Ad draft"}
-                    </span>
-                  </div>
-                  <ProviderAdPreview
-                    provider="metaAds"
-                    pageName={selectedMetaPage?.name || "Facebook Page"}
-                    primaryText={metaPrimaryText}
-                    headline={metaAdHeadline}
-                    description={metaAdDescription}
-                    callToAction={metaCallToAction}
-                    destinationUrl={
-                      metaDestinationType === "WEBSITE"
-                        ? (metaDestinationUrl || websiteUrl)
-                        : (websiteUrl || "")
-                    }
-                    imageUrl={
-                      (metaCreativeImageAssetId
-                        ? assetLibraryPreviewUrls[metaCreativeImageAssetId]
-                        : "") ||
-                      metaCreativeImageUrl ||
-                      selectedMetaPrivateImageAsset?.contentUrl ||
-                      campaignGeneratedAssets.find((asset) =>
-                        asset.media.type === "IMAGE" && asset.capabilityId.startsWith("meta-")
-                      )?.media.url ||
-                      undefined
-                    }
-                    existingPost={metaUseExistingPagePost
-                      ? metaPagePostOptions.find((post) => post.id === metaExistingPostId) ?? null
-                      : null}
-                  />
-                </div>
+                <div className="mt-5 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
+                  <div className="min-w-0 space-y-5">
                 <div
                   className="mt-5 grid gap-4 sm:grid-cols-2"
                   ref={bindFieldRef("metaTemplateConfiguration")}
@@ -27281,6 +27224,56 @@ function CampaignBuilder({
                   Carousel remains unavailable. Some identity and destination
                   requirements remain account- and API-version-dependent.
                 </p>
+
+                  </div>
+                  <aside className="min-w-0 xl:sticky xl:top-20 xl:self-start">
+                    <h4 className="mb-2 text-sm font-bold text-slate-900">Meta Ads preview</h4>
+                    <div className="mt-5 rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-white p-3 sm:p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Creative preview</p>
+                      <p className="mt-1 text-sm text-slate-700">
+                        {metaUseExistingPagePost
+                          ? "Preview is driven by the selected published Facebook Page post."
+                          : "Preview updates as you edit the ad copy, media and call to action."}
+                      </p>
+                    </div>
+                    <span className={metaUseExistingPagePost
+                      ? "rounded-full bg-blue-100 px-3 py-1.5 text-[11px] font-semibold text-blue-800"
+                      : "rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-600"}>
+                      {metaUseExistingPagePost ? "Existing Page post" : "Ad draft"}
+                    </span>
+                  </div>
+                  <ProviderAdPreview
+                    provider="metaAds"
+                    pageName={selectedMetaPage?.name || "Facebook Page"}
+                    primaryText={metaPrimaryText}
+                    headline={metaAdHeadline}
+                    description={metaAdDescription}
+                    callToAction={metaCallToAction}
+                    destinationUrl={
+                      metaDestinationType === "WEBSITE"
+                        ? (metaDestinationUrl || websiteUrl)
+                        : (websiteUrl || "")
+                    }
+                    imageUrl={
+                      (metaCreativeImageAssetId
+                        ? assetLibraryPreviewUrls[metaCreativeImageAssetId]
+                        : "") ||
+                      metaCreativeImageUrl ||
+                      selectedMetaPrivateImageAsset?.contentUrl ||
+                      campaignGeneratedAssets.find((asset) =>
+                        asset.media.type === "IMAGE" && asset.capabilityId.startsWith("meta-")
+                      )?.media.url ||
+                      undefined
+                    }
+                    existingPost={metaUseExistingPagePost
+                      ? metaPagePostOptions.find((post) => post.id === metaExistingPostId) ?? null
+                      : null}
+                  />
+                </div>
+                  </aside>
+                </div>
               </div>
             )}
           </section>

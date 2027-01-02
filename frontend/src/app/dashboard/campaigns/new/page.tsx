@@ -4779,6 +4779,7 @@ function CampaignBuilder({
     1 | 2 | 3
   >(2);
   const [aiCreativeGenerating, setAiCreativeGenerating] = useState(false);
+  const autoCreativeGenerationKeyRef = useRef<string | null>(null);
   const [aiCreativeSaving, setAiCreativeSaving] = useState(false);
   const [aiCreativeError, setAiCreativeError] = useState("");
   const [aiCreativeNotice, setAiCreativeNotice] = useState("");
@@ -16990,6 +16991,61 @@ function CampaignBuilder({
     }
   };
 
+  // Automatically prepare campaign-aware copy and media when Step 4 is opened.
+  // The context key prevents duplicate requests when React rerenders or the user
+  // navigates away and back during the same browser session.
+  useEffect(() => {
+    if (step !== 4 || loadingConnections || aiCreativeGenerating || selectedPlatforms.length === 0) return;
+    if (creativeVariations.length > 0 || campaignGeneratedAssets.length > 0 || generatedCapabilityCopies.length > 0 || aiCreativeMeta?.generationId) return;
+
+    const generationContextKey = JSON.stringify({
+      campaignName: campaignName.trim(),
+      businessName: businessName.trim(),
+      websiteUrl: websiteUrl.trim(),
+      description: description.trim(),
+      objective,
+      platforms: [...selectedPlatforms].sort(),
+      googleCampaignType,
+      googleDemandGenFormat,
+      metaCreativeFormat,
+      metaDestinationType,
+      templateId: templateCampaignHierarchy?.campaign.name ?? null,
+    });
+    if (autoCreativeGenerationKeyRef.current === generationContextKey) return;
+
+    const storageKey = `adsyntra:campaign-builder:auto-creative:${generationContextKey}`;
+    try {
+      if (window.sessionStorage.getItem(storageKey) === "started") {
+        autoCreativeGenerationKeyRef.current = generationContextKey;
+        return;
+      }
+      window.sessionStorage.setItem(storageKey, "started");
+    } catch {
+      // The in-memory ref still prevents duplicate requests when storage is unavailable.
+    }
+    autoCreativeGenerationKeyRef.current = generationContextKey;
+    void generateCampaignCreatives({ textOnly: false });
+  }, [
+    step,
+    loadingConnections,
+    aiCreativeGenerating,
+    selectedPlatforms,
+    campaignName,
+    businessName,
+    websiteUrl,
+    description,
+    objective,
+    googleCampaignType,
+    googleDemandGenFormat,
+    metaCreativeFormat,
+    metaDestinationType,
+    templateCampaignHierarchy,
+    creativeVariations.length,
+    campaignGeneratedAssets.length,
+    generatedCapabilityCopies.length,
+    aiCreativeMeta?.generationId,
+  ]);
+
   const saveAndAttachCampaignGeneratedAsset = async (
     generatedAsset: GeneratedCreativeAsset,
   ) => {
@@ -22806,10 +22862,10 @@ function CampaignBuilder({
         </section>
       )}
 
-      {/* Temporarily hide the manual creative UI; background generation will reuse the shared AI Creative Studio service. */}
-      {false && (
+      {/* Step 4 is the campaign review surface; generation runs automatically in the background. */}
+      {step === 4 && (
         <>
-          {!isOnboardingAiDraft && (
+          {false && !isOnboardingAiDraft && (
             <section
               id="ai-creative-panel"
               className="mt-6 space-y-5 rounded-2xl border border-violet-200 bg-white p-6"

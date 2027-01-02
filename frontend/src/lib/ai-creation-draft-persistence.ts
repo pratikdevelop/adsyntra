@@ -39,7 +39,14 @@ async function encodeDraftValue(value: unknown, depth = 0, keyPath: string[] = [
     ));
   if (
     typeof value === "string" &&
-    (value.startsWith("blob:") || (isMediaUrl && (value.startsWith("https://") || value.startsWith("http://"))))
+    (
+      value.startsWith("blob:") ||
+      (isMediaUrl && (
+        value.startsWith("https://") ||
+        value.startsWith("http://") ||
+        value.startsWith("data:")
+      ))
+    )
   ) {
     try {
       const cachedBlob = mediaBlobCache.get(value);

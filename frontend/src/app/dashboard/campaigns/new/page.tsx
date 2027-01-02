@@ -24574,6 +24574,11 @@ function CampaignBuilder({
                 AI preparation finished: {aiCreativeMeta.generatedCount ?? 0} copy variation(s), {aiCreativeMeta.generatedAssetCount ?? 0} of {aiCreativeMeta.requestedAssetCount ?? 0} campaign asset(s) generated.
               </Alert>
             )}
+            {!aiCreativeGenerating && aiCreativeNotice && (
+              <Alert severity="success" sx={{ borderRadius: 2, whiteSpace: "pre-line" }}>
+                {aiCreativeNotice}
+              </Alert>
+            )}
             {generatedCapabilityCopies.length > 0 && (
               <div className="rounded-2xl border border-blue-200 bg-white p-5">
                 <h3 className="font-bold text-slate-900">AI-generated ad copy · Review</h3>
@@ -24677,7 +24682,7 @@ function CampaignBuilder({
                           ? googleSearchDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
                           : pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)
                       }
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
                     />
                   </div>
                 )}
@@ -24820,7 +24825,7 @@ function CampaignBuilder({
                         ...pmaxLongHeadline.split("\n").map((item) => item.trim()).filter(Boolean),
                         ...pmaxDescriptions.split("\n").map((item) => item.trim()).filter(Boolean),
                       ]}
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
                     />
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -25190,7 +25195,7 @@ function CampaignBuilder({
                       finalUrl={googleDisplayFinalUrl}
                       headlines={googleDisplayHeadlines.split("\n").map((item) => item.trim()).filter(Boolean)}
                       descriptions={googleDisplayDescriptions.split("\n").map((item) => item.trim()).filter(Boolean)}
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
                     />
                     <div>
                       <label className={labelClass}>Final URL *</label>
@@ -25436,7 +25441,7 @@ function CampaignBuilder({
                       finalUrl={googleSearchFinalUrl || pmaxFinalUrl || websiteUrl}
                       headlines={[googleDemandGenProductHeadline].filter(Boolean)}
                       descriptions={[googleDemandGenProductDescription].filter(Boolean)}
-                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl].filter(Boolean)}
+                      imageUrls={[pmaxLandscapeImageUrl, pmaxSquareImageUrl, pmaxPortraitImageUrl, ...campaignGeneratedAssets.filter((asset) => asset.media.type === "IMAGE" && asset.capabilityId.startsWith("google-")).map((asset) => asset.media.url)].filter(Boolean)}
                     />
                     <div>
                       <label className={labelClass}>
@@ -25995,6 +26000,9 @@ function CampaignBuilder({
                         : "") ||
                       metaCreativeImageUrl ||
                       selectedMetaPrivateImageAsset?.contentUrl ||
+                      campaignGeneratedAssets.find((asset) =>
+                        asset.media.type === "IMAGE" && asset.capabilityId.startsWith("meta-")
+                      )?.media.url ||
                       undefined
                     }
                     existingPost={metaUseExistingPagePost

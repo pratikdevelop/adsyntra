@@ -6898,7 +6898,9 @@ router.get(
                 : hasCampaign && !hasAdSet && !hasCreative && !hasAd ? "Ad Set"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
-            const metaNeedsReconciliation = String(meta.creationStatus ?? "").toLowerCase() === "needs_attention";
+            const metaNeedsReconciliation = ["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(meta.creationStatus ?? "").toLowerCase(),
+            );
             const recoveryCampaignObjective =
                 typeof campaignConfig.objective === "string" && campaignConfig.objective.trim()
                     ? campaignConfig.objective.trim()
@@ -7209,7 +7211,9 @@ router.post(
                     creationStatus: metaProvider.creationStatus,
                 });
             }
-            if (metaProvider.creationStatus === "needs_attention") {
+            if (["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(metaProvider.creationStatus ?? "").toLowerCase(),
+            )) {
                 return res.status(409).json({
                     success: false,
                     errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
@@ -7771,7 +7775,9 @@ router.post(
                     creationStatus: metaProvider.creationStatus,
                 });
             }
-            if (metaProvider.creationStatus === "needs_attention") {
+            if (["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(metaProvider.creationStatus ?? "").toLowerCase(),
+            )) {
                 return res.status(409).json({
                     success: false,
                     errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",
@@ -8968,7 +8974,9 @@ router.post(
                     creationStatus: metaProvider.creationStatus,
                 });
             }
-            if (metaProvider.creationStatus === "needs_attention") {
+            if (["needs_attention", "pending", "meta_creation_in_progress", "meta_resume_in_progress"].includes(
+                String(metaProvider.creationStatus ?? "").toLowerCase(),
+            )) {
                 return res.status(409).json({
                     success: false,
                     errorCode: "META_RESOURCE_RECONCILIATION_REQUIRED",

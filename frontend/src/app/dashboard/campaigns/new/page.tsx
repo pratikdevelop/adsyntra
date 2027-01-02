@@ -17009,6 +17009,7 @@ function CampaignBuilder({
       }
 
       setAiCreativeProgressStage("applying");
+      let automaticallyAttachedImageCount = 0;
       if (!textOnly) {
         setCreativeVariations(validVariations);
         setSelectedCreativeId(validVariations[0]?.id ?? null);
@@ -17023,7 +17024,6 @@ function CampaignBuilder({
           asset.role !== "SQUARE_LOGO" &&
           asset.role !== "LANDSCAPE_LOGO"
         );
-        let automaticallyAttachedImageCount = 0;
         for (const generatedAsset of generatedImageAssets) {
           if (await saveAndAttachCampaignGeneratedAsset(generatedAsset)) {
             automaticallyAttachedImageCount += 1;

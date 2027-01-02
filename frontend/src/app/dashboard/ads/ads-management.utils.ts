@@ -70,7 +70,7 @@ export function filterAdRecords<TRecord extends AdsFilterRecord>(
           (record.primaryStatus ?? "").toUpperCase() === filters.status ||
           providerStatus.toUpperCase() === filters.status;
     const searchable = [
-      record.name, record.campaign, record.type, record.assetGroupName ?? "",
+      record.name, record.campaign, record.hierarchy ?? "", record.type, record.assetGroupName ?? "",
       record.assetFieldType ?? "", record.videoId ?? "", record.text.join(" "),
       diagnostics.join(" "), statusText, record.id,
     ].join(" ").toLowerCase();

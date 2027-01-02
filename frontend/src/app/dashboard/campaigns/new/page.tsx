@@ -3507,13 +3507,13 @@ function CampaignBuilder({
     return false;
   };
 
-  const persistBuilderAutosaveNow = () => {
+  const persistBuilderAutosaveNow = (): Promise<void> => {
     if (
       builderAutosaveRestoringRef.current
       || !builderDraftHydratedRef.current
       || !decisionDraftId
       || !builderAutosaveRootRef.current
-    ) return;
+    ) return Promise.resolve();
     if (builderAutosaveTimerRef.current) {
       window.clearTimeout(builderAutosaveTimerRef.current);
       builderAutosaveTimerRef.current = null;
@@ -3544,8 +3544,10 @@ function CampaignBuilder({
           });
       }
       setBuilderAutosaveState("saved");
+      return builderDraftSaveQueueRef.current;
     } catch {
       setBuilderAutosaveState("idle");
+      return Promise.resolve();
     }
   };
 
@@ -17030,7 +17032,7 @@ function CampaignBuilder({
             },
           };
         }
-        persistBuilderAutosaveNow();
+        await persistBuilderAutosaveNow();
       }
       setAiCreativeProgressStage("generating");
       const response = await fetch(`${API_BASE_URL}/api/ai-creative/generate`, {

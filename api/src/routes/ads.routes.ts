@@ -466,6 +466,7 @@ router.post("/google/ads/:adId/status", async (req: Request, res: Response) => {
         }
         const account = await getRequestedSelectedAccount(userId, "googleAds", accountId);
         const adId = String(req.params.adId ?? "").trim();
+        if (!/^\\d+$/.test(adId)) throw new RouteError("A valid numeric Google Ads adId is required.");
         const result = await updateGoogleAdsAdStatus(userId, account.externalAccountId, adId, requestedStatus);
         return res.status(200).json({
             success: true,
@@ -493,6 +494,7 @@ router.post("/meta/ads/:adId/status", async (req: Request, res: Response) => {
             account.externalAccountId,
         );
         const adId = String(req.params.adId ?? "").trim();
+        if (!/^\\d+$/.test(adId)) throw new RouteError("A valid numeric Meta Ads adId is required.");
         const result = await updateMetaAdStatus(context, account.externalAccountId, adId, requestedStatus);
         return res.status(200).json({
             success: true,
@@ -523,6 +525,7 @@ router.get("/meta/ads/:adId/insights", async (req: Request, res: Response) => {
             throw new RouteError("Unsupported Meta Insights date preset.");
         }
         const adId = String(req.params.adId ?? "").trim();
+        if (!/^\\d+$/.test(adId)) throw new RouteError("A valid numeric Meta Ads adId is required.");
         const insights = await getMetaAdInsightsForAccount(
             context,
             account.externalAccountId,

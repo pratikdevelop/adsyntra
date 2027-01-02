@@ -10151,6 +10151,7 @@ function CampaignBuilder({
           zipKeys: metaZipKeys,
           cityRadius: metaCityRadius,
           cityDistanceUnit: metaCityDistanceUnit,
+          countryContexts: metaIncludedCountryContexts,
         },
         {
           countries: metaExcludedCountries,
@@ -10159,6 +10160,7 @@ function CampaignBuilder({
           zipKeys: metaExcludedZipKeys,
           cityRadius: metaExcludedCityRadius,
           cityDistanceUnit: metaExcludedCityDistanceUnit,
+          countryContexts: metaExcludedCountryContexts,
         },
         metaSpecialAdCategories.length > 0,
       );
@@ -11036,6 +11038,7 @@ function CampaignBuilder({
       zipKeys: metaZipKeys,
       cityRadius: metaCityRadius,
       cityDistanceUnit: metaCityDistanceUnit,
+      countryContexts: metaIncludedCountryContexts,
     });
     const executionExcludedGeoLocations = buildMetaGeoLocationPayload({
       countries: metaExcludedCountries,
@@ -11044,6 +11047,7 @@ function CampaignBuilder({
       zipKeys: metaExcludedZipKeys,
       cityRadius: metaExcludedCityRadius,
       cityDistanceUnit: metaExcludedCityDistanceUnit,
+      countryContexts: metaExcludedCountryContexts,
     });
 
     const interests = metaTargetingOptions.filter((option: any) => {
@@ -13457,6 +13461,7 @@ function CampaignBuilder({
         zipKeys,
         cityRadius: metaCityRadius,
         cityDistanceUnit: metaCityDistanceUnit,
+        countryContexts: metaIncludedCountryContexts,
       });
       const excludedGeoLocations = buildMetaGeoLocationPayload({
         countries: metaExcludedCountries,
@@ -13465,6 +13470,7 @@ function CampaignBuilder({
         zipKeys: splitValues(metaExcludedZipKeys),
         cityRadius: metaExcludedCityRadius,
         cityDistanceUnit: metaExcludedCityDistanceUnit,
+        countryContexts: metaExcludedCountryContexts,
       });
 
       const targeting = {

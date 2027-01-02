@@ -5073,6 +5073,12 @@ function CampaignBuilder({
       Boolean(asset.contentUrl),
     ) ?? null;
   }, [assetLibrary, attachedCreativeAssetIds, metaCreativeImageAssetId]);
+  const generatedMetaCampaignImage = campaignGeneratedAssets.find((asset) =>
+    asset.capabilityId.startsWith("meta-") &&
+    asset.media.type === "IMAGE" &&
+    Boolean(asset.media.url)
+  ) ?? null;
+
   const selectedMetaPrivateVideoAsset = useMemo(() => {
     if (!metaCreativeVideoAssetId || !attachedCreativeAssetIds.includes(metaCreativeVideoAssetId)) {
       return null;
@@ -26668,6 +26674,41 @@ function CampaignBuilder({
                           Selected Asset Library image: {selectedMetaPrivateImageAsset.name}
                         </p>
                       )}
+                      {generatedMetaCampaignImage && (
+                        <div className="mt-3 flex items-center gap-3 rounded-lg border border-violet-200 bg-violet-50 p-2">
+                          <img
+                            src={generatedMetaCampaignImage.media.url}
+                            alt="AI-generated Meta ad creative"
+                            className="h-20 w-20 shrink-0 rounded-md bg-white object-contain"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-violet-950">Generated for this campaign</p>
+                            <p className="mt-1 truncate text-[11px] text-violet-800">{generatedMetaCampaignImage.name}</p>
+                            <p className="mt-1 text-[10px] text-violet-700">
+                              {savedCampaignAssetIds[generatedMetaCampaignImage.id]
+                                ? "Saved to Asset Library and attached to the campaign draft."
+                                : savingCampaignAssetIds.includes(generatedMetaCampaignImage.id)
+                                  ? "Saving to Asset Library…"
+                                  : "Preview available. Asset Library save needs attention."}
+                            </p>
+                          </div>
+                          {savedCampaignAssetIds[generatedMetaCampaignImage.id] && metaCreativeImageAssetId !== savedCampaignAssetIds[generatedMetaCampaignImage.id] && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                manuallySelectedMetaCreativeImageRef.current = true;
+                                setMetaCreativeImageAssetId(savedCampaignAssetIds[generatedMetaCampaignImage.id]);
+                                setMetaCreativeImageUrl("");
+                                clearFieldError("metaCreativeImage");
+                                clearPreview();
+                              }}
+                              className="shrink-0 rounded-md border border-violet-300 bg-white px-2 py-1.5 text-[10px] font-semibold text-violet-800"
+                            >
+                              Use generated
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
                   {!metaCatalogCreativeEnabled && metaCreativeFormat === "SINGLE_VIDEO" && (
@@ -27248,11 +27289,15 @@ function CampaignBuilder({
                         : "") ||
                       metaCreativeImageUrl ||
                       selectedMetaPrivateImageAsset?.contentUrl ||
-                      campaignGeneratedAssets.find((asset) =>
-                        asset.media.type === "IMAGE" && asset.capabilityId.startsWith("meta-")
-                      )?.media.url ||
+                      generatedMetaCampaignImage?.media.url ||
                       undefined
                     }
+                    fallbackImageUrls={campaignGeneratedAssets
+                      .filter((asset) =>
+                        asset.capabilityId.startsWith("meta-") &&
+                        asset.media.type === "IMAGE"
+                      )
+                      .map((asset) => asset.media.url)}
                     existingPost={metaUseExistingPagePost
                       ? metaPagePostOptions.find((post) => post.id === metaExistingPostId) ?? null
                       : null}

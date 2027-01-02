@@ -1101,6 +1101,40 @@ function Page() {
   useEffect(() => {
     scheduleAiDraftPersistence();
   }, [
+    selectedPlatforms,
+    creativePrompt,
+    businessName,
+    productHint,
+    websiteUrl,
+    businessDescription,
+    industry,
+    businessModel,
+    targetAudience,
+    differentiator,
+    customerWorkflow,
+    offerDetails,
+    keyMessage,
+    serviceAreas,
+    campaignObjective,
+    selectedReferenceImageUrls,
+    selectedReferenceAssetIds,
+    useDiscoveredBrandColors,
+    metaCreativeFormat,
+    metaCarouselCardCount,
+    creativeStyle,
+    creativeKind,
+    creativeAspectRatio,
+    googleCreativeAspectRatio,
+    googleCampaignType,
+    googleDemandGenFormat,
+    demandGenCarouselCardCount,
+    demandGenCarouselAspectRatio,
+    generatePmaxLogoConcepts,
+    numberOfVariations,
+    copyOptionCount,
+    videoDurationSeconds,
+    textOnly,
+    mediaOnly,
     creativeVariations,
     generatedAssets,
     generatedCapabilityCopies,
@@ -3183,6 +3217,7 @@ function Page() {
       ref={aiDraftRootRef}
       onInputCapture={handleAiDraftControlChange}
       onChangeCapture={handleAiDraftControlChange}
+      onClickCapture={handleAiDraftControlChange}
       className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8"
     >
       <section className="space-y-6">

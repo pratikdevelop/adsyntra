@@ -2118,7 +2118,7 @@ export async function getAssetContent(
     );
   }
 
-  let fileInfo;
+  let fileInfo: Awaited<ReturnType<typeof getStoredAssetFileInfo>>;
   try {
     fileInfo = await getStoredAssetFileInfo(asset.storageKey);
   } catch (error) {

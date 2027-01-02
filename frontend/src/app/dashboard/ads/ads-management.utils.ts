@@ -10,6 +10,7 @@ export interface AdsFilterRecord {
   status: string;
   primaryStatus?: string;
   campaign: string;
+  hierarchy?: string;
   type: string;
   text: string[];
   assetGroupName?: string;
@@ -21,6 +22,7 @@ export interface AdsRecordFilters {
   provider: AdsProviderFilter;
   status: string;
   campaign: string;
+  hierarchy: string;
   type: string;
   search: string;
 }
@@ -75,6 +77,7 @@ export function filterAdRecords<TRecord extends AdsFilterRecord>(
     return (filters.provider === "ALL" || record.provider === filters.provider) &&
       statusMatches &&
       (filters.campaign === "ALL" || record.campaign === filters.campaign) &&
+      (filters.hierarchy === "ALL" || record.hierarchy === filters.hierarchy) &&
       (filters.type === "ALL" || record.type === filters.type) &&
       searchable.includes(query);
   });

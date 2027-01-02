@@ -16426,9 +16426,8 @@ function CampaignBuilder({
     clearPreview();
   };
 
-  const generateCampaignCreatives = async (options?: { textOnly?: boolean; automatic?: boolean }) => {
+  const generateCampaignCreatives = async (options?: { textOnly?: boolean }) => {
     const textOnly = options?.textOnly ?? aiCreativeTextOnly;
-    const automaticGenerationKey = options?.automatic ? autoCreativeGenerationKeyRef.current : null;
     setAiCreativeError("");
     setAiCreativeNotice("");
     if (!textOnly) {
@@ -17033,16 +17032,6 @@ function CampaignBuilder({
       const assetErrors = Array.isArray(data.assetErrors) ? data.assetErrors : [];
 
       setAiCreativeProgressStage("complete");
-      if (automaticGenerationKey) {
-        try {
-          window.sessionStorage.setItem(
-            `adsyntra:campaign-builder:auto-creative:v2:${automaticGenerationKey}`,
-            "completed",
-          );
-        } catch {
-          // The in-memory guard still prevents duplicate generation in this page session.
-        }
-      }
       setAiCreativeMeta({
         model: data.model,
         imageProvider: data.imageProvider,
@@ -17084,18 +17073,6 @@ function CampaignBuilder({
       }
     } catch (generationError) {
       setAiCreativeProgressStage("failed");
-      if (automaticGenerationKey) {
-        try {
-          window.sessionStorage.removeItem(
-            `adsyntra:campaign-builder:auto-creative:v2:${automaticGenerationKey}`,
-          );
-        } catch {
-          // Ignore unavailable browser storage; the in-memory guard is reset below.
-        }
-        if (autoCreativeGenerationKeyRef.current === automaticGenerationKey) {
-          autoCreativeGenerationKeyRef.current = null;
-        }
-      }
       setAiCreativeError(
         generationError instanceof Error
           ? generationError.message
@@ -17128,17 +17105,8 @@ function CampaignBuilder({
     });
     if (autoCreativeGenerationKeyRef.current === generationContextKey) return;
 
-    const storageKey = `adsyntra:campaign-builder:auto-creative:v2:${generationContextKey}`;
-    try {
-      if (window.sessionStorage.getItem(storageKey) === "completed") {
-        autoCreativeGenerationKeyRef.current = generationContextKey;
-        return;
-      }
-    } catch {
-      // Continue with the in-memory guard when browser storage is unavailable.
-    }
     autoCreativeGenerationKeyRef.current = generationContextKey;
-    void generateCampaignCreatives({ textOnly: false, automatic: true });
+    void generateCampaignCreatives({ textOnly: false });
   }, [
     step,
     loadingConnections,

@@ -1711,6 +1711,38 @@ function normalizeMetaGeoLocations(
     normalized.location_types = types;
   }
 
+  // AdSyntra passes country context returned by Meta's own location search.
+  // This internal metadata is used only for validation and is deliberately not
+  // copied into the provider request below.
+  const rawCountryContexts = value._adSyntraCountryContexts;
+  const countryContextCodes = new Set<string>();
+  if (rawCountryContexts !== undefined) {
+    if (!Array.isArray(rawCountryContexts)) {
+      throw new MetaAdsCampaignCreationError(
+        `${fieldName} contains invalid internal location country context.`,
+        400,
+      );
+    }
+    for (const context of rawCountryContexts) {
+      if (!context || typeof context !== "object" || Array.isArray(context)) continue;
+      const code = String((context as Record<string, unknown>).countryCode ?? "").trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code)) countryContextCodes.add(code);
+    }
+  }
+  const countryWideTargets = new Set<string>(normalized.countries ?? []);
+  const overlappingCountryCodes = [...countryContextCodes].filter((code) => countryWideTargets.has(code));
+  const hasNarrowerTargets = Boolean(
+    normalized.regions?.length ||
+    normalized.cities?.length ||
+    normalized.zips?.length
+  );
+  if (hasNarrowerTargets && overlappingCountryCodes.length > 0) {
+    throw new MetaAdsCampaignCreationError(
+      `${fieldName} overlaps: country-wide target(s) ${overlappingCountryCodes.join(", ")} already include one or more selected regions, cities or postal locations in the same country. Keep either the country-wide target or the narrower locations, not both. Meta rejects overlapping geo targets (1487756).`,
+      400,
+    );
+  }
+
   // 8. At least one included geographic selection is required
   if (requireIncludedLocation) {
     const hasLocation = Boolean(

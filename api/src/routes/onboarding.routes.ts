@@ -1390,7 +1390,6 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
     })
       .select("_id status currentStep selectedProviders aiCampaignDraft aiCampaignDraftGeneratedAt aiCampaignDraftGeneration aiCampaignDraftConsumption updatedAt")
       .sort({ updatedAt: -1 })
-      .limit(50)
       .lean()
       .exec();
 

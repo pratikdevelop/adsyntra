@@ -16485,6 +16485,26 @@ function CampaignBuilder({
     clearPreview();
   };
 
+  const getCampaignCreativeGenerationContextKey = () => JSON.stringify({
+    campaignName: campaignName.trim(),
+    businessName: businessName.trim(),
+    websiteUrl: websiteUrl.trim(),
+    description: description.trim(),
+    objective,
+    platforms: [...selectedPlatforms].sort(),
+    creativePrompt: aiCreativePrompt.trim(),
+    creativeStyle: aiCreativeStyle,
+    creativeAspectRatio: aiCreativeAspectRatio,
+    creativeVariationCount: aiCreativeVariationCount,
+    generatePmaxLogoConcepts: aiCreativeGeneratePmaxLogoConcepts,
+    googleCreativeAspectRatio,
+    googleCampaignType,
+    googleDemandGenFormat,
+    metaCreativeFormat,
+    metaDestinationType,
+    templateId: templateCampaignHierarchy?.campaign.name ?? null,
+  });
+
   const generateCampaignCreatives = async (options?: { textOnly?: boolean }) => {
     const textOnly = options?.textOnly ?? aiCreativeTextOnly;
     setAiCreativeError("");
@@ -16980,6 +17000,20 @@ function CampaignBuilder({
         assetRequests,
       };
 
+      if (!textOnly) {
+        const generationContextKey = getCampaignCreativeGenerationContextKey();
+        autoCreativeGenerationKeyRef.current = generationContextKey;
+        if (builderDraftStateRef.current) {
+          builderDraftStateRef.current = {
+            ...builderDraftStateRef.current,
+            creative: {
+              ...builderDraftStateRef.current.creative,
+              autoCreativeGenerationKey: generationContextKey,
+            },
+          };
+        }
+        persistBuilderAutosaveNow();
+      }
       setAiCreativeProgressStage("generating");
       const response = await fetch(`${API_BASE_URL}/api/ai-creative/generate`, {
         method: "POST",
@@ -17165,41 +17199,19 @@ function CampaignBuilder({
   // navigates away and back during the same browser session.
   useEffect(() => {
     if (!builderDraftHydrated || !providerSelectionLoaded || step !== 4 || loadingConnections || aiCreativeGenerating || selectedPlatforms.length === 0) return;
-    if (creativeVariations.length > 0 || campaignGeneratedAssets.length > 0 || generatedCapabilityCopies.length > 0 || aiCreativeMeta?.generationId) return;
-
-    const generationContextKey = JSON.stringify({
-      campaignName: campaignName.trim(),
-      businessName: businessName.trim(),
-      websiteUrl: websiteUrl.trim(),
-      description: description.trim(),
-      objective,
-      platforms: [...selectedPlatforms].sort(),
-      creativePrompt: aiCreativePrompt.trim(),
-      creativeStyle: aiCreativeStyle,
-      creativeAspectRatio: aiCreativeAspectRatio,
-      creativeVariationCount: aiCreativeVariationCount,
-      generatePmaxLogoConcepts: aiCreativeGeneratePmaxLogoConcepts,
-      googleCreativeAspectRatio,
-      googleCampaignType,
-      googleDemandGenFormat,
-      metaCreativeFormat,
-      metaDestinationType,
-      templateId: templateCampaignHierarchy?.campaign.name ?? null,
-    });
-    if (autoCreativeGenerationKeyRef.current === generationContextKey) return;
+    const hasExistingCreativeOutput = (
+      creativeVariations.length > 0
+      || campaignGeneratedAssets.length > 0
+      || generatedCapabilityCopies.length > 0
+      || Boolean(aiCreativeMeta?.generationId)
+    );
+    const generationContextKey = getCampaignCreativeGenerationContextKey();
+    const previousGenerationContextKey = autoCreativeGenerationKeyRef.current;
+    if (previousGenerationContextKey === generationContextKey) return;
+    // Older saved drafts may not have a generation fingerprint. Preserve their
+    // generated output rather than immediately running AI again on first restore.
+    if (hasExistingCreativeOutput && !previousGenerationContextKey) return;
     if (aiCreativeError) setAiCreativeError("");
-    if (builderDraftStateRef.current) {
-      builderDraftStateRef.current = {
-        ...builderDraftStateRef.current,
-        creative: {
-          ...builderDraftStateRef.current.creative,
-          autoCreativeGenerationKey: generationContextKey,
-        },
-      };
-    }
-    // Persist the request fingerprint before starting the API call. If the user
-    // refreshes mid-generation, the same automatic request is not launched twice.
-    persistBuilderAutosaveNow();
     void generateCampaignCreatives({ textOnly: false });
   }, [
     builderDraftHydrated,
@@ -17852,10 +17864,13 @@ function CampaignBuilder({
       googleAppHeadlines,
       googleAppDescriptions,
       googleAdGroupName,
+      googleAdGroupNameUserEdited: googleAdGroupNameUserEditedRef.current,
+      metaAdSetNameUserEdited: metaAdSetNameUserEditedRef.current,
       googleKeywordLines,
       googleNegativeKeywordLines,
       googleKeywordMatchType,
       googleDefaultCpcBid,
+      googleDemandGenAudienceResources,
       googleMerchantCenterId,
       googleShoppingPriority,
       googleShoppingFeedLabel,
@@ -17872,6 +17887,9 @@ function CampaignBuilder({
       pmaxLogoUrl,
       pmaxLandscapeImageUrl,
       pmaxSquareImageUrl,
+      pmaxAssetGroupName,
+      pmaxBrandGuidelinesEnabled,
+      pmaxAudienceResourceNames,
       pmaxSearchThemes,
       googleCreativeAspectRatio,
       googleSearchFinalUrl,
@@ -17905,6 +17923,7 @@ function CampaignBuilder({
       metaIsAdsetBudgetSharingEnabled,
       metaBudgetMode,
       metaDailyBudget,
+      metaDailyBudgetTouched: metaDailyBudgetTouchedRef.current,
       metaLifetimeBudget,
       metaStartTime,
       metaEndTime,
@@ -17953,6 +17972,8 @@ function CampaignBuilder({
       metaAdDescription,
       metaCreativeImageUrl,
       metaCreativeImageAssetId,
+      manuallySelectedMetaCreativeImage: manuallySelectedMetaCreativeImageRef.current,
+      userEditedBuilderFields: [...userEditedBuilderFieldsRef.current],
       metaCreativeVideoAssetId,
       metaCreativeFormat,
       metaCarouselCardAssets,
@@ -18068,6 +18089,7 @@ function CampaignBuilder({
       googleNegativeKeywordLines,
       googleKeywordMatchType,
       googleDefaultCpcBid,
+      googleDemandGenAudienceResources,
       googleMerchantCenterId,
       googleShoppingPriority,
       googleShoppingFeedLabel,
@@ -18084,6 +18106,9 @@ function CampaignBuilder({
       pmaxLogoUrl,
       pmaxLandscapeImageUrl,
       pmaxSquareImageUrl,
+      pmaxAssetGroupName,
+      pmaxBrandGuidelinesEnabled,
+      pmaxAudienceResourceNames,
       pmaxSearchThemes,
       googleCreativeAspectRatio,
       googleSearchFinalUrl,
@@ -18313,16 +18338,26 @@ function CampaignBuilder({
         restoreStoredValue(form, "googleAppHeadlines", setGoogleAppHeadlines);
         restoreStoredValue(form, "googleAppDescriptions", setGoogleAppDescriptions);
         restoreStoredValue(form, "googleAdGroupName", setGoogleAdGroupName);
+        if (typeof form.googleAdGroupNameUserEdited === "boolean") {
+          googleAdGroupNameUserEditedRef.current = form.googleAdGroupNameUserEdited;
+        }
+        if (typeof form.metaAdSetNameUserEdited === "boolean") {
+          metaAdSetNameUserEditedRef.current = form.metaAdSetNameUserEdited;
+        }
         restoreStoredValue(form, "googleKeywordLines", setGoogleKeywordLines);
         restoreStoredValue(form, "googleNegativeKeywordLines", setGoogleNegativeKeywordLines);
         restoreStoredValue(form, "googleKeywordMatchType", setGoogleKeywordMatchType);
         restoreStoredValue(form, "googleDefaultCpcBid", setGoogleDefaultCpcBid);
+        restoreStoredValue(form, "googleDemandGenAudienceResources", setGoogleDemandGenAudienceResources);
         restoreStoredValue(form, "googleMerchantCenterId", setGoogleMerchantCenterId);
         restoreStoredValue(form, "googleShoppingPriority", setGoogleShoppingPriority);
         restoreStoredValue(form, "googleShoppingFeedLabel", setGoogleShoppingFeedLabel);
         restoreStoredValue(form, "googleShoppingContentLanguage", setGoogleShoppingContentLanguage);
         restoreStoredValue(form, "googleShoppingProductGroupType", setGoogleShoppingProductGroupType);
         restoreStoredValue(form, "googleShoppingProductGroupValue", setGoogleShoppingProductGroupValue);
+        restoreStoredValue(form, "pmaxAssetGroupName", setPmaxAssetGroupName);
+        restoreStoredValue(form, "pmaxBrandGuidelinesEnabled", setPmaxBrandGuidelinesEnabled);
+        restoreStoredValue(form, "pmaxAudienceResourceNames", setPmaxAudienceResourceNames);
         restoreStoredValue(form, "pmaxFinalUrl", setPmaxFinalUrl);
         restoreStoredValue(form, "pmaxHeadlines", setPmaxHeadlines);
         restoreStoredValue(form, "pmaxLongHeadline", setPmaxLongHeadline);
@@ -18366,6 +18401,9 @@ function CampaignBuilder({
         restoreStoredValue(form, "metaIsAdsetBudgetSharingEnabled", setMetaIsAdsetBudgetSharingEnabled);
         restoreStoredValue(form, "metaBudgetMode", setMetaBudgetMode);
         restoreStoredValue(form, "metaDailyBudget", setMetaDailyBudget);
+        if (typeof form.metaDailyBudgetTouched === "boolean") {
+          metaDailyBudgetTouchedRef.current = form.metaDailyBudgetTouched;
+        }
         restoreStoredValue(form, "metaLifetimeBudget", setMetaLifetimeBudget);
         restoreStoredValue(form, "metaStartTime", setMetaStartTime);
         restoreStoredValue(form, "metaEndTime", setMetaEndTime);
@@ -18414,6 +18452,14 @@ function CampaignBuilder({
         restoreStoredValue(form, "metaAdDescription", setMetaAdDescription);
         restoreStoredValue(form, "metaCreativeImageUrl", setMetaCreativeImageUrl);
         restoreStoredValue(form, "metaCreativeImageAssetId", setMetaCreativeImageAssetId);
+        if (typeof form.manuallySelectedMetaCreativeImage === "boolean") {
+          manuallySelectedMetaCreativeImageRef.current = form.manuallySelectedMetaCreativeImage;
+        }
+        if (Array.isArray(form.userEditedBuilderFields)) {
+          userEditedBuilderFieldsRef.current = new Set(
+            form.userEditedBuilderFields.filter((value): value is string => typeof value === "string"),
+          );
+        }
         restoreStoredValue(form, "metaCreativeVideoAssetId", setMetaCreativeVideoAssetId);
         restoreStoredValue(form, "metaCreativeFormat", setMetaCreativeFormat);
         restoreStoredValue(form, "metaCarouselCardAssets", setMetaCarouselCardAssets);

@@ -29343,12 +29343,15 @@ function CampaignBuilder({
                       </div>
                       {liveApiResponse && (
                         <span
-                          className={`rounded-full px-3 py-1.5 text-xs font-bold ${liveApiResponse.success === true
-                            ? "bg-green-100 text-green-800"
-                            : hasLiveCreatedResources ||
-                              liveApiResponse.partialSuccess
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-red-100 text-red-800"
+                          className={`rounded-full px-3 py-1.5 text-xs font-bold ${liveApiResponse.execution?.validateOnly === true
+                            ? "bg-blue-100 text-blue-800"
+                            : liveApiResponse.success === true
+                              ? "bg-green-100 text-green-800"
+                              : hasLiveCreatedResources ||
+                                liveApiResponse.partialSuccess ||
+                                hasUncertainProviderOutcome
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-red-100 text-red-800"
                             }`}
                         >
                           {liveOverallStatus}
@@ -29360,6 +29363,13 @@ function CampaignBuilder({
                       <p className="mt-4 text-sm leading-6 text-slate-700">
                         {liveApiResponse.message}
                       </p>
+                    )}
+
+                    {liveApiResponse?.execution?.validateOnly === true && liveApiResponse.success === true && (
+                      <div role="status" className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
+                        <p className="text-sm font-bold text-blue-950">Provider validation succeeded. No campaign resources were created.</p>
+                        <p className="mt-1 text-sm leading-6 text-blue-900">Review the validation details below. You can continue editing or switch to confirmed Live creation when you are ready.</p>
+                      </div>
                     )}
 
                     {liveApiResponse?.campaign?.id && (
@@ -29381,24 +29391,51 @@ function CampaignBuilder({
                       </div>
                     )}
 
-                    {hasExistingLiveCampaignResources && (
-                      <div role="alert" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
-                        <p className="text-sm font-bold text-amber-950">Provider resources have already been created. Do not run this campaign request again.</p>
-                        <p className="mt-1 text-sm leading-6 text-amber-900">
-                          Changes in this builder do not update the saved provider resources. Use guided recovery to correct the failed step and continue with the existing campaign.
+                    {hasExistingLiveCampaignResources && liveApiResponse?.success === true && (
+                      <div role="status" className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+                        <p className="text-sm font-bold text-emerald-950">Campaign created successfully on all selected providers.</p>
+                        <p className="mt-1 text-sm leading-6 text-emerald-900">
+                          The provider resource IDs are saved. Resources were requested in PAUSED state. This campaign is complete; no recovery or replay is required.
                         </p>
-                        {hasSavedMetaRecoveryTarget && liveApiResponse?.campaign?.id ? (
-                          <Link
-                            className="mt-3 inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-                            href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(liveApiResponse.campaign.id)}`}
-                          >
-                            Open guided campaign recovery
-                          </Link>
-                        ) : (
-                          <Link className="mt-3 inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800" href="/dashboard/campaigns">
-                            View saved campaigns
-                          </Link>
-                        )}
+                        <Link className="mt-3 inline-flex items-center rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800" href="/dashboard/campaigns">
+                          View campaigns
+                        </Link>
+                      </div>
+                    )}
+
+                    {hasExistingLiveCampaignResources && liveApiResponse?.success !== true && (
+                      <div role="alert" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                        <p className="text-sm font-bold text-amber-950">
+                          {hasUncertainProviderOutcome
+                            ? "A provider creation outcome is uncertain. Do not replay this request."
+                            : "Some provider resources have already been created. Do not replay this request."}
+                        </p>
+                        <p className="mt-1 text-sm leading-6 text-amber-900">
+                          Changes in this builder do not update saved provider resources. Use the saved campaign's recovery view to inspect every provider and continue only eligible remaining branches.
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {hasCampaignRecoveryTarget && (
+                            <Link
+                              className="inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                              href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(applicationCampaignId)}`}
+                            >
+                              Open provider recovery
+                            </Link>
+                          )}
+                          {hasRemainingAiDraftProvider && start.kind === "legacy" && (
+                            <Link
+                              className="inline-flex items-center rounded-lg bg-indigo-700 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-800"
+                              href={`/dashboard/campaigns/new?aiDraftRunId=${encodeURIComponent(start.onboardingRunId)}`}
+                            >
+                              Continue remaining provider{remainingAiProviders.length === 1 ? "" : "s"} ({remainingAiProviders.map((provider) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(", ")})
+                            </Link>
+                          )}
+                          {!hasCampaignRecoveryTarget && !hasRemainingAiDraftProvider && (
+                            <Link className="inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800" href="/dashboard/campaigns">
+                              View saved campaigns
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     )}
 
@@ -29474,11 +29511,15 @@ function CampaignBuilder({
                                 providerResult.creationStatus?.toLowerCase() ===
                                 "partial");
                             const providerStatusLabel =
-                              providerResult.success === true
-                                ? "Created"
-                                : providerIsPartial
-                                  ? "Partially created"
-                                  : "Failed";
+                              liveApiResponse?.execution?.validateOnly === true && providerResult.success === true
+                                ? "Validated"
+                                : providerResult.success === true
+                                  ? "Created"
+                                  : providerIsPartial
+                                    ? "Partially created"
+                                    : providerResult.creationStatus?.toLowerCase() === "needs_attention"
+                                      ? "Needs reconciliation"
+                                      : "Failed";
                             const providerResultRecord = asObject(providerResult);
                             const providerErrorContainer = asObject(
                               providerResultRecord.providerErrorDetails,

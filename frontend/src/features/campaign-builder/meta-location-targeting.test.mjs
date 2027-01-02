@@ -107,6 +107,29 @@ test("rejects country-wide targeting that overlaps verified child locations", ()
   );
 });
 
+test("ignores stale country context after its city key is removed from the draft", () => {
+  const edited = {
+    ...included,
+    countries: "IN",
+    regionKeys: "",
+    cityKeys: "",
+    zipKeys: "",
+    countryContexts: [{
+      countryCode: "IN",
+      countryName: "India",
+      locationKeys: ["city:1019761"],
+    }],
+  };
+  assert.equal(
+    getMetaLocationTargetingError(edited, { ...excluded, countries: "", regionKeys: "", cityKeys: "", zipKeys: "" }),
+    null,
+  );
+  assert.equal(
+    buildMetaGeoLocationPayload(edited)._adSyntraCountryContexts,
+    undefined,
+  );
+});
+
 test("passes verified country context as internal metadata for API-side Meta validation", () => {
   const payload = buildMetaGeoLocationPayload({
     ...included,

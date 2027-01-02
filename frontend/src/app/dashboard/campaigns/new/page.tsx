@@ -3299,6 +3299,7 @@ function CampaignBuilder({
   const builderControlsByStepRef = useRef<Record<string, CampaignBuilderControlSnapshot[]>>({});
   const builderControlsLoadedRef = useRef(false);
   const builderDraftStateRef = useRef<CampaignBuilderStoredDraft | null>(null);
+  const builderDraftSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const builderDraftHydratedRef = useRef(false);
   const builderDraftUserInteractedRef = useRef(false);
   const [builderDraftHydrated, setBuilderDraftHydrated] = useState(false);
@@ -3534,7 +3535,10 @@ function CampaignBuilder({
       window.localStorage.setItem(createCampaignBuilderAutosaveKey(decisionDraftId), JSON.stringify(snapshot));
       const draftState = builderDraftStateRef.current;
       if (draftState) {
-        void saveAiCreationDraft(createCampaignBuilderDraftPersistenceKey(decisionDraftId), draftState)
+        const persistenceKey = createCampaignBuilderDraftPersistenceKey(decisionDraftId);
+        builderDraftSaveQueueRef.current = builderDraftSaveQueueRef.current
+          .catch(() => undefined)
+          .then(() => saveAiCreationDraft(persistenceKey, draftState))
           .catch(() => {
             // The in-memory draft and local control snapshot remain usable if IndexedDB is unavailable.
           });
@@ -17981,7 +17985,12 @@ function CampaignBuilder({
     },
   };
   const builderDraftPersistenceFingerprint = useMemo(
-    () => JSON.stringify(builderDraftStateRef.current),
+    () => JSON.stringify(builderDraftStateRef.current, (_key, value) => {
+      if (typeof value === "string" && /^(blob:|data:)/i.test(value) && value.length > 512) {
+        return value.slice(0, 160) + "#length:" + value.length;
+      }
+      return value;
+    }),
     [
       campaignName,
       businessName,

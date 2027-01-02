@@ -18589,6 +18589,10 @@ function CampaignBuilder({
             setCampaignRetryNotice(
               "The previous provider attempt failed before any resources were created. Available providers are ready for a fresh request. Review or edit the saved settings, then submit again.",
             );
+          } else if (isRemainingAiProviderContinuation) {
+            setCampaignRetryNotice(
+              "This saved campaign has already been processed for another provider branch. Only providers still marked AVAILABLE are included here; successful or needs-attention branches will not be submitted again.",
+            );
           }
         }
         restoreStoredValue(form, "campaignName", setCampaignName);

@@ -3,101 +3,102 @@
 **Audit date:** 2 January 2027  
 **Repository:** `pratikdevelop/adsyntra`  
 **Branch:** `feature/ads-management-page-upgrade`  
-**Branch sync:** `main` is fully contained in this branch (0 commits behind, 11 commits ahead at audit time).  
-**Scope:** Ads Management page and supporting Google Ads / Meta Ads listing, preview, lifecycle and ad-creation API paths.
+**Main sync:** The branch was confirmed at 0 commits behind `main` before the Ads Management implementation updates in this work.  
+**Scope:** Ads Management frontend and supporting Google Ads / Meta Ads listing, hierarchy, preview, insights, status and ad-creation paths.
 
 ## Executive assessment
 
-**Not release-ready yet.** The branch contains a substantial listing and diagnostics implementation, selected-account authorization helpers, provider pagination, Performance Max asset handling, and provider creation service builders. However, the page and API contracts are not aligned: the UI calls ad-level status and Meta Insights endpoints that are not registered in the Ads router, and there is no Create Ad workflow in the page. Automated tests were not executed for this audit.
+**Implementation is in place for the requested v1 flows, but release verification is still outstanding.** The page now has platform/campaign/ad-group-or-ad-set/status/format/search filters, account-scoped lifecycle and preview/insights routes, and a guarded Create Ad flow for Google Responsive Search Ads and Meta Single Image / Single Video creatives. Live creation defaults to paused and requires explicit confirmation plus persisted idempotency.
 
-## What is present
+Automated tests, TypeScript checks, frontend lint/build and real provider test-account operations were **not executed** from this environment. Do not treat this source review as a passing build or provider certification.
+
+## Verified implementation
+
+### Listing, filtering and page states
 
 - Google Ads and Meta Ads list routes require an authenticated user and resolve the selected active account through the account-authorization helper.
-- The account list endpoints validate the requested account against the stored selected account and connected provider connection.
-- Google listing supports campaign/ad-group/ad/status/type and provider reporting filters, with a next-page token.
-- Meta account listing supports cursor pagination; the Meta service resolves dynamic creative image hashes when possible.
-- Google Performance Max asset groups and linked assets are fetched separately from standard ads. The UI represents these as `PMAX_ASSET` records and does not present them as standard ad instances.
-- The page has platform, campaign, format, status and text-search filters, refresh, per-provider load-more controls, summary cards, partial-provider loading via `Promise.allSettled`, an ad-detail dialog and CSV export.
-- The detail dialog includes a confirmation step before attempting a pause/resume request.
-- Provider creation building blocks already exist outside the Ads router:
-  - Google `createGoogleAdsResponsiveSearchAd` validates RSA headlines/descriptions/final URL, defaults to validate-only, requires explicit confirmation for live creation, and creates the ad paused.
-  - Meta `createMetaAdsAdCreative` and `createMetaAdsAd` support validated creative/ad creation with explicit confirmation and paused status.
+- The list routes verify the requested account against the signed-in user's selected active account and connected provider connection.
+- Google listing uses provider pagination; Meta listing uses cursor pagination.
+- The page exposes platform, campaign, status, format, ad-group / ad-set and text-search filters. Hierarchy labels are also searchable.
+- Pagination remains provider-specific, with Load more controls. Filters are applied to records currently loaded.
+- Google Performance Max asset groups and linked assets remain represented separately as `PMAX_ASSET`; they are not presented as standard ad instances.
+- Loading, empty, refresh, partial-provider failure, detail dialog and CSV export states are present.
+- The page displays the active selected account identifier. The Create Ad modal does not switch accounts itself; users must change the selected account through the Provider page.
 
-## Release blockers
+### Status, preview and insights APIs
 
-### P0 — Ads page mutations are not backed by matching Ads routes
+The Ads router now registers:
 
-The page calls:
+- `POST /google/ads/:adId/status`
+- `POST /meta/ads/:adId/status`
+- `GET /meta/ads/:adId/preview`
+- `GET /meta/ads/:adId/insights`
 
-- `POST /api/ads/google/ads/:adId/status`
-- `POST /api/ads/meta/ads/:adId/status`
-- `GET /api/ads/meta/ads/:adId/insights`
+Google status changes verify that the ad resource is found under the selected customer and read the provider status back after mutation. Meta status changes use the account-scoped service with provider read-back. Meta preview and Insights calls validate the selected account; preview uses the account-scoped official preview service. Unsupported status values, placements, date presets and non-numeric provider ad IDs are rejected before provider mutations.
 
-The current `api/src/routes/ads.routes.ts` snapshot registers only GET handlers. It does not register either status route or the Meta Insights route. As written, the UI's pause/resume and Meta Insights actions cannot complete through this router.
+HTTP 5xx responses from the Ads router now return a stable generic message while detailed errors are logged server-side. Expected validation and authorization 4xx messages remain actionable.
 
-The Meta preview route is registered, but it calls `getMetaAdPreview` directly. The UI sends `accountId`, while the route does not validate that request account or call the account-scoped `getMetaAdPreviewForAccount` service. A preview must verify the ad belongs to the selected account before requesting it.
+### Create Ad flow
 
-The integration test file already expects status, preview and Insights behavior, but its expected service imports/response shape do not match the current router implementation. These tests need to be reconciled with the actual API contract and executed.
+The Ads Management page now has a global `+ Create Ad` action and a guided edit → validate → review → confirm flow.
 
-### P0 — Create Ad is not implemented in the Ads Management page
+- Platform: Google Ads or Meta Ads.
+- Account: shows the active selected account. Account switching remains on the Provider page.
+- Campaign: loaded from the app's provider campaign lookup, rather than inferred only from ads already loaded on this page.
+- Parent resource: Google Ad Groups and Meta Ad Sets are fetched from the existing selected-account hierarchy routes.
+- Meta Page: selected from the existing Facebook Page identity lookup, restricted in the UI to Pages reporting the `ADVERTISE` task.
 
-- `frontend/src/app/dashboard/ads/page.tsx` contains no Create Ad button, create modal/form, review step or create handler.
-- `api/src/routes/ads.routes.ts` has no ad-creation POST endpoint.
-- Existing Google RSA and Meta creative/ad builders are not wired to an Ads Management route.
-- The existing Meta helper in `api/src/metaadsAPI/services/ads.ts` that accepts an existing creative ID is not sufficient by itself for the requested Page + copy + headline + CTA + destination + media workflow.
-- Before live creation, the route must validate the selected account and prove that the supplied campaign and ad group/ad set belong to that account and to one another. A client-supplied resource ID or matching account prefix alone is not enough.
-- Creation must default to validate-only, require explicit confirmation for live provider calls, create ads paused, and handle partial Meta creative-created/ad-failed outcomes without suggesting that the ad was created.
-- Durable server-side idempotency is not present in the Ads route contract. Client-side button disabling alone is not sufficient to claim duplicate-submission protection.
+Supported creation formats:
 
-### P0 — Ads router type imports need correction
+- **Google:** Responsive Search Ad (RSA), 3–15 unique headlines up to 30 characters each, 2–4 unique descriptions up to 90 characters each, final URL and optional display paths.
+- **Meta:** Single Image or Single Video, Page, primary text, headline, optional description, CTA, HTTPS destination, and either an HTTPS image URL / existing Meta image hash or a processed Meta Video ID plus HTTPS thumbnail URL.
 
-At the top of `api/src/routes/ads.routes.ts`, `MetaAdsServiceContext` and `ListMetaAdsInput` are imported from `metaadsAPI/services/ads.js`, which imports but does not export those types. The same names are then imported from `metaadsAPI/interfaces/ads.js`. Remove the invalid service-module type imports and keep the interface imports. Run API typecheck after the correction.
+The backend re-verifies the selected account and parent hierarchy before creation. Google Ad Groups are checked against the selected customer and campaign. Meta Ad Sets are checked against the requested campaign and its selected account. Validation-only is the default. Live creation requires `validateOnly: false`, `confirm: true` and an `Idempotency-Key`; created ads are left paused.
 
-### P1 — Internal errors can be exposed to the browser
+A persistent Mongoose `AdCreationRequest` record stores owner, provider, account, request fingerprint, idempotency key, campaign, parent resource, creative/ad IDs and reconciliation status. Google ambiguous outcomes are marked for reconciliation. Meta's Creative → Ad sequence records partial completion and blocks blind retries under the same key. The model declares the required unique idempotency index; confirm that the index is created in the deployment database before enabling live creation.
 
-The shared `sendError` helper returns an exception's message even for HTTP 5xx responses. Detailed provider/internal errors should be logged server-side; return a stable generic 5xx message to the client. Preserve safe, actionable validation messages for expected 4xx responses.
+## Remaining release blockers / manual verification
 
-### P1 — Hierarchy filters are incomplete
+### P0 — Run checks in a Git-capable environment
 
-The page exposes campaign, format, status, platform and search filters, but no dedicated Google ad-group or Meta ad-set filter. The API has campaign-to-ad-group and campaign-to-ad-set lookup routes, but the page does not use those hierarchy lists as filters.
+The following checks are still unexecuted:
 
-### P1 — Account labels and creation hierarchy UX
+1. `cd api && npm run typecheck`
+2. `cd api && npm run test:ads-management`
+3. Frontend lint and production build.
+4. UI interaction verification for filters, pagination, modal validation, review, failure and success states.
 
-The summary cards show the selected account ID as the primary account label rather than a friendly account name. The page has no guided selection sequence for platform → connected account → existing campaign → Google ad group / Meta ad set.
+A focused API script, `test:ads-management`, was added. Its tests include account authorization, status, preview, Insights, Google validate-only and idempotent creation, Meta validate-only and Creative/Ad creation replay, plus hierarchy filtering utility tests. These tests are source changes only until executed.
 
-## Loading, empty and pagination review
+### P0 — Real provider test-account checks
 
-- Loading and refresh states are present.
-- Empty state distinguishes a missing selected connection/account from a filtered/no-results state.
-- Google and Meta provider requests are isolated with `Promise.allSettled`, allowing one provider to fail while the other still renders.
-- Pagination is provider-specific and exposed through Load more controls.
-- Filters operate on records currently loaded; labels such as “All campaigns (loaded)” communicate that limitation.
-- Provider API errors are currently surfaced from response messages. Server-side 5xx sanitization is needed before release.
+Using dedicated authorized test accounts only, verify:
 
-## Tests and verification status
+- Google and Meta list pagination and filters.
+- Google and Meta pause/resume read-back.
+- Meta official preview and Insights response.
+- Google RSA provider validate-only and paused creation.
+- Meta Single Image and Single Video validation, creative creation, paused Ad creation, and partial-failure reconciliation.
+- Cross-account and wrong-parent requests are rejected.
+- Duplicate requests replay or return a reconciliation conflict instead of creating a second provider object.
 
-**Not executed in this environment.** This is a source inspection of the GitHub branch, not a local build or provider certification.
+No real provider mutation was performed during this source review.
 
-- API test files exist for listing/account authorization and provider services.
-- `api/package.json` does not currently define a `test:ads-management` script, so the focused tests are not exposed through the documented command.
-- The route integration tests assert endpoints that the current router does not register. Treat the route suite as unverified until the handlers and test fixtures are reconciled.
-- No real Google Ads or Meta Ads test account mutation was performed.
-- Run API typecheck/build and focused tests, frontend lint/build and UI interaction tests after implementation.
-- Verify list, preview, pause/resume and create using dedicated authorized test accounts only. Never test mutations against production/customer-owned campaigns without explicit authorization.
+### P1 — Operational and UX follow-ups
 
-## Suggested v1 scope
+- Verify the `ad_creation_requests` unique index is present in the deployment database before permitting live creation.
+- The account displayed in the modal is the active selected account, not a free-form account picker. Account switching remains on the Provider page to preserve current account-binding rules.
+- The global Create Ad action is implemented; dedicated quick-create actions on separate campaign/ad-group/ad-set rows are not present in the current Ads page layout.
+- The selected Meta Page must also be accepted by the chosen Meta Ad Account. Meta remains the final authority during creative creation; provider test-account verification should confirm Page/ad-account compatibility.
+- Summary cards still use selected account IDs as the primary account label; a friendly provider account name can be added as polish.
+- The page's list filters and CSV export apply to loaded records, not every provider record beyond the current pagination cursor.
 
-1. Align the Ads router with the status, preview and Insights calls already made by the page, with account/resource ownership verification and safe error mapping.
-2. Add a guarded Create Ad flow for Google RSA and supported Meta creative formats, reusing the existing provider creation builders rather than duplicating provider payload logic.
-3. Add platform/account/campaign/ad group or ad set selection, inline provider-specific validation, counters, a review step and a confirmation-gated live request.
-4. Add durable idempotency and partial-failure handling before treating live creation as release-ready.
-5. Add hierarchy filters and friendlier selected-account labels.
-6. Run automated checks and complete provider test-account verification.
+## Supported v1 scope and v1.1 candidates
 
-## v1.1 candidates
+**Current v1 creation scope:** Google RSA; Meta Single Image and Single Video using an existing image hash/HTTPS image URL or processed Meta Video ID. Existing campaigns and hierarchy only. No campaign or ad-set creation is performed by this flow.
 
-Bulk operations, ad editing/deletion where provider-supported, saved views, advanced sorting, richer audit history, further creative formats and fully guided video upload/processing should follow only after the core v1 flows are verified.
+**v1.1 candidates:** additional Meta formats (carousel/catalog), a media upload and video-processing pipeline, provider-supported ad editing/deletion, bulk actions, dedicated parent-row quick actions, saved views, advanced sorting and richer audit history.
 
 ## Workflow note
 
-The branch contains `.github/workflows/ads-management-api.yml` with push and pull-request triggers. Workflow changes were intentionally excluded from this Ads Management work, per the instruction to skip workflow work; this audit does not claim the repository-wide workflow policy is satisfied.
+Workflow configuration was intentionally left untouched, per the instruction to skip workflow work. The branch's `.github/workflows/ads-management-api.yml` still requires a separate review against the repository's workflow policy; this Ads Management implementation does not claim that policy is satisfied.

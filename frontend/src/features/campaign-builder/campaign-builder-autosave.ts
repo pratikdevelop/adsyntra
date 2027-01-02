@@ -70,7 +70,11 @@ function controlKey(
 ): string {
   if (element.id) return "id:" + element.id;
   const name = element.getAttribute("name");
-  if (name) return "name:" + name;
+  if (name) {
+    const occurrence = occurrences.get("name:" + name) ?? 0;
+    occurrences.set("name:" + name, occurrence + 1);
+    return "name:" + name + ":" + occurrence;
+  }
 
   const fieldKey = element.closest<HTMLElement>("[data-campaign-field-key]")?.dataset.campaignFieldKey;
   const explicitKey = element.dataset.campaignAutosaveKey;

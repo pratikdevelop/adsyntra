@@ -6650,22 +6650,38 @@ function CampaignBuilder({
     && start.kind === "legacy"
     && Boolean(start.onboardingRunId)
     && remainingAiProviders.length > 0;
+  const hasDefinitiveNoResourceProviderFailures = liveProviderEntries.length > 0
+    && liveProviderEntries.every(([, providerResult]) => {
+      const status = String(providerResult.creationStatus ?? "").toLowerCase();
+      const statusCode = Number(providerResult.providerStatusCode ?? 0);
+      return providerResult.success !== true
+        && status === "failed"
+        && statusCode >= 400
+        && statusCode < 500
+        && (providerResult.partialResources?.length ?? 0) === 0;
+    });
   const isSafeAiDraftRetryAvailable = isOnboardingAiDraft
     && start.kind === "legacy"
-    && liveApiResponse?.success === false
+    && selectedPlatforms.length > 0
+    && selectedPlatforms.every((provider) => remainingAiProviders.includes(provider));
+  const isSafeProviderRetryAvailable = Boolean(
+    liveApiResponse?.success === false
     && liveApiResponse?.execution?.validateOnly !== true
     && !liveApiResponse?.partialSuccess
     && !hasExistingLiveCampaignResources
     && !hasUncertainProviderOutcome
-    && selectedPlatforms.length > 0
-    && selectedPlatforms.every((provider) => remainingAiProviders.includes(provider));
+    && (
+      isSafeAiDraftRetryAvailable
+      || (!isOnboardingAiDraft && hasDefinitiveNoResourceProviderFailures)
+    )
+  );
 
   const prepareSafeAiDraftRetry = () => {
-    if (!isSafeAiDraftRetryAvailable) return;
+    if (!isSafeProviderRetryAvailable) return;
     setCampaignApiResponse(null);
     setCampaignApiError("");
     setCampaignRetryNotice(
-      "The previous attempt created no provider resources. The selected provider branches are safe to retry. Review or edit the settings, then submit a new Live request; the normal confirmation will still be required.",
+      "The previous attempt created no provider resources. The failed provider branches are safe to retry. Review or edit the settings, then submit a new Live request; the normal confirmation will still be required.",
     );
     setCampaignSubmissionIdempotencyKey("");
     setCampaignSubmissionFingerprint("");
@@ -30208,18 +30224,18 @@ function CampaignBuilder({
                       </p>
                     ) : null}
 
-                    {isSafeAiDraftRetryAvailable && (
+                    {isSafeProviderRetryAvailable && (
                       <div role="status" className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
                         <p className="text-sm font-bold text-blue-950">No provider resources were created by the failed attempt.</p>
                         <p className="mt-1 text-sm leading-6 text-blue-900">
-                          AdSyntra confirms that {selectedPlatforms.map((provider) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(" and ")} remain available in this saved AI draft. You can prepare a fresh request without replaying an existing provider campaign.
+                          AdSyntra confirms that {selectedPlatforms.map((provider) => provider === "googleAds" ? "Google Ads" : "Meta Ads").join(" and ")} can be submitted as a fresh provider attempt. Existing provider resources are not replayed.
                         </p>
                         <button
                           type="button"
                           onClick={prepareSafeAiDraftRetry}
                           className="mt-3 inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
                         >
-                          Prepare retry for available providers
+                          Prepare a new provider attempt
                         </button>
                       </div>
                     )}

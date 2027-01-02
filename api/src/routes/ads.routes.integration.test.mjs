@@ -223,19 +223,19 @@ test("Google Ads endpoint returns 404 when no active selected account exists", a
 });
 
 test("Google pause/resume endpoint authorizes the selected account before the provider action", async () => {
-  const response = await request("/ads/google/ads/ad-42/status", {
+  const response = await request("/ads/google/ads/42/status", {
     method: "POST",
     body: { accountId: "customers/123-456-7890", status: "paused" },
   });
   assert.equal(response.status, 200);
   assert.equal(response.body.verifiedStatus, "PAUSED");
   assert.deepEqual(state.googleStatusCalls, [[
-    "user-1", "1234567890", "ad-42", "PAUSED",
+    "user-1", "1234567890", "42", "PAUSED",
   ]]);
 });
 
 test("Google pause/resume endpoint rejects unsupported states before database or provider access", async () => {
-  const response = await request("/ads/google/ads/ad-42/status", {
+  const response = await request("/ads/google/ads/42/status", {
     method: "POST",
     body: { accountId: "1234567890", status: "REMOVED" },
   });
@@ -261,7 +261,7 @@ test("Meta Ads endpoint accepts the provider account prefix and uses the selecte
 
 test("Meta pause/resume endpoint authorizes the selected account before the provider action", async () => {
   state.account = selectedAccount("metaAds", "act_1234567890");
-  const response = await request("/ads/meta/ads/meta-ad-7/status", {
+  const response = await request("/ads/meta/ads/7/status", {
     method: "POST",
     body: { accountId: "1234567890", status: "paused" },
   });
@@ -269,23 +269,23 @@ test("Meta pause/resume endpoint authorizes the selected account before the prov
   assert.equal(response.body.verifiedStatus, "PAUSED");
   assert.equal(state.metaStatusCalls.length, 1);
   assert.equal(state.metaStatusCalls[0][1], "act_1234567890");
-  assert.equal(state.metaStatusCalls[0][2], "meta-ad-7");
+  assert.equal(state.metaStatusCalls[0][2], "7");
   assert.equal(state.metaStatusCalls[0][3], "PAUSED");
 });
 
 test("Meta preview endpoint requests the selected placement and rejects unsupported placements", async () => {
   state.account = selectedAccount("metaAds", "act_1234567890");
-  const accepted = await request("/ads/meta/ads/meta-ad-8/preview?accountId=1234567890&adFormat=INSTAGRAM_REELS");
+  const accepted = await request("/ads/meta/ads/8/preview?accountId=1234567890&adFormat=INSTAGRAM_REELS");
   assert.equal(accepted.status, 200);
   assert.equal(accepted.body.previewType, "OFFICIAL_META_PREVIEW");
   assert.equal(state.metaPreviewCalls.length, 1);
   assert.equal(state.metaPreviewCalls[0][1], "act_1234567890");
-  assert.equal(state.metaPreviewCalls[0][2].adId, "meta-ad-8");
+  assert.equal(state.metaPreviewCalls[0][2].adId, "8");
   assert.equal(state.metaPreviewCalls[0][2].adFormat, "INSTAGRAM_REELS");
 
   resetState();
   state.account = selectedAccount("metaAds", "act_1234567890");
-  const rejected = await request("/ads/meta/ads/meta-ad-8/preview?accountId=1234567890&adFormat=UNKNOWN");
+  const rejected = await request("/ads/meta/ads/8/preview?accountId=1234567890&adFormat=UNKNOWN");
   assert.equal(rejected.status, 400);
   assert.equal(state.accountFilters.length, 0);
   assert.equal(state.metaPreviewCalls.length, 0);
@@ -293,19 +293,19 @@ test("Meta preview endpoint requests the selected placement and rejects unsuppor
 
 test("Meta Insights endpoint validates date presets and returns selected-account currency and timezone", async () => {
   state.account = selectedAccount("metaAds", "act_1234567890");
-  const accepted = await request("/ads/meta/ads/meta-ad-9/insights?accountId=1234567890&datePreset=last_7d");
+  const accepted = await request("/ads/meta/ads/9/insights?accountId=1234567890&datePreset=last_7d");
   assert.equal(accepted.status, 200);
   assert.equal(accepted.body.currency, "USD");
   assert.equal(accepted.body.timezone, "UTC");
   assert.equal(accepted.body.impressions, 42);
   assert.equal(state.metaInsightsCalls.length, 1);
   assert.equal(state.metaInsightsCalls[0][1], "act_1234567890");
-  assert.equal(state.metaInsightsCalls[0][2], "meta-ad-9");
+  assert.equal(state.metaInsightsCalls[0][2], "9");
   assert.equal(state.metaInsightsCalls[0][3], "last_7d");
 
   resetState();
   state.account = selectedAccount("metaAds", "act_1234567890");
-  const rejected = await request("/ads/meta/ads/meta-ad-9/insights?accountId=1234567890&datePreset=all_time");
+  const rejected = await request("/ads/meta/ads/9/insights?accountId=1234567890&datePreset=all_time");
   assert.equal(rejected.status, 400);
   assert.equal(state.accountFilters.length, 0);
   assert.equal(state.metaInsightsCalls.length, 0);

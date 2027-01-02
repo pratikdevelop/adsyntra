@@ -34,13 +34,13 @@ function sanitizeGoogleAdsDiagnosticValue(value: unknown, depth = 0): unknown {
   if (depth > 6) return "[truncated]";
   if (typeof value === "string") {
     let sanitized = value
-      .replace(/(access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization)(\\s*[:=]\\s*)[^\\s,;]+/gi, "$1$2[redacted]")
-      .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
-      .replace(/\\bya29\\.[A-Za-z0-9._-]+\\b/g, "[redacted credential]")
-      .replace(/\\bEAA[A-Za-z0-9]+\\b/g, "[redacted credential]")
-      .replace(/customers\\/\\d+/gi, "customers/[redacted]")
-      .replace(/\\bact_\\d+\\b/gi, "act_[redacted]");
-    sanitized = sanitized.replace(/https?:\\/\\/[^\\s"'<>]+/gi, (rawUrl) => {
+      .replace(/(access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization)(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[redacted]")
+      .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+      .replace(/\bya29\.[A-Za-z0-9._-]+\b/g, "[redacted credential]")
+      .replace(/\bEAA[A-Za-z0-9]+\b/g, "[redacted credential]")
+      .replace(/customers\/\d+/gi, "customers/[redacted]")
+      .replace(/\bact_\d+\b/gi, "act_[redacted]");
+    sanitized = sanitized.replace(/https?:\/\/[^\s"'<>]+/gi, (rawUrl) => {
       try {
         const parsed = new URL(rawUrl);
         return parsed.origin + parsed.pathname;

@@ -2539,8 +2539,8 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       }}
                                     >
                                       {h === "active" ? "Pause" : "Resume"}
-                                    </Button>
-                                    <Button
+                                    </Button>}
+                                    {!campaign.savedOnly && <Button
                                       variant="outlined"
                                       size="small"
                                       startIcon={<ContentCopyRoundedIcon sx={{ fontSize: 15 }} />}
@@ -2562,7 +2562,7 @@ const handleToggleStatus = (campaign: GlobalCampaign) => {
                                       }}
                                     >
                                       Copy ID
-                                    </Button>
+                                    </Button>}
                                   </Stack>
                                 </Box>
                               </Collapse>

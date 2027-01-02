@@ -6645,6 +6645,72 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
 });
 
 router.get(
+    "/idempotency/:key",
+    requireCampaignAuthMiddleware,
+    async (req: Request, res: Response) => {
+        try {
+            const { userId } = getAuth(req);
+            if (!userId) return res.status(401).json({ success: false, message: "Authentication required." });
+            const idempotencyKey = String(req.params.key ?? "").trim();
+            if (!idempotencyKey || idempotencyKey.length > 200) {
+                return res.status(400).json({ success: false, message: "Invalid campaign request key." });
+            }
+
+            const campaign = await CampaignModel.findOne({
+                ownerUserId: userId,
+                idempotencyKey,
+            }).lean().exec();
+            if (!campaign) {
+                return res.status(404).json({
+                    success: false,
+                    code: "CAMPAIGN_IDEMPOTENCY_NOT_FOUND",
+                    message: "No saved campaign record exists for this request yet.",
+                });
+            }
+
+            let aiCampaignDraftConsumption: unknown = undefined;
+            const onboardingRunId = typeof campaign.onboardingRunId === "string"
+                ? campaign.onboardingRunId
+                : campaign.onboardingRunId ? String(campaign.onboardingRunId) : "";
+            if (onboardingRunId) {
+                const providerWorkPending = (campaign.platforms ?? []).some((provider: AdvertisingProvider) => {
+                    const status = String(campaign.providers?.[provider]?.creationStatus ?? "").toLowerCase();
+                    return status === "pending" || status.endsWith("_in_progress");
+                });
+                if (!providerWorkPending) {
+                    await reconcileAiCampaignDraftIdempotencyReplay({
+                        runId: onboardingRunId,
+                        clerkUserId: userId,
+                        requestId: idempotencyKey,
+                        campaignId: String(campaign._id),
+                        platforms: campaign.platforms,
+                        providers: campaign.providers,
+                    });
+                }
+                const run = await loadOwnedAiCampaignDraftRun(onboardingRunId, userId);
+                aiCampaignDraftConsumption = run?.aiCampaignDraftConsumption ?? null;
+            }
+
+            res.setHeader("Cache-Control", "private, no-store");
+            return res.status(200).json(buildSavedCampaignExecutionResponse({
+                campaign,
+                idempotencyKey,
+                ...(aiCampaignDraftConsumption !== undefined ? { aiCampaignDraftConsumption } : {}),
+            }));
+        } catch (error) {
+            if (error instanceof AiCampaignDraftConsumptionError) {
+                return res.status(error.statusCode).json({ success: false, message: error.message });
+            }
+            console.error("Campaign idempotency lookup failed:", getErrorMessage(error));
+            return res.status(500).json({
+                success: false,
+                message: "Unable to check the saved campaign request.",
+            });
+        }
+    },
+);
+
+router.get(
     "/:campaignId/recovery",
     async (req: Request, res: Response) => {
         try {

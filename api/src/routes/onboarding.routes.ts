@@ -20,7 +20,7 @@ import {
 import OnboardingRunModel from "../models/onboarding-run.model.js";
 import {
   AI_CAMPAIGN_DRAFT_PROVIDER_CLAIM_STALE_AFTER_MS,
-  classifyAiCampaignDraftProviderOutcome,
+  classifyStaleAiCampaignDraftProviderOutcome,
   isAiCampaignDraftProviderClaimStale,
 } from "../services/onboarding/ai-campaign-draft-consumption.service.js";
 import { createGoogleAdsImageAsset, getGoogleAdsCreationContext } from "../googleadsAPI/services/campaign-creation.js";
@@ -176,28 +176,22 @@ async function reconcileStaleAiCampaignDraftProviderClaims(
         const providerCreationStatus = String(
           providerData.creationStatus ?? "unknown",
         ).trim().toLowerCase();
-        if (["pending", "in_progress", "unknown", ""].includes(providerCreationStatus)) {
-          // A pending campaign row can belong to a provider mutation that is
-          // still executing. Never turn that state into a retryable claim.
-          nextStatus = "NEEDS_ATTENTION";
-        } else {
-          nextStatus = classifyAiCampaignDraftProviderOutcome({
-            accountId,
-            success: providerCreationStatus === "created",
-            creationStatus: providerCreationStatus,
-            providerCampaignId: typeof providerData.providerCampaignId === "string"
-              ? providerData.providerCampaignId
-              : null,
-            providerCampaignResourceName: typeof providerData.providerCampaignResourceName === "string"
-              ? providerData.providerCampaignResourceName
-              : null,
-            resources: Array.isArray(providerData.resources) ? providerData.resources : [],
-            lastError: typeof providerData.lastError === "string" ? providerData.lastError : null,
-            lastErrorStatusCode: typeof providerData.lastErrorStatusCode === "number"
-              ? providerData.lastErrorStatusCode
-              : null,
-          });
-        }
+        nextStatus = classifyStaleAiCampaignDraftProviderOutcome({
+          accountId,
+          success: providerCreationStatus === "created",
+          creationStatus: providerCreationStatus,
+          providerCampaignId: typeof providerData.providerCampaignId === "string"
+            ? providerData.providerCampaignId
+            : null,
+          providerCampaignResourceName: typeof providerData.providerCampaignResourceName === "string"
+            ? providerData.providerCampaignResourceName
+            : null,
+          resources: Array.isArray(providerData.resources) ? providerData.resources : [],
+          lastError: typeof providerData.lastError === "string" ? providerData.lastError : null,
+          lastErrorStatusCode: typeof providerData.lastErrorStatusCode === "number"
+            ? providerData.lastErrorStatusCode
+            : null,
+        });
         lastError = nextStatus === "SUCCEEDED"
           ? null
           : typeof providerData.lastError === "string" && providerData.lastError.trim()

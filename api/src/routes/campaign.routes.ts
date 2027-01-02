@@ -6616,12 +6616,22 @@ router.get(
                 const googleSummary = summarizeProvider("googleAds", google);
                 const googleComplete = googleSummary.creationStatus.toLowerCase() === "created";
                 const googleValidated = googleSummary.creationStatus.toLowerCase() === "validated";
-                const failedStep = googleComplete ? "Complete" : googleValidated ? "Validation complete" : "Needs reconciliation";
+                const googleSafeToResume = googleSummary.consumptionStatus === "AVAILABLE"
+                    && !googleSummary.hasRemoteResources
+                    && googleSummary.lastErrorStatusCode !== null
+                    && googleSummary.lastErrorStatusCode >= 400
+                    && googleSummary.lastErrorStatusCode < 500;
+                const failedStep = googleComplete ? "Complete"
+                    : googleValidated ? "Validation complete"
+                    : googleSafeToResume ? "Safe to resume"
+                    : "Needs reconciliation";
                 const message = googleComplete
                     ? "Google Ads campaign creation is recorded as complete. The resources remain in their saved provider state."
                     : googleValidated
                         ? "Google Ads validation completed without creating provider resources. Return to the builder to run a confirmed live request."
-                        : "Google Ads creation needs review. AdSyntra records the confirmed resources below, but does not have a safe automatic Google Ads retry flow. Check this exact account in Google Ads before attempting any new creation; do not replay the original request while the outcome is uncertain.";
+                        : googleSafeToResume
+                            ? "Google Ads rejected the request before creating provider resources. The saved AI draft remains available; correct the provider settings and continue the Google Ads branch. No existing Google campaign will be replayed."
+                            : "Google Ads creation needs review. AdSyntra records the confirmed resources below, but does not have a safe automatic Google Ads retry flow. Check this exact account in Google Ads before attempting any new creation; do not replay the original request while the outcome is uncertain.";
                 res.setHeader("Cache-Control", "private, no-store");
                 return res.status(200).json({
                     success: true,

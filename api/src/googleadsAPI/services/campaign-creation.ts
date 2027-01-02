@@ -3765,6 +3765,7 @@ const GOOGLE_ADS_RESOURCE_COLLECTION_TYPES: Record<string, string> = {
     campaignAssets: "campaignAsset",
     assetGroups: "assetGroup",
     assetGroupAssets: "assetGroupAsset",
+    assetGroupSignals: "assetGroupSignal",
     campaignCriteria: "campaignCriterion",
     adGroupCriteria: "adGroupCriterion",
     adGroupBidModifiers: "adGroupBidModifier",

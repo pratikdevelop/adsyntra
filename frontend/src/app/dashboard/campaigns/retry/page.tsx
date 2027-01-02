@@ -607,10 +607,22 @@ export default function CampaignRetryPage() {
         {recovery.provider === "googleAds" ? (
           <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-6">
             <h2 className="text-lg font-bold text-slate-900">
-              {recovery.failedStep === "Complete" ? "Google Ads campaign complete" : "Google Ads manual reconciliation required"}
+              {recovery.failedStep === "Complete"
+                ? "Google Ads campaign complete"
+                : recovery.failedStep === "Safe to resume"
+                  ? "Google Ads request rejected before resource creation"
+                  : recovery.failedStep === "Validation complete"
+                    ? "Google Ads validation complete"
+                    : "Google Ads manual reconciliation required"}
             </h2>
             <p className="text-sm leading-6 text-slate-600">
-              This recovery screen does not retry Google Ads. Use the resource inventory above to compare with Google Ads Manager. Do not submit the same campaign request again while a creation outcome is uncertain.
+              {recovery.failedStep === "Safe to resume"
+                ? "No Google Ads provider resources are recorded for this failed request. Continue the saved AI draft using the button in the provider inventory above; AdSyntra will submit only the still-available Google Ads branch."
+                : recovery.failedStep === "Validation complete"
+                  ? "Validation did not create a Google Ads campaign. Return to the builder and submit a confirmed Live request when ready."
+                  : recovery.failedStep === "Complete"
+                    ? "Google Ads creation is recorded as complete. No retry or replay is required."
+                    : "This recovery screen does not retry Google Ads. Use the resource inventory above to compare with Google Ads Manager. Do not submit the same campaign request again while a creation outcome is uncertain."}
             </p>
             <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
           </section>

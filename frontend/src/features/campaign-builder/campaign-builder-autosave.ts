@@ -88,7 +88,7 @@ function controlKey(
     : fieldKey
       ? "field:" + fieldKey + ":" + element.tagName + ":" + (element instanceof HTMLInputElement ? element.type : "")
       : accessibleLabel.trim().replace(/\s+/g, " ").toLowerCase()
-        ? "label:" + accessibleLabel.trim().replace(/\\s+/g, " ").toLowerCase()
+        ? "label:" + accessibleLabel.trim().replace(/\s+/g, " ").toLowerCase()
         : "";
 
   if (!identity) return "index:" + index;

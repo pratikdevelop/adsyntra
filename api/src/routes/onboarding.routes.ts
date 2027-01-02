@@ -1394,6 +1394,7 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
       .exec();
 
     const run = candidates.find((candidate: any) => {
+      if (candidate.aiCampaignDraftConsumption?.completedAt) return false;
       const savedDraft = candidate.aiCampaignDraft && typeof candidate.aiCampaignDraft === "object"
         ? candidate.aiCampaignDraft as Record<string, any>
         : {};
@@ -1410,7 +1411,7 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
           ? candidate.selectedProviders.map(normalizeProviderKey).filter((provider): provider is string => Boolean(provider))
           : Object.keys(providerDrafts).filter((provider) => {
             const status = String(providerDrafts[provider]?.status ?? "").toUpperCase();
-            return !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status);
+            return !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED", "PREVIEW_ONLY"].includes(status);
           }).map(normalizeProviderKey).filter((provider): provider is string => Boolean(provider));
 
       return expectedProviders.some((provider) => {
@@ -1418,7 +1419,7 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
         const providerDraft = providerDrafts[provider];
         if (!providerDraft) return false;
         const draftStatus = String(providerDraft.status ?? "").toUpperCase();
-        if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(draftStatus)) return false;
+        if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED", "PREVIEW_ONLY"].includes(draftStatus)) return false;
         const consumptionStatus = candidate.aiCampaignDraftConsumption?.providers?.[provider]?.status;
         return !consumptionStatus || consumptionStatus === "AVAILABLE";
       });

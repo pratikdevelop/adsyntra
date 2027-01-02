@@ -29,6 +29,7 @@ type LatestAiCampaignDraft = {
   selectedProviders?: string[];
   aiCampaignDraftConsumption?: {
     expectedProviders?: string[];
+    completedAt?: string | null;
     providers?: Partial<Record<"googleAds" | "metaAds", { status?: string }>>;
   };
   aiCampaignDraft?: {
@@ -967,20 +968,33 @@ export default function CampaignStartPage() {
   }, [getToken, isLoaded, isSignedIn]);
 
   const aiDraft = latestDraft?.aiCampaignDraft;
-  const expectedAiProviders = latestDraft?.aiCampaignDraftConsumption?.expectedProviders?.length
+  const normalizeStartProvider = (value: string): "googleAds" | "metaAds" | null => {
+    if (value === "google" || value === "googleAds") return "googleAds";
+    if (value === "meta" || value === "metaAds") return "metaAds";
+    return null;
+  };
+  const draftCompleted = Boolean(latestDraft?.aiCampaignDraftConsumption?.completedAt);
+  const rawExpectedProviders = latestDraft?.aiCampaignDraftConsumption?.expectedProviders?.length
     ? latestDraft.aiCampaignDraftConsumption.expectedProviders
     : latestDraft?.selectedProviders ?? [];
-  const providerDrafts = Object.entries(
-    aiDraft?.providerDrafts?.providers ?? {},
-  ).filter(([provider, draft]) => {
-    if (!draft || !expectedAiProviders.includes(provider)) return false;
-    if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(draft.status ?? "")) return false;
-    const consumptionStatus = latestDraft?.aiCampaignDraftConsumption?.providers?.[
-      provider as "googleAds" | "metaAds"
-    ]?.status;
-    return !consumptionStatus || consumptionStatus === "AVAILABLE";
-  });
-  const hasAiDraft = !latestDraftLoading && Boolean(latestDraft);
+  const expectedAiProviders = Array.from(
+    new Set(
+      rawExpectedProviders
+        .map(normalizeStartProvider)
+        .filter((provider): provider is "googleAds" | "metaAds" => provider !== null),
+    ),
+  );
+  const providerDrafts = draftCompleted
+    ? []
+    : Object.entries(aiDraft?.providerDrafts?.providers ?? {}).filter(([provider, draft]) => {
+      const normalized = normalizeStartProvider(provider);
+      if (!normalized || !draft) return false;
+      if (expectedAiProviders.length > 0 && !expectedAiProviders.includes(normalized)) return false;
+      if (["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED", "PREVIEW_ONLY"].includes(String(draft.status ?? "").toUpperCase())) return false;
+      const consumptionStatus = latestDraft?.aiCampaignDraftConsumption?.providers?.[normalized]?.status;
+      return !consumptionStatus || consumptionStatus === "AVAILABLE";
+    });
+  const hasAiDraft = !latestDraftLoading && Boolean(latestDraft && providerDrafts.length > 0);
 
   const continueWithAiDraft = () => {
     if (!latestDraft?.runId) return;

@@ -2525,10 +2525,11 @@ type SavedAiDraftRun = {
   runId?: string;
   selectedProviders?: string[];
   aiCampaignDraftConsumption?: {
-    expectedProviders?: Array<"googleAds" | "metaAds">;
+    expectedProviders?: Array<"googleAds" | "metaAds" | "google" | "meta">;
+    completedAt?: string | null;
     providers?: Partial<Record<
       "googleAds" | "metaAds",
-      { status?: string; campaignId?: string | null; lastError?: string | null }
+      { status?: string; campaignId?: string | null; accountId?: string | null; lastError?: string | null }
     >>;
   };
   aiCampaignDraft?: {
@@ -2863,10 +2864,15 @@ function CampaignEntry({ search }: { search: string }) {
   const builderFunnelStartedRef = useRef(false);
   const campaignSubmittingRef = useRef(false);
 
+  const restoredHandoffId = start?.kind === "restored"
+    ? start.params.get("templateHandoffId")?.trim() ?? ""
+    : "";
   const builderStartKey = !start || start.kind === "invalid" || start.kind === "completed"
     ? "none"
     : start.kind === "restored"
-      ? `restored:${start.params.get("templateHandoffId") ?? start.params.get("templateId") ?? ""}`
+      ? restoredHandoffId
+        ? `restored:${restoredHandoffId}`
+        : `restored-template:${start.params.get("templateId") ?? ""}`
       : start.kind === "legacy"
         ? `legacy:${start.onboardingRunId ?? start.params.get("templateId") ?? "legacy"}`
         : "manual";
@@ -2878,10 +2884,10 @@ function CampaignEntry({ search }: { search: string }) {
       return;
     }
     try {
-      if (builderStartKey === "manual") {
-        // A fresh/manual campaign gets its own draft identity. Keep that ID in
-        // the URL so refresh reopens this draft, while entering the builder
-        // again without this parameter creates a genuinely new campaign draft.
+      if (builderStartKey === "manual" || builderStartKey.startsWith("restored-template:")) {
+        // A fresh/manual campaign (or a template link without a unique handoff ID)
+        // gets its own draft identity. Keep that ID in the URL so refresh reopens
+        // this draft, while entering again without it creates a fresh draft.
         const params = new URLSearchParams(window.location.search);
         let draftToken = params.get("builderDraftId")?.trim() ?? "";
         if (!/^[A-Za-z0-9_-]{8,100}$/.test(draftToken)) {
@@ -2895,8 +2901,9 @@ function CampaignEntry({ search }: { search: string }) {
             + window.location.hash;
           window.history.replaceState(window.history.state, "", nextUrl);
         }
-        const id = `campaign-builder:manual:${draftToken}`;
-        const storageKey = `adsyntra:campaign-builder:manual:${encodeURIComponent(draftToken)}:draft-id`;
+        const prefix = builderStartKey === "manual" ? "manual" : "template";
+        const id = `campaign-builder:${prefix}:${draftToken}`;
+        const storageKey = `adsyntra:campaign-builder:${prefix}:${encodeURIComponent(draftToken)}:draft-id`;
         window.localStorage.setItem(storageKey, id);
         window.sessionStorage.setItem(storageKey, id);
         setDecisionDraftId(id);
@@ -3094,7 +3101,6 @@ function CampaignEntry({ search }: { search: string }) {
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    setExplicit(null);
     const loadCampaignStart = async () => {
       const params = new URLSearchParams(search);
       const aiDraftRunId = params.get("aiDraftRunId")?.trim();
@@ -3124,33 +3130,104 @@ function CampaignEntry({ search }: { search: string }) {
         if (!response.ok || !payload.run) {
           throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
         }
-        const draftStatuses = payload.run.aiCampaignDraftConsumption?.providers ?? {};
-        const recoveryProvider = (["googleAds", "metaAds"] as const).find(
-          (provider) => draftStatuses[provider]?.status === "NEEDS_ATTENTION",
+        const run = payload.run;
+        const consumption = run.aiCampaignDraftConsumption;
+        const draftStatuses = consumption?.providers ?? {};
+        const savedProviderDrafts = run.aiCampaignDraft?.providerDrafts?.providers ?? {};
+        const normalizeAiProvider = (value: unknown): "googleAds" | "metaAds" | null => {
+          if (value === "google" || value === "googleAds") return "googleAds";
+          if (value === "meta" || value === "metaAds") return "metaAds";
+          return null;
+        };
+        const isEligibleProviderDraft = (provider: "googleAds" | "metaAds") => {
+          const draft = savedProviderDrafts[provider];
+          if (!draft) return false;
+          const status = String(draft.status ?? "").trim().toUpperCase();
+          return !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED", "PREVIEW_ONLY"].includes(status);
+        };
+        const rawExpected = Array.isArray(consumption?.expectedProviders) && consumption.expectedProviders.length > 0
+          ? consumption.expectedProviders
+          : Array.isArray(run.selectedProviders) && run.selectedProviders.length > 0
+            ? run.selectedProviders
+            : Object.keys(savedProviderDrafts).filter((key) => {
+              const normalized = normalizeAiProvider(key);
+              return normalized ? isEligibleProviderDraft(normalized) : false;
+            });
+        const expectedProviders = Array.from(
+          new Set(
+            rawExpected
+              .map(normalizeAiProvider)
+              .filter((provider): provider is "googleAds" | "metaAds" => provider !== null),
+          ),
         );
-        const recoveryCampaignId = recoveryProvider ? draftStatuses[recoveryProvider]?.campaignId : null;
-        if (recoveryProvider && typeof recoveryCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(recoveryCampaignId)) {
-          window.location.replace(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
+        const allExpectedSucceeded = expectedProviders.length > 0
+          && expectedProviders.every((provider) => draftStatuses[provider]?.status === "SUCCEEDED");
+        if (allExpectedSucceeded || Boolean(consumption?.completedAt)) {
+          if (active) {
+            setStart({
+              kind: "completed",
+              onboardingRunId: String(run._id ?? run.runId ?? aiDraftRunId),
+              message: "Every provider campaign from this saved AI draft has already been created.",
+              providers: expectedProviders.map((provider) => ({
+                provider,
+                accountId: draftStatuses[provider]?.accountId ?? null,
+                campaignId: draftStatuses[provider]?.campaignId ?? null,
+                status: draftStatuses[provider]?.status ?? "SUCCEEDED",
+              })),
+            });
+          }
           return;
         }
-        if (
-          !payload.run.aiCampaignDraft?.blueprint ||
-          !payload.run.aiCampaignDraft.providerDrafts?.providers
-        ) {
-          const expected = payload.run.aiCampaignDraftConsumption?.expectedProviders ?? [];
-          const statuses = payload.run.aiCampaignDraftConsumption?.providers ?? {};
-          if (expected.length > 0 && expected.every((provider) => statuses[provider]?.status === "SUCCEEDED")) {
+        const availableProviders = expectedProviders.filter((provider) => {
+          const status = draftStatuses[provider]?.status;
+          if (status && status !== "AVAILABLE") return false;
+          return isEligibleProviderDraft(provider);
+        });
+        const needsAttentionProviders = expectedProviders.filter(
+          (provider) => draftStatuses[provider]?.status === "NEEDS_ATTENTION",
+        );
+        const inProgressProviders = expectedProviders.filter(
+          (provider) => draftStatuses[provider]?.status === "IN_PROGRESS",
+        );
+        const recoveryProvider = needsAttentionProviders.find((provider) => {
+          const campaignId = draftStatuses[provider]?.campaignId;
+          return typeof campaignId === "string" && /^[a-fA-F0-9]{24}$/.test(campaignId);
+        });
+        const recoveryCampaignId = recoveryProvider ? draftStatuses[recoveryProvider]?.campaignId : null;
+
+        // Only redirect the whole draft to recovery when no eligible provider
+        // branch remains AVAILABLE. Mixed-provider drafts continue in the
+        // Builder for the AVAILABLE provider while keeping failed/partial
+        // branches protected and accessible via recovery.
+        if (availableProviders.length === 0) {
+          if (recoveryProvider && typeof recoveryCampaignId === "string" && /^[a-fA-F0-9]{24}$/.test(recoveryCampaignId)) {
+            window.location.replace(`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(recoveryCampaignId)}`);
+            return;
+          }
+          if (inProgressProviders.length > 0) {
             if (active) {
               setStart({
-                kind: "completed",
-                message: "Every provider campaign from this saved AI draft has already been created.",
+                kind: "invalid",
+                message: "A campaign creation request from this saved AI draft is currently in progress. Wait for it to finish and check your saved campaigns before starting another request.",
               });
             }
             return;
           }
+          if (needsAttentionProviders.length > 0) {
+            if (active) {
+              setStart({
+                kind: "invalid",
+                message: "This saved AI draft has provider results that need attention, and no available provider branch remains. Review your saved campaigns before creating a new campaign.",
+              });
+            }
+            return;
+          }
+          throw new Error(payload.message || "The saved AI campaign draft has no available providers left. Start a new campaign instead.");
+        }
+        if (!run.aiCampaignDraft?.blueprint || !run.aiCampaignDraft.providerDrafts?.providers) {
           throw new Error(payload.message || "The saved AI campaign draft is unavailable. Start a new campaign instead.");
         }
-        if (active) setStart(campaignStartFromSavedAiDraft(payload.run));
+        if (active) setStart(campaignStartFromSavedAiDraft(run));
       } catch (error) {
         if (active) setStart({ kind: "invalid", message: error instanceof Error ? error.message : "Unable to load your saved AI campaign draft." });
       }
@@ -3214,9 +3291,33 @@ function CampaignEntry({ search }: { search: string }) {
     return (
       <Alert severity="success">
         <strong>AI campaign draft completed</strong> — {start.message}
-        <div className="mt-2 flex gap-4 font-semibold underline">
+        {start.providers && start.providers.length > 0 && (
+          <div className="mt-2 space-y-1 text-xs">
+            {start.providers.map((item) => {
+              const label = item.provider === "googleAds" ? "Google Ads" : "Meta Ads";
+              const hasValidCampaignId = typeof item.campaignId === "string" && /^[a-fA-F0-9]{24}$/.test(item.campaignId);
+              return (
+                <div key={item.provider} className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{label}:</span>
+                  <span>{item.status || "SUCCEEDED"}</span>
+                  {item.accountId && <span className="font-mono">Account {item.accountId}</span>}
+                  {item.campaignId && (
+                    hasValidCampaignId ? (
+                      <Link className="font-mono underline" href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(item.campaignId)}`}>
+                        Campaign {item.campaignId}
+                      </Link>
+                    ) : (
+                      <span className="font-mono">Campaign {item.campaignId}</span>
+                    )
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap gap-4 font-semibold underline">
           <Link href="/dashboard/campaigns">Open saved campaigns</Link>
-          <Link href="/dashboard/campaigns/new">Build another campaign</Link>
+          <Link href="/dashboard/campaigns/new">Create another campaign</Link>
         </div>
       </Alert>
     );
@@ -6602,6 +6703,8 @@ function CampaignBuilder({
       );
     },
   );
+  const uncertainProviderErrorPattern =
+    /time.?out|timed out|socket hang up|connection reset|econnreset|etimedout|aborted|unknown outcome|network error/i;
   const hasUncertainProviderOutcome = liveProviderEntries.some(([, providerResult]) => {
     const status = String(providerResult.creationStatus ?? "").toLowerCase();
     const statusCode = Number(providerResult.providerStatusCode ?? 0);
@@ -6609,8 +6712,8 @@ function CampaignBuilder({
       || status === "partial"
       || status === "pending"
       || status.endsWith("_in_progress")
-      || (status === "failed" && statusCode >= 500)
-      || /time.?out|timed out|socket hang up|connection reset|aborted|unknown outcome/i.test(String(providerResult.error ?? ""));
+      || (status === "failed" && (statusCode >= 500 || statusCode === 408 || statusCode === 499))
+      || uncertainProviderErrorPattern.test(String(providerResult.error ?? ""));
   });
   const liveOverallStatus =
     liveApiResponse?.execution?.validateOnly === true
@@ -6658,6 +6761,9 @@ function CampaignBuilder({
         && status === "failed"
         && statusCode >= 400
         && statusCode < 500
+        && statusCode !== 408
+        && statusCode !== 499
+        && !uncertainProviderErrorPattern.test(String(providerResult.error ?? ""))
         && (providerResult.partialResources?.length ?? 0) === 0;
     });
   const isSafeAiDraftRetryAvailable = isOnboardingAiDraft
@@ -18497,7 +18603,7 @@ function CampaignBuilder({
   }, [builderDraftHydrated, decisionDraftId, builderDraftPersistenceFingerprint]);
 
   useEffect(() => {
-    if (!decisionDraftId) {
+    if (!decisionDraftId || !providerSelectionLoaded) {
       builderDraftHydratedRef.current = false;
       setBuilderDraftHydrated(false);
       return;
@@ -18568,6 +18674,7 @@ function CampaignBuilder({
           && currentExecutionPlatforms.length > 0
           && currentExecutionPlatforms.every((provider) => savedExecutionPlatforms.includes(provider))
           && savedExecutionResponse?.success === false
+          && savedExecutionResponse?.partialSuccess !== true
           && !savedExecutionIsValidationOnly
           && currentExecutionPlatforms.every(
             (provider) => String(aiDraftConsumption?.providers?.[provider]?.status ?? "").toUpperCase() === "AVAILABLE",
@@ -18803,7 +18910,7 @@ function CampaignBuilder({
         restoreStoredValue(form, "metaLocationKind", setMetaLocationKind);
         restoreStoredValue(form, "metaLocationTargetMode", setMetaLocationTargetMode);
         restoreStoredValue(form, "executionMode", setExecutionMode);
-        if (!isRemainingAiProviderContinuation) {
+        if (!isRemainingAiProviderContinuation && !isSafeSameProviderAiDraftRetry) {
           restoreStoredValue(form, "campaignApiResponse", setCampaignApiResponse);
           restoreStoredValue(form, "campaignApiError", setCampaignApiError);
           restoreStoredValue(form, "campaignSubmissionIdempotencyKey", setCampaignSubmissionIdempotencyKey);
@@ -18891,7 +18998,7 @@ function CampaignBuilder({
     return () => {
       active = false;
     };
-  }, [decisionDraftId]);
+  }, [decisionDraftId, providerSelectionLoaded]);
 
   useEffect(() => {
     if (
@@ -29724,9 +29831,14 @@ function CampaignBuilder({
                         <p className="mt-1 text-sm leading-6 text-emerald-900">
                           The provider resource IDs are saved. Resources were requested in PAUSED state. This campaign is complete; no recovery or replay is required.
                         </p>
-                        <Link className="mt-3 inline-flex items-center rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800" href="/dashboard/campaigns">
-                          View campaigns
-                        </Link>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Link className="inline-flex items-center rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800" href="/dashboard/campaigns">
+                            View campaigns
+                          </Link>
+                          <Link className="inline-flex items-center rounded-lg border border-emerald-400 bg-white px-4 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100" href="/dashboard/campaigns/new">
+                            Create another campaign
+                          </Link>
+                        </div>
                       </div>
                     )}
 

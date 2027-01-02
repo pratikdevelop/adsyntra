@@ -424,7 +424,17 @@ export function templateHandoffKey(id: string): string {
 export type CampaignStart =
   | { kind: "manual"; params: URLSearchParams }
   | { kind: "invalid"; message: string }
-  | { kind: "completed"; message: string }
+  | {
+      kind: "completed";
+      message: string;
+      onboardingRunId?: string;
+      providers?: Array<{
+        provider: CampaignTemplateProvider;
+        accountId?: string | null;
+        campaignId?: string | null;
+        status?: string | null;
+      }>;
+    }
   | {
       kind: "legacy";
       params: URLSearchParams;

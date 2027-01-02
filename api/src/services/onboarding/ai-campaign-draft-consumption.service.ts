@@ -478,6 +478,24 @@ export async function releaseAiCampaignDraftProviders(input: {
   ).exec();
 }
 
+const UNCERTAIN_PROVIDER_ERROR_PATTERN =
+  /time.?out|timed out|socket hang up|connection reset|econnreset|etimedout|aborted|unknown outcome|network error/i;
+
+export function isUncertainProviderFailure(
+  statusCode: number | null | undefined,
+  errorMessage?: string | null,
+): boolean {
+  if (typeof statusCode === "number" && Number.isFinite(statusCode)) {
+    if (statusCode >= 500 || statusCode === 408 || statusCode === 499) {
+      return true;
+    }
+  }
+  if (typeof errorMessage === "string" && UNCERTAIN_PROVIDER_ERROR_PATTERN.test(errorMessage)) {
+    return true;
+  }
+  return false;
+}
+
 export function classifyAiCampaignDraftProviderOutcome(
   outcome: AiCampaignDraftProviderOutcome,
 ): AiCampaignDraftConsumptionState {
@@ -498,7 +516,13 @@ export function classifyAiCampaignDraftProviderOutcome(
   }
 
   const code = outcome.lastErrorStatusCode;
-  if (status === "failed" && typeof code === "number" && code >= 400 && code < 500) {
+  if (
+    status === "failed" &&
+    typeof code === "number" &&
+    code >= 400 &&
+    code < 500 &&
+    !isUncertainProviderFailure(code, outcome.lastError)
+  ) {
     return "AVAILABLE";
   }
   return "NEEDS_ATTENTION";

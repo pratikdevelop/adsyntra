@@ -466,7 +466,7 @@ export default function CampaignRetryPage() {
           ...(endTime ? { endTime: new Date(endTime).toISOString() } : {}),
         };
         requestBody = { confirm: true, adSet };
-      } else {
+      } else if (recovery.failedStep === "Ad Creative") {
         const selectedPage = availablePages.find((page) => page.id === pageId.trim());
         if (!selectedPage) {
           throw new Error("Choose a Facebook Page currently returned by your connected Meta account. AdSyntra will not submit an unverified Page ID.");
@@ -489,6 +489,8 @@ export default function CampaignRetryPage() {
             ...(callToAction.trim() ? { callToAction: callToAction.trim() } : {}),
           },
         };
+      } else {
+        throw new Error("This recovery step cannot be retried automatically. Refresh campaign recovery and review the provider inventory.");
       }
       const response = await fetch(requestPath, {
         method: "POST",
@@ -586,6 +588,13 @@ export default function CampaignRetryPage() {
                     </span>
                   </div>
                   {provider.accountId && <p className="mt-2 text-xs text-slate-600">Selected account: <span className="font-mono">{provider.accountId}</span></p>}
+                  <p className="mt-1 text-xs text-slate-600">
+                    Creation status: <span className="font-semibold">{provider.creationStatus.replaceAll("_", " ")}</span>
+                    {" · "}Delivery status: <span className="font-semibold">{provider.deliveryStatus.replaceAll("_", " ")}</span>
+                    {provider.consumptionStatus ? (
+                      <>{" · "}AI draft status: <span className="font-semibold">{provider.consumptionStatus.replaceAll("_", " ")}</span></>
+                    ) : null}
+                  </p>
                   {provider.providerCampaignId && <p className="mt-1 text-xs text-slate-600">Campaign ID: <span className="font-mono">{provider.providerCampaignId}</span></p>}
                   {provider.providerCampaignResourceName && <p className="mt-1 break-all text-xs text-slate-600">Campaign resource: <span className="font-mono">{provider.providerCampaignResourceName}</span></p>}
                   {provider.lastError && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{provider.lastError}</p>}
@@ -647,6 +656,9 @@ export default function CampaignRetryPage() {
             </p>
             <div className="flex flex-wrap gap-2">
               <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+              {recovery.failedStep === "Complete" && (
+                <a href="/dashboard/campaigns/new" className="inline-flex rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Create another campaign</a>
+              )}
               {!canContinueSavedAiDraft && recovery.failedStep === "Safe to resume" && (
                 <a href="/dashboard/campaigns/start" className="inline-flex rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Start a separate campaign</a>
               )}
@@ -928,13 +940,29 @@ export default function CampaignRetryPage() {
             <p className="text-xs text-slate-500">Only the missing Ad is created. The saved Campaign, Ad Set and Creative are reused.</p>
           </form>
         ) : recovery.failedStep === "Complete" ? (
-          <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-6">
-            <div>
-              <h2 className="text-lg font-bold text-emerald-800">Meta campaign setup complete</h2>
-              <p className="mt-2 text-sm text-slate-600">The Campaign, Ad Set, Ad Creative and Ad have all been saved successfully. The Meta resources remain PAUSED.</p>
-            </div>
-            <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
-          </section>
+          (() => {
+            const otherNeedsAttention = (recovery.otherProviders ?? []).some((provider) => provider.needsAttention);
+            return (
+              <section className={otherNeedsAttention
+                ? "space-y-4 rounded-2xl border border-amber-200 bg-white p-6"
+                : "space-y-4 rounded-2xl border border-emerald-200 bg-white p-6"}>
+                <div>
+                  <h2 className={otherNeedsAttention ? "text-lg font-bold text-amber-900" : "text-lg font-bold text-emerald-800"}>
+                    {otherNeedsAttention ? "Meta setup complete — another provider needs attention" : "Meta campaign setup complete"}
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-600">
+                    {otherNeedsAttention
+                      ? "The Meta Campaign, Ad Set, Ad Creative and Ad are saved and remain protected. Review the other provider in the resource inventory above before taking another action."
+                      : "The Campaign, Ad Set, Ad Creative and Ad have all been saved successfully. Current Meta delivery status: " + (recovery.providerSummary?.deliveryStatus ?? "UNKNOWN") + "."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+                  <a href="/dashboard/campaigns/new" className="inline-flex rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Create another campaign</a>
+                </div>
+              </section>
+            );
+          })()
         ) : (
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
             <h2 className="font-bold text-slate-900">This recovery step needs review</h2>

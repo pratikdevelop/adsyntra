@@ -898,6 +898,9 @@ function Page() {
     manualFormState: {
       selectedPlatforms,
       creativePrompt,
+      creativePromptManuallyEdited: creativePromptManuallyEditedRef.current,
+      websiteGeneratedCreativePrompt: websiteGeneratedCreativePromptRef.current,
+      websiteResearch,
       businessName,
       productHint,
       websiteUrl,
@@ -984,6 +987,7 @@ function Page() {
         const snapshot = await loadAiCreationDraft<{
           manualFormState?: Record<string, unknown>;
           controls?: CampaignBuilderControlSnapshot[];
+          websiteResearch?: WebsiteContextResponse | null;
           creativeVariations?: CreativeVariation[];
           generatedAssets?: GeneratedCreativeAsset[];
           generatedCapabilityCopies?: GeneratedCapabilityCopy[];
@@ -1019,6 +1023,13 @@ function Page() {
             setSelectedPlatforms(manual.selectedPlatforms.filter((value): value is ProviderName => value === "googleAds" || value === "metaAds"));
           }
           if (typeof manual.creativePrompt === "string") setCreativePrompt(manual.creativePrompt);
+          if (typeof manual.creativePromptManuallyEdited === "boolean") {
+            creativePromptManuallyEditedRef.current = manual.creativePromptManuallyEdited;
+          }
+          if (typeof manual.websiteGeneratedCreativePrompt === "string") {
+            websiteGeneratedCreativePromptRef.current = manual.websiteGeneratedCreativePrompt;
+          }
+          setWebsiteResearch(snapshot.websiteResearch ?? null);
           if (typeof manual.businessName === "string") setBusinessName(manual.businessName);
           if (typeof manual.productHint === "string") setProductHint(manual.productHint);
           if (typeof manual.websiteUrl === "string") setWebsiteUrl(manual.websiteUrl);
@@ -1117,6 +1128,7 @@ function Page() {
   }, [
     selectedPlatforms,
     creativePrompt,
+    websiteResearch,
     businessName,
     productHint,
     websiteUrl,

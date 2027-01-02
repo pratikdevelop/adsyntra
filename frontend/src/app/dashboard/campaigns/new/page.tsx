@@ -3549,7 +3549,7 @@ function CampaignBuilder({
 
   const changeBuilderStep = (nextStep: number) => {
     persistBuilderAutosaveNow();
-    setStep(nextStep);
+    changeBuilderStep(nextStep);
   };
   const handleBuilderFieldChangeCapture = (event: any) => {
     const target = event.target as HTMLElement | null;
@@ -11044,7 +11044,7 @@ function CampaignBuilder({
 
   const markStepReached = (targetStep: number) => {
     const nextStep = Math.min(5, Math.max(1, targetStep));
-    setStep(nextStep);
+    changeBuilderStep(nextStep);
     setFurthestStep((current) => Math.max(current, nextStep));
     scheduleBuilderAutosave();
   };
@@ -11064,7 +11064,7 @@ function CampaignBuilder({
         if (stepToValidate === 3) isValid = validateAdStructure();
         if (stepToValidate === 4) isValid = validateAdCreation();
         if (!isValid) {
-          setStep(stepToValidate);
+          changeBuilderStep(stepToValidate);
           return;
         }
       }
@@ -11082,7 +11082,7 @@ function CampaignBuilder({
         correlationId: window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
       });
     }
-    setStep(targetStep);
+    changeBuilderStep(targetStep);
     setError("");
     clearPreview();
   };
@@ -11110,25 +11110,25 @@ function CampaignBuilder({
       stepIndex: started.stepIndex,
       correlationId: window.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2),
     });
-    setStep(previousStep);
+    changeBuilderStep(previousStep);
   };
 
   const prepareCampaign = () => {
     try {
       if (!validateBasics()) {
-        setStep(1);
+        changeBuilderStep(1);
         return;
       }
       if (!validatePlatformSettings()) {
-        setStep(2);
+        changeBuilderStep(2);
         return;
       }
       if (!validateAdStructure()) {
-        setStep(3);
+        changeBuilderStep(3);
         return;
       }
       if (!validateAdCreation() || !objective) {
-        setStep(4);
+        changeBuilderStep(4);
         return;
       }
     } catch (validationError) {
@@ -13767,11 +13767,11 @@ function CampaignBuilder({
 
   const saveCurrentDraft = async () => {
     if (!validateBasics()) {
-      setStep(1);
+      changeBuilderStep(1);
       return;
     }
     if (!validatePlatformSettings()) {
-      setStep(2);
+      changeBuilderStep(2);
       return;
     }
     const savedAt = new Date().toLocaleString();
@@ -17127,6 +17127,7 @@ function CampaignBuilder({
       if (variationErrors.length > 0) {
         setAiCreativeError(variationErrors.join("\n"));
       }
+      scheduleBuilderAutosave();
     } catch (generationError) {
       setAiCreativeProgressStage("failed");
       setAiCreativeError(
@@ -17143,7 +17144,7 @@ function CampaignBuilder({
   // The context key prevents duplicate requests when React rerenders or the user
   // navigates away and back during the same browser session.
   useEffect(() => {
-    if (step !== 4 || loadingConnections || aiCreativeGenerating || aiCreativeError || selectedPlatforms.length === 0) return;
+    if (!builderDraftHydrated || step !== 4 || loadingConnections || aiCreativeGenerating || aiCreativeError || selectedPlatforms.length === 0) return;
     if (creativeVariations.length > 0 || campaignGeneratedAssets.length > 0 || generatedCapabilityCopies.length > 0 || aiCreativeMeta?.generationId) return;
 
     const generationContextKey = JSON.stringify({
@@ -17164,6 +17165,7 @@ function CampaignBuilder({
     autoCreativeGenerationKeyRef.current = generationContextKey;
     void generateCampaignCreatives({ textOnly: false });
   }, [
+    builderDraftHydrated,
     step,
     loadingConnections,
     aiCreativeGenerating,
@@ -18255,6 +18257,9 @@ function CampaignBuilder({
         return;
       }
       pendingBuilderAutosaveRef.current = snapshot;
+      builderControlsByStepRef.current = snapshot.version === 2
+        ? snapshot.controlsByStep ?? {}
+        : { [String(snapshot.step)]: snapshot.controls ?? [] };
       builderAutosaveRestoringRef.current = true;
       setStep(snapshot.step);
       setFurthestStep(snapshot.furthestStep);
@@ -18263,11 +18268,14 @@ function CampaignBuilder({
   }, [decisionDraftId, builderStartKey, start]);
 
   useEffect(() => {
-    const snapshot = pendingBuilderAutosaveRef.current;
     const root = builderAutosaveRootRef.current;
-    if (!snapshot || !root || step !== snapshot.step) return;
-    restoreCampaignBuilderControls(root, snapshot.controls);
-    pendingBuilderAutosaveRef.current = null;
+    if (!root || !pendingBuilderAutosaveRef.current) return;
+    const controls = builderControlsByStepRef.current[String(step)] ?? [];
+    builderAutosaveRestoringRef.current = true;
+    if (controls.length) restoreCampaignBuilderControls(root, controls);
+    if (pendingBuilderAutosaveRef.current?.step === step) {
+      pendingBuilderAutosaveRef.current = null;
+    }
     window.setTimeout(() => { builderAutosaveRestoringRef.current = false; }, 0);
   }, [decisionDraftId, step]);
 
@@ -18279,12 +18287,7 @@ function CampaignBuilder({
   useEffect(() => {
     if (!decisionDraftId || !start || start.kind === "invalid" || start.kind === "completed") return;
     const flush = () => {
-      const root = builderAutosaveRootRef.current;
-      if (!root || builderAutosaveRestoringRef.current) return;
-      try {
-        const snapshot = { version: 1 as const, step, furthestStep, savedAt: Date.now(), controls: captureCampaignBuilderControls(root) };
-        window.localStorage.setItem(createCampaignBuilderAutosaveKey(decisionDraftId), JSON.stringify(snapshot));
-      } catch { /* Storage may be unavailable or full. */ }
+      persistBuilderAutosaveNow();
     };
     window.addEventListener("pagehide", flush);
     window.addEventListener("beforeunload", flush);

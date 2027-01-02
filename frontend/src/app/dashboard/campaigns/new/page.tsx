@@ -6429,6 +6429,18 @@ function CampaignBuilder({
       : liveApiResponse?.partialSuccess || hasLiveCreatedResources
         ? "Partially created"
         : "Failed";
+  // Preserve the result once a live request has created provider resources.
+  // Editing the builder must not silently make a full re-submit available.
+  const hasExistingLiveCampaignResources = Boolean(liveApiResponse) && (
+    liveApiResponse?.success === true ||
+    liveApiResponse?.partialSuccess === true ||
+    hasLiveCreatedResources
+  );
+  const savedMetaCampaignId = String(
+    liveApiResponse?.campaign?.providers?.metaAds?.providerCampaignId ?? "",
+  ).trim();
+  const hasSavedMetaRecoveryTarget = /^[0-9]+$/.test(savedMetaCampaignId) &&
+    Boolean(liveApiResponse?.campaign?.id && /^[a-fA-F0-9]{24}$/.test(liveApiResponse.campaign.id));
 
   const googleReady = availableDraftPlatforms.includes("googleAds");
   const metaReady = availableDraftPlatforms.includes("metaAds");
@@ -8355,12 +8367,17 @@ function CampaignBuilder({
     setPreparedPayload("");
     setApiPayloadPreview("");
     setCopyNotice("");
-    aiDraftRequestIdRef.current = null;
 
-    setCampaignApiResponse(null);
+    // Keep partial/successful live results visible while the user edits the
+    // draft. Existing provider resources belong to the saved campaign and
+    // must be recovered there, not recreated from an edited builder payload.
+    if (!hasExistingLiveCampaignResources) {
+      aiDraftRequestIdRef.current = null;
+      setCampaignApiResponse(null);
+      setMetaRetryResult(null);
+      setMetaRetryNeedsAttention(false);
+    }
     setCampaignApiError("");
-    setMetaRetryResult(null);
-    setMetaRetryNeedsAttention(false);
   };
 
   const searchMetaDetailedTargetingOptions = async () => {
@@ -12175,6 +12192,12 @@ function CampaignBuilder({
 
   const submitCampaignRequest = async () => {
     if (campaignSubmittingRef.current) return;
+    if (executionMode === "LIVE" && hasExistingLiveCampaignResources) {
+      setCampaignApiError(
+        "This live request has already created provider resources. Do not submit the full campaign again. Open guided recovery to finish only the missing step, or start a separate new campaign from Campaigns.",
+      );
+      return;
+    }
     if (!apiPayloadPreview) {
       setCampaignApiError(
         "Prepare the unified campaign request before submitting.",
@@ -12273,167 +12296,20 @@ function CampaignBuilder({
         const consumption = (responseData as {
           aiCampaignDraftConsumption?: typeof aiDraftConsumption;
         }).aiCampaignDraftConsumption;
-        if (consumption) setAiDraftConsumption(consumption);
-      }
-      // Refresh the listing because the request may have created parent
-      // resources even when a later provider step failed.
-      if (responseData) setCampaignListRefresh((value) => value + 1);
-
-      if (!response.ok || responseData?.success === false) {
-        throw new Error(
-          responseData?.message ||
-          `Campaign API request failed with status ${response.status}.`,
-        );
-      }
-      recordBuilderEvent({
-        eventType: "FUNNEL_STEP_COMPLETED",
-        source: decisionSource,
-        stepId: "campaign_submit",
-        stepIndex: 7,
-        outcome: "SUCCEEDED",
-      });
-      recordBuilderEvent({
-        eventType: "FUNNEL_COMPLETED",
-        source: decisionSource,
-        outcome: "SUCCEEDED",
-      });
-    } catch (err) {
-      recordBuilderEvent({
-        eventType: "FUNNEL_STEP_ABANDONED",
-        source: decisionSource,
-        stepId: "campaign_submit",
-        stepIndex: 7,
-        outcome: "FAILED",
-      });
-      setCampaignApiError(
-        err instanceof Error
-          ? err.message
-          : "Unable to submit the campaign request.",
-      );
-    } finally {
-      campaignSubmittingRef.current = false;
-      setCampaignSubmitting(false);
-    }
-  };
-  const retryMetaCampaignStep = async () => {
+        if  const openMetaCampaignRecovery = () => {
     const applicationCampaignId = String(liveApiResponse?.campaign?.id ?? "").trim();
-
     if (
       executionMode !== "LIVE" ||
       !/^[a-fA-F0-9]{24}$/.test(applicationCampaignId)
     ) {
       setCampaignApiError(
-        "A saved AdSyntra campaign record is required to retry a partially created Meta campaign. Campaign-level rejections cannot use the resource retry endpoint.",
+        "A saved AdSyntra campaign record is required to open guided recovery.",
       );
       return;
     }
-
-    const label = "Meta Ad Creative";
-    const confirmed = window.confirm(
-      [
-        "Retry the failed Meta Ad Creative step?",
-        "",
-        "This uses the existing saved Meta Campaign and Ad Set. It does not submit Google Ads or create another Meta Campaign or Ad Set.",
-        "",
-        "Continue only after reviewing the failed step and confirming that the Meta account is still correct.",
-      ].join("\n"),
+    window.location.assign(
+      "/dashboard/campaigns/recovery?campaignId=" + encodeURIComponent(applicationCampaignId),
     );
-    if (!confirmed) return;
-
-    try {
-      campaignSubmittingRef.current = true;
-      setCampaignSubmitting(true);
-      setRetryingMetaAction("creative");
-      setCampaignApiError("");
-      setMetaRetryResult(null);
-      setMetaRetryNeedsAttention(false);
-
-      const response = await fetch(
-        "/api/campaigns/" + encodeURIComponent(applicationCampaignId) + "/meta/creative/retry",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ confirm: true }),
-          cache: "no-store",
-        },
-      );
-      const responseData = await response.json().catch(() => null);
-      const responseRoot = asObject(responseData);
-
-      if (!response.ok || responseRoot.success !== true) {
-        if (
-          response.status === 429 ||
-          responseRoot.errorCode === "META_RECOVERY_RETRY_LIMIT_REACHED" ||
-          String(responseRoot.creationStatus ?? "").toLowerCase() === "needs_attention"
-        ) {
-          setMetaRetryNeedsAttention(true);
-        }
-        throw new Error(
-          String(responseRoot.message || label + " retry failed with HTTP " + response.status + "."),
-        );
-      }
-
-      const returnedProvider = asObject(responseRoot.provider);
-      const resourceId = String(
-        returnedProvider.creativeId ?? asObject(responseRoot.creative).creativeId ?? "",
-      ).trim();
-      if (!/^\d+$/.test(resourceId)) {
-        throw new Error(
-          label + " retry returned success without a valid resource ID. Check the Meta account before retrying again.",
-        );
-      }
-
-      const resourceType = "creative";
-      setCampaignApiResponse((current) => {
-        const root = asObject(current);
-        const providerResults = asObject(root.providers);
-        const previousMetaResult = asObject(providerResults.metaAds);
-        const previousResources = Array.isArray(previousMetaResult.partialResources)
-          ? previousMetaResult.partialResources
-          : [];
-        const mergedResources = [
-          ...previousResources.filter((item: unknown) => {
-            const resource = asObject(item);
-            const type = String(resource.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase();
-            return !(type === resourceType && String(resource.resourceId ?? resource.id ?? "") === resourceId);
-          }),
-          { resourceType, resourceId, status: "created" },
-        ];
-
-        return {
-          ...root,
-          success: false,
-          partialSuccess: true,
-          providers: {
-            ...providerResults,
-            metaAds: {
-              ...previousMetaResult,
-              success: false,
-              creationStatus: "partial",
-              failedStep: null,
-              error: null,
-              partialResources: mergedResources,
-              providerStatusCode: undefined,
-              providerErrorDetails: undefined,
-            },
-          },
-        } as LiveCampaignApiResponse;
-      });
-
-      setMetaRetryResult({
-        action: "creative",
-        message: String(responseRoot.message || label + " was created under the existing Meta Campaign and Ad Set."),
-        resourceId,
-      });
-      setCampaignListRefresh((value) => value + 1);
-    } catch (retryError) {
-      setCampaignApiError(
-        retryError instanceof Error ? retryError.message : label + " retry failed.",
-      );
-    } finally {
-      setCampaignSubmitting(false);
-      setRetryingMetaAction(null);
-    }
   };
 
   const isRealMetaId = (value: string) => {
@@ -28329,7 +28205,7 @@ function CampaignBuilder({
                 <button
                   type="button"
                   onClick={submitCampaignRequest}
-                  disabled={campaignSubmitting || !apiPayloadPreview || (executionMode === "LIVE" && Boolean(liveExecutionBlockReason))}
+                  disabled={campaignSubmitting || !apiPayloadPreview || (executionMode === "LIVE" && (Boolean(liveExecutionBlockReason) || hasExistingLiveCampaignResources))}
                   className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {campaignSubmitting
@@ -28397,6 +28273,27 @@ function CampaignBuilder({
                               liveApiResponse.campaign.createdAt,
                             ).toLocaleString()}
                           </span>
+                        )}
+                      </div>
+                    )}
+
+                    {hasExistingLiveCampaignResources && (
+                      <div role="alert" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
+                        <p className="text-sm font-bold text-amber-950">Provider resources have already been created. Do not run this campaign request again.</p>
+                        <p className="mt-1 text-sm leading-6 text-amber-900">
+                          Changes in this builder do not update the saved provider resources. Use guided recovery to correct the failed step and continue with the existing campaign.
+                        </p>
+                        {hasSavedMetaRecoveryTarget && liveApiResponse?.campaign?.id ? (
+                          <Link
+                            className="mt-3 inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                            href={`/dashboard/campaigns/recovery?campaignId=${encodeURIComponent(liveApiResponse.campaign.id)}`}
+                          >
+                            Open guided campaign recovery
+                          </Link>
+                        ) : (
+                          <Link className="mt-3 inline-flex items-center rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800" href="/dashboard/campaigns">
+                            View saved campaigns
+                          </Link>
                         )}
                       </div>
                     )}
@@ -28726,24 +28623,17 @@ function CampaignBuilder({
                                     <p className="text-xs leading-5 text-blue-900">
                                       {metaRetryAction === "ad-set"
                                         ? "The Meta Campaign already exists, but Ad Set creation failed. Review and correct the saved location targeting, then create only the missing Ad Set under this Campaign."
-                                        : "The Meta Campaign and Ad Set already exist, but Creative creation failed. Retry will reuse both and create only the missing Ad Creative."}
+                                        : "The Meta Campaign and Ad Set already exist, but Creative creation failed. Open guided recovery to verify the Facebook Page and its linked Instagram account, then retry only the missing Creative."}
                                     </p>
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        if (metaRetryAction === "ad-set") {
-                                          const campaignId = String(liveApiResponse?.campaign?.id ?? "").trim();
-                                          window.location.assign("/dashboard/campaigns/recovery?campaignId=" + encodeURIComponent(campaignId));
-                                        } else {
-                                          void retryMetaCampaignStep();
-                                        }
-                                      }}
+                                      onClick={openMetaCampaignRecovery}
                                       disabled={campaignSubmitting}
                                       className="mt-3 inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                       {retryingMetaAction === metaRetryAction
                                         ? `Retrying ${metaRetryAction === "ad-set" ? "Ad Set" : "Creative"}...`
-                                        : metaRetryAction === "ad-set" ? "Review & fix failed Ad Set" : "Retry failed Creative step"}
+                                        : metaRetryAction === "ad-set" ? "Review & fix failed Ad Set" : "Review & fix failed Creative"}
                                     </button>
                                   </div>
                                 )}

@@ -67,6 +67,8 @@ import {
 } from "./ai-creative-instruction.service.js";
 import {
     GroqRateLimitError,
+    executeGroqRequestWithRetry,
+    queueGroqRequest,
 } from "./groq-rate-limit.js";
 import {
     AiModelError,
@@ -1998,57 +2000,59 @@ Generate original options that are meaningfully different in angle and wording. 
     try {
         let completion;
         try {
-            const taskResult = await executeAiTask({
-                taskId: "ai-creative.copy",
-                userId: modelUserId,
-                request: {
-                    system: systemPrompt,
-                    user: userPrompt,
-                    maxTokens: 1_600, // Must not exceed the ai-creative.copy task registry contract.
-                    maxTokenField: "max_completion_tokens",
-                    timeoutMs: GROQ_REQUEST_TIMEOUT,
-                    responseFormat: { type: "json_object" },
-                    reasoning: { effort: "low", include: false },
-                    feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
+            const taskResult = await queueGroqRequest(() =>
+                executeGroqRequestWithRetry(() => executeAiTask({
+                    taskId: "ai-creative.copy",
                     userId: modelUserId,
-                    requestId: modelRequestId,
-                },
-                validate: (content) => {
-                    let parsed: Record<string, unknown>;
-                    try {
-                        parsed = parseGroqJson(content);
-                    } catch {
-                        return { valid: false, reason: "The creative response was not valid JSON." };
-                    }
-
-                    const requiresCta = target
-                        ? findCreativeCapability(target.capabilityId)?.textFields.some(
-                            (field) => field.id === "call_to_action" && field.source === "AI_GENERATED",
-                        ) ?? false
-                        : false;
-                    if (requiresCta) {
-                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
-                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
-                            return { valid: false, reason: "This creative format requires a supported call to action." };
+                    request: {
+                        system: systemPrompt,
+                        user: userPrompt,
+                        maxTokens: 1_600, // Must not exceed the ai-creative.copy task registry contract.
+                        maxTokenField: "max_completion_tokens",
+                        timeoutMs: GROQ_REQUEST_TIMEOUT,
+                        responseFormat: { type: "json_object" },
+                        reasoning: { effort: "low", include: false },
+                        feature: target ? "ai_creative_campaign_copy" : "ai_creative_copy",
+                        userId: modelUserId,
+                        requestId: modelRequestId,
+                    },
+                    validate: (content) => {
+                        let parsed: Record<string, unknown>;
+                        try {
+                            parsed = parseGroqJson(content);
+                        } catch {
+                            return { valid: false, reason: "The creative response was not valid JSON." };
                         }
-                    }
 
-                    const normalized = normalizeGeneratedCopy(parsed, Boolean(target), copyLimits);
-                    if (!hasRequestedCopyOptions(normalized, copyLimits)) {
-                        return {
-                            valid: false,
-                            reason: "The creative response did not include all requested distinct copy options for this ad format.",
-                        };
-                    }
-                    if (brief.platforms?.includes("metaAds") && !target) {
-                        const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
-                        if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
-                            return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                        const requiresCta = target
+                            ? findCreativeCapability(target.capabilityId)?.textFields.some(
+                                (field) => field.id === "call_to_action" && field.source === "AI_GENERATED",
+                            ) ?? false
+                            : false;
+                        if (requiresCta) {
+                            const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                            if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                                return { valid: false, reason: "This creative format requires a supported call to action." };
+                            }
                         }
-                    }
-                    return { valid: true, value: parsed };
-                },
-            });
+
+                        const normalized = normalizeGeneratedCopy(parsed, Boolean(target), copyLimits);
+                        if (!hasRequestedCopyOptions(normalized, copyLimits)) {
+                            return {
+                                valid: false,
+                                reason: "The creative response did not include all requested distinct copy options for this ad format.",
+                            };
+                        }
+                        if (brief.platforms?.includes("metaAds") && !target) {
+                            const requestedCta = String(parsed.callToAction ?? "").trim().toUpperCase();
+                            if (!ALLOWED_CALL_TO_ACTIONS.includes(requestedCta as AllowedCallToAction)) {
+                                return { valid: false, reason: "Meta creative copy must include a supported call to action." };
+                            }
+                        }
+                        return { valid: true, value: parsed };
+                    },
+                })),
+            );
             completion = taskResult.completion;
         } catch (error) {
             if (error instanceof AiModelBusyError) {

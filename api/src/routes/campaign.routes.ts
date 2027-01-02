@@ -3317,6 +3317,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
         // ==========================================
 
         const providerResults: Record<string, unknown> = {};
+        const providerDiagnostics: Record<string, unknown> = {};
 
         // ==========================================
         // GOOGLE ADS SEARCH CAMPAIGN EXECUTION
@@ -5182,6 +5183,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     details?: unknown;
                     providerErrorClass?: unknown;
                     retryAfterSeconds?: unknown;
+                    providerDiagnostics?: unknown;
                 };
 
                 const providerStatusCode =
@@ -5191,8 +5193,9 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                             ? 400
                             : 502;
 
-                const providerErrorDetails =
-                    googleError.details ?? null;
+                if (isRecord(googleError.providerDiagnostics)) {
+                    providerDiagnostics.googleAds = googleError.providerDiagnostics;
+                }
                 if (typeof googleError.retryAfterSeconds === "number") {
                     res.setHeader("Retry-After", String(Math.ceil(googleError.retryAfterSeconds)));
                 }
@@ -6476,6 +6479,7 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
 
             execution,
             providers: providerResults,
+            ...(Object.keys(providerDiagnostics).length > 0 ? { providerDiagnostics } : {}),
             ...(request.onboardingRunId
                 ? { aiCampaignDraftConsumption }
                 : {}),

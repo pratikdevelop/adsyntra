@@ -1398,9 +1398,12 @@ router.get("/runs/latest-ai-campaign-draft", async (req: Request, res: Response)
       const savedExpected = candidate.aiCampaignDraftConsumption?.expectedProviders;
       const expectedProviders: string[] = Array.isArray(savedExpected) && savedExpected.length > 0
         ? savedExpected
-        : Array.isArray(candidate.selectedProviders)
+        : Array.isArray(candidate.selectedProviders) && candidate.selectedProviders.length > 0
           ? candidate.selectedProviders
-          : [];
+          : Object.keys(providerDrafts).filter((provider) => {
+            const status = String(providerDrafts[provider]?.status ?? "").toUpperCase();
+            return !["NOT_SELECTED", "NOT_RECOMMENDED", "BLOCKED"].includes(status);
+          });
 
       return expectedProviders.some((provider) => {
         if (provider !== "googleAds" && provider !== "metaAds") return false;

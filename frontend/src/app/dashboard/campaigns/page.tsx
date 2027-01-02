@@ -84,6 +84,12 @@ interface GlobalCampaign {
   createdAt?: string | null;
   updatedAt?: string | null;
   source?: JsonRecord | null;
+  applicationCampaignId?: string | null;
+  providerCreationStatus?: string | null;
+  providerLastError?: string | null;
+  providerResources?: unknown[];
+  providerDeliveryStatus?: string | null;
+  savedOnly?: boolean;
   bidStrategy?: string | null;
   biddingSystemStatus?: string | null;
 }
@@ -116,6 +122,28 @@ interface GlobalCampaignsApiResponse {
   message?: string;
   providers?: Partial<Record<ProviderKey, ProviderResult>>;
   campaigns?: GlobalCampaign[];
+  savedCampaigns?: Array<{
+    _id?: string;
+    id?: string;
+    name?: string;
+    businessName?: string;
+    websiteUrl?: string | null;
+    description?: string | null;
+    objective?: string;
+    createdAt?: string;
+    updatedAt?: string;
+    providers?: Partial<Record<ProviderKey, {
+      accountId?: string;
+      providerCampaignId?: string | null;
+      creationStatus?: string;
+      deliveryStatus?: string;
+      providerObjective?: string;
+      providerCampaignType?: string;
+      lastError?: string | null;
+      resources?: unknown[];
+      configuration?: JsonRecord;
+    }>>;
+  }>;
   stats?: {
     total?: number;
     providersSucceeded?: number;
@@ -1044,7 +1072,57 @@ export default function CampaignsPage({
       const metaCamps = extractProviderCampaigns(providerMap.metaAds).map((c) =>
         normalizeProviderCampaign(c, "metaAds", providerMap.metaAds?.accountId),
       );
-      setCampaigns([...googleCamps, ...metaCamps]);
+      const providerCampaigns = [...googleCamps, ...metaCamps];
+      const linkedApplicationBranches = new Set(
+        providerCampaigns
+          .map((campaign) => campaign.applicationCampaignId
+            ? `${campaign.applicationCampaignId}:${campaign.provider}`
+            : "")
+          .filter(Boolean),
+      );
+      const savedOnlyCampaigns: GlobalCampaign[] = [];
+      for (const saved of payload.savedCampaigns ?? []) {
+        const applicationCampaignId = String(saved._id ?? saved.id ?? "").trim();
+        if (!applicationCampaignId) continue;
+        for (const provider of ["googleAds", "metaAds"] as const) {
+          const branch = saved.providers?.[provider];
+          if (!branch) continue;
+          const branchKey = `${applicationCampaignId}:${provider}`;
+          if (linkedApplicationBranches.has(branchKey)) continue;
+          const creationStatus = String(branch.creationStatus ?? "unknown");
+          const normalizedStatus = creationStatus.toLowerCase();
+          if (normalizedStatus === "validated") continue;
+          const hasProviderResources = Boolean(
+            branch.providerCampaignId
+            || (Array.isArray(branch.resources) && branch.resources.length > 0),
+          );
+          const shouldSurface = hasProviderResources
+            || ["created", "failed", "partial", "needs_attention", "pending"].includes(normalizedStatus)
+            || normalizedStatus.endsWith("_in_progress");
+          if (!shouldSurface) continue;
+          savedOnlyCampaigns.push({
+            id: `saved:${applicationCampaignId}:${provider}`,
+            provider,
+            accountId: branch.accountId ?? null,
+            name: saved.name?.trim() || saved.businessName?.trim() || "Saved campaign",
+            status: branch.deliveryStatus ?? "PAUSED",
+            effectiveStatus: branch.deliveryStatus ?? "PAUSED",
+            objective: saved.objective ?? branch.providerObjective ?? null,
+            campaignType: branch.providerCampaignType ?? null,
+            createdAt: saved.createdAt ?? null,
+            updatedAt: saved.updatedAt ?? null,
+            source: branch.configuration ?? null,
+            applicationCampaignId,
+            providerCreationStatus: creationStatus,
+            providerLastError: branch.lastError ?? null,
+            providerResources: Array.isArray(branch.resources) ? branch.resources : [],
+            providerDeliveryStatus: branch.deliveryStatus ?? null,
+            savedOnly: true,
+          });
+          linkedApplicationBranches.add(branchKey);
+        }
+      }
+      setCampaigns([...providerCampaigns, ...savedOnlyCampaigns]);
       setProviders(providerMap);
     } catch (err) {
       setError(getErrorMessage(err));

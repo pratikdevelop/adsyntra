@@ -4842,6 +4842,7 @@ function CampaignBuilder({
   const metaLocaleLookupAccountRef = useRef("");
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
   const manuallySelectedMetaCreativeImageRef = useRef(false);
+  const manuallySelectedMetaCreativeImageRef = useRef(false);
   const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
     provider: "googleAds" | "metaAds",
@@ -14207,6 +14208,7 @@ function CampaignBuilder({
           setAssetNotice("Meta Single Image requires an IMAGE asset from the Asset Library.");
           return;
         }
+        manuallySelectedMetaCreativeImageRef.current = true;
         setMetaCreativeImageAssetId(asset.id);
         setMetaCreativeImageUrl("");
         clearFieldError("metaCreativeImage");
@@ -26614,6 +26616,7 @@ function CampaignBuilder({
                         type="url"
                         value={metaCreativeImageUrl}
                         onChange={(e) => {
+                          manuallySelectedMetaCreativeImageRef.current = true;
                           setMetaCreativeImageAssetId(null);
                           setMetaCreativeImageUrl(e.target.value);
                           clearPreview();

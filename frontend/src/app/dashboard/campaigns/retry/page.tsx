@@ -114,7 +114,11 @@ async function requestMetaRecoveryPages(
   return Array.isArray(payload.pages)
     ? payload.pages.filter((page: unknown): page is MetaRecoveryPageResource =>
         isRecoveryRecord(page) && typeof page.id === "string" &&
-        (!page.instagram_business_account || isRecoveryRecord(page.instagram_business_account)))
+        (page.instagram_business_account == null ||
+          (isRecoveryRecord(page.instagram_business_account) &&
+            typeof page.instagram_business_account.id === "string" &&
+            (!("username" in page.instagram_business_account) ||
+              typeof page.instagram_business_account.username === "string"))))
     : [];
 }
 
@@ -606,7 +610,12 @@ export default function CampaignRetryPage() {
               const selectedPage = availablePages.find(page => page.id === pageId);
               const instagram = selectedPage?.instagram_business_account;
               return selectedPage && instagram?.id
-                ? <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">Verified linked Instagram identity: {instagram.username ? "@" + instagram.username + " · " : ""}{instagram.id}. This provider-returned ID will replace the saved value during retry.</p>
+                ? <div className="space-y-2">
+                    <p className="rounded-lg bg-emerald-50 p-3 text-xs leading-5 text-emerald-800">Verified linked Instagram identity: {instagram.username ? "@" + instagram.username + " · " : ""}{instagram.id}. This provider-returned ID will be used for the retry.</p>
+                    {recovery.creativeSettings.instagramActorId && recovery.creativeSettings.instagramActorId !== instagram.id && (
+                      <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">The saved Instagram ID does not match the identity currently linked to this Page. AdSyntra will use the verified Page-linked ID above instead.</p>
+                    )}
+                  </div>
                 : selectedPage
                   ? <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">Meta did not return a linked Instagram professional account for this Page. If the selected placements require Instagram, connect an eligible Instagram professional account to this Page before retrying.</p>
                   : <p className="text-xs text-slate-500">Select a Page returned by Meta. AdSyntra will use only the Instagram identity linked to that Page.</p>;
@@ -694,7 +703,7 @@ export default function CampaignRetryPage() {
             <label className="block text-sm font-semibold text-slate-700">Image URL<input type="url" value={imageUrl} onChange={e => setImageUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <label className="block text-sm font-semibold text-slate-700">Destination URL<input type="url" value={destinationUrl} onChange={e => setDestinationUrl(e.target.value)} disabled={useExistingPagePost} className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
             <label className="block text-sm font-semibold text-slate-700">Call to action<input value={callToAction} onChange={e => setCallToAction(e.target.value)} disabled={useExistingPagePost} placeholder="LEARN_MORE" className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" /></label>
-            <button type="submit" disabled={retryDisabled} aria-disabled={retryDisabled} title={retryDisabled ? "A retry request is already being submitted." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 disabled:text-slate-100 disabled:opacity-100">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
+            <button type="submit" disabled={retryDisabled || pagesLoading || !selectedRecoveryPage || !recovery.retryAllowed} aria-disabled={retryDisabled || pagesLoading || !selectedRecoveryPage || !recovery.retryAllowed} title={!selectedRecoveryPage ? "Select a Facebook Page returned by Meta before retrying." : !recovery.retryAllowed ? "Refresh campaign recovery to confirm the Creative is still missing." : retryDisabled ? "A retry request is already being submitted." : undefined} className="w-full rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-400 disabled:text-slate-100 disabled:opacity-100">{saving ? "Retrying Creative…" : "Save settings & retry Ad Creative"}</button>
             <p className="text-xs text-slate-500">Retries are not limited by count. Already-created Meta resources are not recreated, and concurrent retries are serialized.</p>
           </form>
         ) : recovery.failedStep === "Ad" ? (

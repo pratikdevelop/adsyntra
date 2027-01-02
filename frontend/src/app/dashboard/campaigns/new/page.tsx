@@ -6593,13 +6593,18 @@ function CampaignBuilder({
     const status = String(providerResult.creationStatus ?? "").toLowerCase();
     const statusCode = Number(providerResult.providerStatusCode ?? 0);
     return status === "needs_attention"
+      || status === "partial"
       || status.endsWith("_in_progress")
       || (status === "failed" && statusCode >= 500)
       || /time.?out|timed out|socket hang up|connection reset|aborted|unknown outcome/i.test(String(providerResult.error ?? ""));
   });
   const liveOverallStatus =
     liveApiResponse?.execution?.validateOnly === true
-      ? "Validated"
+      ? liveApiResponse.success === true
+        ? "Validated"
+        : liveApiResponse.partialSuccess
+          ? "Partially validated"
+          : "Validation failed"
       : liveApiResponse?.success === true
         ? "Success"
         : liveApiResponse?.partialSuccess || hasLiveCreatedResources

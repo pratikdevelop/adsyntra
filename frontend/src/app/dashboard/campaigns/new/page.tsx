@@ -28697,6 +28697,9 @@ function CampaignBuilder({
                                     <h5 className="text-xs font-bold text-amber-950">
                                       Google Ads policy diagnostics
                                     </h5>
+                                    <p className="mt-1 text-xs leading-5 text-amber-900">
+                                      These are provider-reported findings. AdSyntra does not automatically rewrite ad copy based on an unknown policy rejection.
+                                    </p>
                                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-amber-900">
                                       {googleAdsProviderDiagnostics.httpStatus > 0 && (
                                         <span>HTTP {googleAdsProviderDiagnostics.httpStatus}</span>

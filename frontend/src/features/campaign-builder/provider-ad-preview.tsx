@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import axios from "axios";
 import { resolveMetaPreviewContent, type MetaExistingPagePostPreview } from "./meta-existing-post-mode";
 
 type GooglePreviewProps = {
@@ -399,20 +398,32 @@ export function NativeProviderPreview({
         const path = provider === "metaAds"
           ? `/api/ads/meta/ads/${encodeURIComponent(resourceId)}/preview?adFormat=${encodeURIComponent(metaFormat)}`
           : `/api/ads/google/asset-groups/${encodeURIComponent(resourceId)}/preview`;
-        const response = await axios.get(`${backendUrl}${path}`, {
+        const response = await fetch(`${backendUrl}${path}`, {
+          method: "GET",
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!response.data?.success) throw new Error(response.data?.message || "Provider preview unavailable.");
+        const responseData = await response.json().catch(() => null) as {
+          success?: boolean;
+          message?: string;
+          previews?: Array<Record<string, unknown>>;
+          shareablePreviewUrl?: unknown;
+        } | null;
+        if (!response.ok || !responseData?.success) {
+          throw new Error(
+            responseData?.message ||
+            `Provider preview unavailable (HTTP ${response.status}).`,
+          );
+        }
         if (cancelled) return;
         if (provider === "metaAds") {
-          const preview = (response.data.previews ?? []).find((item: Record<string, unknown>) =>
+          const preview = (responseData.previews ?? []).find((item) =>
             typeof item.body === "string" || typeof item.html === "string"
-          ) as Record<string, unknown> | undefined;
+          );
           setMetaHtml(typeof preview?.body === "string" ? preview.body : typeof preview?.html === "string" ? preview.html : "");
           if (!preview) setError("Meta did not return preview HTML.");
         } else {
-          setGoogleUrl(typeof response.data.shareablePreviewUrl === "string" ? response.data.shareablePreviewUrl : "");
-          if (!response.data.shareablePreviewUrl) setError("Google did not return a shareable preview URL.");
+          setGoogleUrl(typeof responseData.shareablePreviewUrl === "string" ? responseData.shareablePreviewUrl : "");
+          if (!responseData.shareablePreviewUrl) setError("Google did not return a shareable preview URL.");
         }
       } catch (loadError) {
         if (!cancelled) setError(loadError instanceof Error ? loadError.message : "Provider preview unavailable.");

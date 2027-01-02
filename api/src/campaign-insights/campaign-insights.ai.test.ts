@@ -297,7 +297,7 @@ function collectSchemaKeywords(node: unknown, path: string, found: Array<{ path:
   }
 }
 
-test("provider schema carries no minimums and caps that are never tighter than the local validator", async () => {
+test("provider schema has no numeric bounds, so a small overshoot cannot reject the whole analysis", async () => {
   const request = await captureNarrativeTransportRequest("openai/gpt-oss-120b");
   assert.ok(request, "the transport should have received a request");
   const format = request.responseFormat as { json_schema?: { strict?: boolean; schema?: Record<string, any> } };
@@ -307,25 +307,43 @@ test("provider schema carries no minimums and caps that are never tighter than t
   const keywords: Array<{ path: string; key: string; value: number }> = [];
   collectSchemaKeywords(schema, "$", keywords);
   assert.deepEqual(
-    keywords.filter((item) => item.key === "minLength" || item.key === "minItems"),
+    keywords,
     [],
-    "minimums are checked locally; a provider-side minimum rejects the whole response",
+    "the provider rejects the entire response for any broken bound; limits are enforced locally",
   );
+  assert.deepEqual(schema.required, ["deepAnalysis", "recommendations"]);
+  assert.equal(schema.additionalProperties, false);
+});
 
-  const deep = schema.properties.deepAnalysis.properties;
-  const recommendation = schema.properties.recommendations.items.properties;
-  const hypothesis = deep.hypotheses.items.properties;
-  const driver = deep.keyDrivers.items.properties;
-  // Local validator limits: drivers 4, hypotheses 2, recommendations 3, evidence refs 5/5/6.
-  assert.ok(deep.keyDrivers.maxItems >= 4);
-  assert.ok(deep.hypotheses.maxItems >= 2);
-  assert.ok(schema.properties.recommendations.maxItems >= 3);
-  assert.ok(driver.evidenceRefs.maxItems >= 5);
-  assert.ok(hypothesis.evidenceRefs.maxItems >= 5);
-  assert.ok(recommendation.evidenceRefs.maxItems >= 6);
-  assert.ok(deep.overallAssessment.maxLength >= 900);
-  assert.ok(recommendation.actionSteps.maxItems >= 5);
-  assert.ok(hypothesis.verificationSteps.maxItems >= 4);
+test("extra evidence references and list items are trimmed instead of failing the item", () => {
+  const catalogIds = buildCampaignInsightEvidenceCatalog(analysis).map((item) => item.id);
+  assert.ok(catalogIds.length >= 6, "the fixture should offer at least six evidence ids");
+  const finding = analysis.findings[0]!;
+  const result = validateCampaignInsightNarrative({
+    executiveSummary: "The report contains a measured campaign change.",
+    explanations: [{
+      findingId: finding.id,
+      explanation: finding.summary,
+      uncertainty: finding.limitation ?? "The available metrics do not establish the cause.",
+    }],
+    deepAnalysis: {
+      overallAssessment: "The selected campaign reporting period contains measured results.",
+      keyDrivers: [{
+        title: "Campaign delivery metrics moved",
+        interpretation: "Several campaign metrics changed between the two reporting periods and merit review.",
+        direction: "neutral",
+        confidence: "low",
+        evidenceRefs: catalogIds.slice(0, 6),
+      }],
+      hypotheses: [],
+      researchPlan: [],
+    },
+    recommendations: [],
+  }, analysis);
+
+  assert.ok(result);
+  assert.equal(result.deepAnalysis.keyDrivers.length, 1);
+  assert.equal(result.deepAnalysis.keyDrivers[0]!.evidence.length, 5);
 });
 
 test("non gpt-oss models never receive reasoning options", async () => {

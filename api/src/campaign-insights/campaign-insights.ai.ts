@@ -188,10 +188,11 @@ const RESEARCH_SOURCE_KEYS: CampaignInsightResearchSourceKey[] = [
   "business_context",
 ];
 
-// The provider rejects the whole response (HTTP 400) when generated JSON breaks any bound in this
-// schema, and it does not enforce the bounds while generating. So the schema describes structure and
-// enums plus caps that match the local validator below (which drops weak items instead of failing).
-// Compactness is requested in the system prompt. Minimums are checked locally, never by the provider.
+// The provider checks the generated JSON against this schema after generation and rejects the whole
+// response (HTTP 400) for any broken bound, even a one-item overshoot, which would throw the entire
+// analysis away. So the schema only describes structure, required fields and enums. Size limits live in
+// the system prompt (which asks for a compact answer) and in the local validator, which trims or drops
+// items that are too long instead of failing everything.
 const RESPONSE_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
@@ -202,37 +203,35 @@ const RESPONSE_SCHEMA: Record<string, unknown> = {
       additionalProperties: false,
       required: ["overallAssessment", "keyDrivers", "hypotheses"],
       properties: {
-        overallAssessment: { type: "string", maxLength: 900 },
+        overallAssessment: { type: "string" },
         keyDrivers: {
           type: "array",
-          maxItems: 4,
           items: {
             type: "object",
             additionalProperties: false,
             required: ["title", "interpretation", "direction", "confidence", "evidenceRefs"],
             properties: {
-              title: { type: "string", maxLength: 120 },
-              interpretation: { type: "string", maxLength: 500 },
+              title: { type: "string" },
+              interpretation: { type: "string" },
               direction: { type: "string", enum: ["positive", "negative", "mixed", "neutral"] },
               confidence: { type: "string", enum: ["moderate", "low"] },
-              evidenceRefs: { type: "array", maxItems: 5, items: { type: "string", maxLength: 300 } },
+              evidenceRefs: { type: "array", items: { type: "string" } },
             },
           },
         },
         hypotheses: {
           type: "array",
-          maxItems: 2,
           items: {
             type: "object",
             additionalProperties: false,
             required: ["title", "hypothesis", "alternativeExplanations", "verificationSteps", "confidence", "evidenceRefs"],
             properties: {
-              title: { type: "string", maxLength: 120 },
-              hypothesis: { type: "string", maxLength: 500 },
-              alternativeExplanations: { type: "array", maxItems: 3, items: { type: "string", maxLength: 250 } },
-              verificationSteps: { type: "array", maxItems: 4, items: { type: "string", maxLength: 250 } },
+              title: { type: "string" },
+              hypothesis: { type: "string" },
+              alternativeExplanations: { type: "array", items: { type: "string" } },
+              verificationSteps: { type: "array", items: { type: "string" } },
               confidence: { type: "string", enum: ["moderate", "low"] },
-              evidenceRefs: { type: "array", maxItems: 5, items: { type: "string", maxLength: 300 } },
+              evidenceRefs: { type: "array", items: { type: "string" } },
             },
           },
         },
@@ -240,24 +239,23 @@ const RESPONSE_SCHEMA: Record<string, unknown> = {
     },
     recommendations: {
       type: "array",
-      maxItems: 3,
       items: {
         type: "object",
         additionalProperties: false,
         required: ["id", "category", "title", "rationale", "priority", "actionSteps", "expectedOutcome", "validationPlan", "prerequisites", "risk", "confidence", "evidenceRefs"],
         properties: {
-          id: { type: "string", maxLength: 100 },
+          id: { type: "string" },
           category: { type: "string", enum: ["creative", "audience", "placement", "keyword", "device", "budget", "measurement", "landing_page", "delivery", "research"] },
-          title: { type: "string", maxLength: 140 },
-          rationale: { type: "string", maxLength: 500 },
+          title: { type: "string" },
+          rationale: { type: "string" },
           priority: { type: "string", enum: ["high", "medium", "low"] },
-          actionSteps: { type: "array", maxItems: 5, items: { type: "string", maxLength: 250 } },
-          expectedOutcome: { type: "string", maxLength: 300 },
-          validationPlan: { type: "array", maxItems: 4, items: { type: "string", maxLength: 250 } },
-          prerequisites: { type: "array", maxItems: 4, items: { type: "string", maxLength: 250 } },
+          actionSteps: { type: "array", items: { type: "string" } },
+          expectedOutcome: { type: "string" },
+          validationPlan: { type: "array", items: { type: "string" } },
+          prerequisites: { type: "array", items: { type: "string" } },
           risk: { type: "string", enum: ["high", "medium", "low"] },
           confidence: { type: "string", enum: ["moderate", "low"] },
-          evidenceRefs: { type: "array", maxItems: 6, items: { type: "string", maxLength: 300 } },
+          evidenceRefs: { type: "array", items: { type: "string" } },
         },
       },
     },
@@ -630,10 +628,11 @@ function evidenceForReferences(
   minimum: number,
   maximum: number,
 ): CampaignInsightEvidenceReference[] | null {
-  if (!Array.isArray(value) || value.length < minimum || value.length > maximum) return null;
+  if (!Array.isArray(value) || value.length < minimum) return null;
   const references: CampaignInsightEvidenceReference[] = [];
   const seen = new Set<string>();
-  for (const raw of value) {
+  // References beyond the cap are ignored rather than failing the whole item.
+  for (const raw of value.slice(0, maximum)) {
     const id = boundedText(raw, 300);
     if (!id || seen.has(id)) return null;
     const reference = evidenceById.get(id);
@@ -645,9 +644,10 @@ function evidenceForReferences(
 }
 
 function boundedStringArray(value: unknown, minimum: number, maximum: number, maxLength: number): string[] | null {
-  if (!Array.isArray(value) || value.length < minimum || value.length > maximum) return null;
+  if (!Array.isArray(value) || value.length < minimum) return null;
   const result: string[] = [];
-  for (const item of value) {
+  // Items beyond the cap are ignored rather than failing the whole recommendation or hypothesis.
+  for (const item of value.slice(0, maximum)) {
     const normalized = boundedText(item, maxLength);
     if (!normalized) return null;
     result.push(normalized);

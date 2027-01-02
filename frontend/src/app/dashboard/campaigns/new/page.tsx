@@ -17164,7 +17164,7 @@ function CampaignBuilder({
   // The context key prevents duplicate requests when React rerenders or the user
   // navigates away and back during the same browser session.
   useEffect(() => {
-    if (!builderDraftHydrated || !providerSelectionLoaded || step !== 4 || loadingConnections || aiCreativeGenerating || aiCreativeError || selectedPlatforms.length === 0) return;
+    if (!builderDraftHydrated || !providerSelectionLoaded || step !== 4 || loadingConnections || aiCreativeGenerating || selectedPlatforms.length === 0) return;
     if (creativeVariations.length > 0 || campaignGeneratedAssets.length > 0 || generatedCapabilityCopies.length > 0 || aiCreativeMeta?.generationId) return;
 
     const generationContextKey = JSON.stringify({
@@ -17174,6 +17174,13 @@ function CampaignBuilder({
       description: description.trim(),
       objective,
       platforms: [...selectedPlatforms].sort(),
+      creativePrompt: aiCreativePrompt.trim(),
+      creativeStyle: aiCreativeStyle,
+      creativeAspectRatio: aiCreativeAspectRatio,
+      creativeVariationCount: aiCreativeVariationCount,
+      textOnly: aiCreativeTextOnly,
+      generatePmaxLogoConcepts: aiCreativeGeneratePmaxLogoConcepts,
+      googleCreativeAspectRatio,
       googleCampaignType,
       googleDemandGenFormat,
       metaCreativeFormat,
@@ -17181,8 +17188,7 @@ function CampaignBuilder({
       templateId: templateCampaignHierarchy?.campaign.name ?? null,
     });
     if (autoCreativeGenerationKeyRef.current === generationContextKey) return;
-
-    autoCreativeGenerationKeyRef.current = generationContextKey;
+    if (aiCreativeError) setAiCreativeError("");
     if (builderDraftStateRef.current) {
       builderDraftStateRef.current = {
         ...builderDraftStateRef.current,
@@ -17209,6 +17215,13 @@ function CampaignBuilder({
     websiteUrl,
     description,
     objective,
+    aiCreativePrompt,
+    aiCreativeStyle,
+    aiCreativeAspectRatio,
+    aiCreativeVariationCount,
+    aiCreativeTextOnly,
+    aiCreativeGeneratePmaxLogoConcepts,
+    googleCreativeAspectRatio,
     googleCampaignType,
     googleDemandGenFormat,
     metaCreativeFormat,

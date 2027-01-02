@@ -59,7 +59,9 @@ export function selectTemplatePlatforms(
   // An explicit empty list is meaningful after the selected account was removed.
   const selected = start.kind === "invalid" || start.kind === "completed"
     ? []
-    : available.filter(key => (explicit ?? eligible).includes(key));
+    : available.filter(key =>
+      eligible.includes(key) && (explicit ?? eligible).includes(key),
+    );
   return { available, supported, selected, missing, unsupported, emptyRestriction: restricted && !requested.length };
 }
 

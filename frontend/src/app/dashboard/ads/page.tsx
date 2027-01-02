@@ -176,6 +176,8 @@ type CreateAdResponse = {
   creativeId?: string;
   message?: string;
 };
+type CreateCampaignOption = { id: string; name: string };
+type CreateParentOption = { id: string; name: string };
 type CachedAssets = { accountId: string; assets: LibraryAsset[] } | null;
 
 function emptyCreateAdForm(provider: Provider): CreateAdForm {
@@ -279,6 +281,12 @@ type CampaignsApiResponse = {
   message?: string;
   providers?: {
     googleAds?: {
+      data?: unknown;
+      campaigns?: unknown[];
+      accountId?: string | null;
+      success?: boolean;
+    };
+    metaAds?: {
       data?: unknown;
       campaigns?: unknown[];
       accountId?: string | null;
@@ -1192,6 +1200,13 @@ export default function AdManagementPage() {
   const [createAdFeedback, setCreateAdFeedback] = useState<string | null>(null);
   const [createAdError, setCreateAdError] = useState<string | null>(null);
   const [createAdIdempotencyKey, setCreateAdIdempotencyKey] = useState<string | null>(null);
+  const [createCampaignOptionsByProvider, setCreateCampaignOptionsByProvider] = useState<Record<Provider, CreateCampaignOption[]>>({
+    googleAds: [],
+    metaAds: [],
+  });
+  const [createCampaignsLoading, setCreateCampaignsLoading] = useState(false);
+  const [createParentOptions, setCreateParentOptions] = useState<CreateParentOption[]>([]);
+  const [createParentsLoading, setCreateParentsLoading] = useState(false);
   const [actioningAdId, setActioningAdId] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -1579,44 +1594,7 @@ export default function AdManagementPage() {
     URL.revokeObjectURL(url);
   }
 
-  const createCampaignOptions = useMemo(() => {
-    const options = new Map<string, string>();
-    for (const record of ads) {
-      if (record.provider !== createAdForm.provider || record.recordKind !== "STANDARD_AD") continue;
-      if (record.provider === "googleAds") {
-        const google = record.raw as GoogleAd;
-        const id = google.campaignId || "";
-        if (id) options.set(id, google.campaignName || id);
-      } else {
-        const meta = record.raw as MetaAd;
-        const id = asText(meta.campaign_id);
-        if (id) options.set(id, firstText(meta.campaign_name, id));
-      }
-    }
-    return [...options.entries()]
-      .map(([id, name]) => ({ id, name }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [ads, createAdForm.provider]);
-
-  const createParentOptions = useMemo(() => {
-    const options = new Map<string, string>();
-    for (const record of ads) {
-      if (record.provider !== createAdForm.provider || record.recordKind !== "STANDARD_AD") continue;
-      if (record.provider === "googleAds") {
-        const google = record.raw as GoogleAd;
-        if (google.campaignId !== createAdForm.campaignId || !google.adGroupId) continue;
-        options.set(google.adGroupId, google.adGroupName || google.adGroupId);
-      } else {
-        const meta = record.raw as MetaAd;
-        if (asText(meta.campaign_id) !== createAdForm.campaignId) continue;
-        const id = asText(meta.adset_id);
-        if (id) options.set(id, firstText(meta.adset_name, id));
-      }
-    }
-    return [...options.entries()]
-      .map(([id, name]) => ({ id, name }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [ads, createAdForm.campaignId, createAdForm.provider]);
+  const createCampaignOptions = createCampaignOptionsByProvider[createAdForm.provider];
 
   function updateCreateAdForm<K extends keyof CreateAdForm>(field: K, value: CreateAdForm[K]) {
     setCreateAdForm((current) => ({ ...current, [field]: value }));
@@ -1626,16 +1604,114 @@ export default function AdManagementPage() {
     setCreateAdError(null);
   }
 
+  async function loadCreateCampaignOptions(provider: Provider) {
+    if (!connections[provider].selectedAccountId) {
+      setCreateCampaignOptionsByProvider((current) => ({ ...current, [provider]: [] }));
+      return;
+    }
+    setCreateCampaignsLoading(true);
+    try {
+      const token = await getAccessToken();
+      const payload = await adsRequest<CampaignsApiResponse>("/api/campaigns", token);
+      const providerPayload = asRecord(payload.providers?.[provider]);
+      const data = asRecord(providerPayload.data);
+      const rows = Array.isArray(data.campaigns)
+        ? data.campaigns
+        : Array.isArray(providerPayload.campaigns)
+          ? providerPayload.campaigns
+          : [];
+      const options = new Map<string, string>();
+      for (const item of rows) {
+        const raw = asRecord(item);
+        const id = provider === "googleAds"
+          ? googleCampaignId(raw)
+          : firstText(raw.id, raw.campaignId, raw.campaign_id);
+        if (!id) continue;
+        const name = firstText(raw.name, raw.campaignName, raw.campaign_name, id);
+        options.set(id, name);
+      }
+      setCreateCampaignOptionsByProvider((current) => ({
+        ...current,
+        [provider]: [...options.entries()].map(([id, name]) => ({ id, name }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      }));
+    } catch (error) {
+      setCreateAdError(error instanceof Error ? error.message : "Unable to load provider campaigns.");
+      setCreateCampaignOptionsByProvider((current) => ({ ...current, [provider]: [] }));
+    } finally {
+      setCreateCampaignsLoading(false);
+    }
+  }
+
+  async function loadCreateParentOptions(provider: Provider, campaignId: string) {
+    setCreateParentOptions([]);
+    if (!campaignId || !connections[provider].selectedAccountId) return;
+    setCreateParentsLoading(true);
+    try {
+      const token = await getAccessToken();
+      const options = new Map<string, string>();
+      if (provider === "googleAds") {
+        let pageToken: string | null = null;
+        let page = 0;
+        do {
+          const params = new URLSearchParams();
+          if (pageToken) params.set("pageToken", pageToken);
+          const query = params.toString();
+          const response = await adsRequest<{
+            adGroups?: Array<{ id: string; name?: string | null }>;
+            nextPageToken?: string | null;
+          }>(
+            `/api/ads/google/campaigns/${encodeURIComponent(campaignId)}/ad-groups${query ? `?${query}` : ""}`,
+            token,
+          );
+          for (const item of response.adGroups || []) {
+            if (item.id) options.set(item.id, item.name || item.id);
+          }
+          pageToken = response.nextPageToken || null;
+          page += 1;
+        } while (pageToken && page < 25);
+      } else {
+        let after: string | null = null;
+        let page = 0;
+        do {
+          const params = new URLSearchParams({ limit: "100" });
+          if (after) params.set("after", after);
+          const response = await adsRequest<{
+            adSets?: Array<{ id: string; name?: string | null }>;
+            pagination?: { hasNextPage?: boolean; nextCursor?: string | null };
+          }>(
+            `/api/ads/meta/campaigns/${encodeURIComponent(campaignId)}/ad-sets?${params.toString()}`,
+            token,
+          );
+          for (const item of response.adSets || []) {
+            if (item.id) options.set(item.id, item.name || item.id);
+          }
+          after = response.pagination?.hasNextPage ? response.pagination.nextCursor || null : null;
+          page += 1;
+        } while (after && page < 25);
+      }
+      setCreateParentOptions([...options.entries()]
+        .map(([id, name]) => ({ id, name }))
+        .sort((a, b) => a.name.localeCompare(b.name)));
+    } catch (error) {
+      setCreateAdError(error instanceof Error ? error.message : "Unable to load the existing campaign hierarchy.");
+    } finally {
+      setCreateParentsLoading(false);
+    }
+  }
+
   function openCreateAd() {
     const preferredProvider: Provider = connections.googleAds.selectedAccountId
       ? "googleAds"
       : "metaAds";
     setCreateAdForm(emptyCreateAdForm(preferredProvider));
+    setCreateParentOptions([]);
     setCreateAdStage("EDIT");
     setCreateAdFeedback(null);
     setCreateAdError(null);
     setCreateAdIdempotencyKey(null);
     setCreateAdOpen(true);
+    void loadCreateCampaignOptions(preferredProvider);
   }
 
   function buildCreateAdPayload(validateOnly: boolean): { path: string; body: Record<string, unknown> } {
@@ -1863,7 +1939,13 @@ export default function AdManagementPage() {
                       Platform
                       <select
                         value={createAdForm.provider}
-                        onChange={(event) => updateCreateAdForm("provider", event.target.value as Provider)}
+                        onChange={(event) => {
+                          const provider = event.target.value as Provider;
+                          updateCreateAdForm("provider", provider);
+                          setCreateAdForm((current) => ({ ...current, campaignId: "", parentResourceId: "" }));
+                          setCreateParentOptions([]);
+                          void loadCreateCampaignOptions(provider);
+                        }}
                         className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                       >
                         <option value="googleAds">Google Ads</option>
@@ -1883,13 +1965,18 @@ export default function AdManagementPage() {
                       <select
                         value={createAdForm.campaignId}
                         onChange={(event) => {
-                          updateCreateAdForm("campaignId", event.target.value);
+                          const campaignId = event.target.value;
+                          updateCreateAdForm("campaignId", campaignId);
                           setCreateAdForm((current) => ({ ...current, parentResourceId: "" }));
+                          setCreateParentOptions([]);
+                          if (campaignId) void loadCreateParentOptions(createAdForm.provider, campaignId);
                         }}
                         className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                       >
                         <option value="">Select campaign</option>
                         {createCampaignOptions.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
+                      </select>
+                      {createCampaignsLoading && <span className="mt-1 block text-[11px] font-normal text-slate-500">Loading campaigns from the selected provider account…</span>}
                       </select>
                     </label>
                     <label className="block text-xs font-semibold text-slate-700">
@@ -1903,11 +1990,17 @@ export default function AdManagementPage() {
                         <option value="">Select {createAdForm.provider === "googleAds" ? "Ad Group" : "Ad Set"}</option>
                         {createParentOptions.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.id}</option>)}
                       </select>
+                      {createParentsLoading && <span className="mt-1 block text-[11px] font-normal text-slate-500">Loading hierarchy…</span>}
                     </label>
                   </div>
-                  {(createCampaignOptions.length === 0 || (createAdForm.campaignId && createParentOptions.length === 0)) && (
+                  {!createCampaignsLoading && createCampaignOptions.length === 0 && (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                      This selector is populated from ads currently loaded on this page. Refresh or use Load more to bring the campaign and its existing Ad Group / Ad Set into the list. The API re-checks the selected hierarchy before validation and creation.
+                      No campaigns were returned for this selected provider account. Check the account connection and provider access, then refresh.
+                    </p>
+                  )}
+                  {createAdForm.campaignId && !createParentsLoading && createParentOptions.length === 0 && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                      No eligible Ad Groups / Ad Sets were returned for this campaign. The API verifies the selected parent again before validation and creation.
                     </p>
                   )}
                   {createAdForm.provider === "googleAds" ? (

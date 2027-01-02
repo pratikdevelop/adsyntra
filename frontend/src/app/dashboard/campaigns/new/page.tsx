@@ -12503,7 +12503,14 @@ function CampaignBuilder({
           execution: normalizedExecution,
         };
         const requestFingerprint = JSON.stringify(fingerprintPayload);
-        idempotencyKey = campaignSubmissionFingerprint === requestFingerprint
+        const previousAttemptWasDefinitivelyRejected = Boolean(
+          liveApiResponse?.campaign
+          && liveOverallStatus === "Failed"
+          && !hasExistingLiveCampaignResources
+          && !hasUncertainProviderOutcome
+        );
+        idempotencyKey = !previousAttemptWasDefinitivelyRejected
+          && campaignSubmissionFingerprint === requestFingerprint
           ? campaignSubmissionIdempotencyKey
           : "";
         if (!idempotencyKey) {

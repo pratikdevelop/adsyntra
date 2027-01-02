@@ -6528,8 +6528,103 @@ router.get(
             }
             const campaign = await CampaignModel.findOne({ _id: campaignId, ownerUserId: userId }).lean();
             if (!campaign) return res.status(404).json({ success: false, message: "Campaign was not found." });
+
+            const onboardingRunId = typeof campaign.onboardingRunId === "string"
+                ? campaign.onboardingRunId
+                : campaign.onboardingRunId ? String(campaign.onboardingRunId) : "";
+            const onboardingRun = onboardingRunId
+                ? await OnboardingRunModel.findOne({ _id: onboardingRunId, clerkUserId: userId })
+                    .select("aiCampaignDraftConsumption")
+                    .lean()
+                    .exec()
+                : null;
+            const aiCampaignDraftConsumption = onboardingRun?.aiCampaignDraftConsumption ?? null;
+            const summarizeProvider = (provider: string, providerData: any) => {
+                const providerResources = Array.isArray(providerData?.resources)
+                    ? providerData.resources.flatMap((item: unknown) => {
+                        if (!isRecord(item)) return [];
+                        const resourceType = typeof item.resourceType === "string" ? item.resourceType : "resource";
+                        const resourceIdValue = item.resourceId ?? item.id ?? item.resourceName;
+                        if (typeof resourceIdValue !== "string" || !resourceIdValue.trim()) return [];
+                        return [{
+                            resourceType,
+                            resourceId: resourceIdValue.trim(),
+                            ...(typeof item.resourceName === "string" ? { resourceName: item.resourceName } : {}),
+                            ...(typeof item.status === "string" ? { status: item.status } : {}),
+                        }];
+                    })
+                    : [];
+                const creationStatus = String(providerData?.creationStatus ?? "unknown");
+                const lastErrorStatusCode = typeof providerData?.lastErrorStatusCode === "number"
+                    ? providerData.lastErrorStatusCode
+                    : null;
+                const consumptionStatus = aiCampaignDraftConsumption?.providers?.[provider]?.status ?? null;
+                const providerCampaignId = typeof providerData?.providerCampaignId === "string"
+                    ? providerData.providerCampaignId
+                    : null;
+                const providerCampaignResourceName = typeof providerData?.providerCampaignResourceName === "string"
+                    ? providerData.providerCampaignResourceName
+                    : null;
+                const hasRemoteResources = Boolean(providerCampaignId || providerCampaignResourceName || providerResources.length);
+                const needsAttention = ["partial", "needs_attention"].includes(creationStatus.toLowerCase())
+                    || (creationStatus.toLowerCase() === "failed" && (
+                        hasRemoteResources || (lastErrorStatusCode !== null && lastErrorStatusCode >= 500)
+                    ))
+                    || ["meta_creation_in_progress", "meta_resume_in_progress", "adset_retry_in_progress", "creative_retry_in_progress", "ad_retry_in_progress"].includes(creationStatus);
+                return {
+                    provider,
+                    platformLabel: provider === "googleAds" ? "Google Ads" : "Meta Ads",
+                    accountId: typeof providerData?.accountId === "string" ? providerData.accountId : null,
+                    creationStatus,
+                    deliveryStatus: typeof providerData?.deliveryStatus === "string" ? providerData.deliveryStatus : "UNKNOWN",
+                    providerCampaignId,
+                    providerCampaignResourceName,
+                    lastError: typeof providerData?.lastError === "string" ? providerData.lastError : null,
+                    lastErrorStatusCode,
+                    consumptionStatus,
+                    hasRemoteResources,
+                    needsAttention,
+                    resources: providerResources,
+                };
+            };
+            const providerSummaries = Object.entries(campaign.providers ?? {}).map(([provider, providerData]) =>
+                summarizeProvider(provider, providerData),
+            );
             const meta = campaign.providers?.metaAds;
-            if (!meta) return res.status(409).json({ success: false, message: "This campaign has no Meta Ads recovery step." });
+            if (!meta) {
+                const google = campaign.providers?.googleAds;
+                if (!google) {
+                    return res.status(409).json({ success: false, message: "This campaign has no provider recovery record." });
+                }
+                const googleSummary = summarizeProvider("googleAds", google);
+                const googleComplete = googleSummary.creationStatus.toLowerCase() === "created";
+                const googleValidated = googleSummary.creationStatus.toLowerCase() === "validated";
+                const failedStep = googleComplete ? "Complete" : googleValidated ? "Validation complete" : "Needs reconciliation";
+                const message = googleComplete
+                    ? "Google Ads campaign creation is recorded as complete. The resources remain in their saved provider state."
+                    : googleValidated
+                        ? "Google Ads validation completed without creating provider resources. Return to the builder to run a confirmed live request."
+                        : "Google Ads creation needs review. AdSyntra records the confirmed resources below, but does not have a safe automatic Google Ads retry flow. Check this exact account in Google Ads before attempting any new creation; do not replay the original request while the outcome is uncertain.";
+                res.setHeader("Cache-Control", "private, no-store");
+                return res.status(200).json({
+                    success: true,
+                    recovery: {
+                        campaignName: campaign.name,
+                        provider: "googleAds",
+                        platformLabel: "Google Ads",
+                        failedStep,
+                        status: googleSummary.creationStatus,
+                        deliveryStatus: googleSummary.deliveryStatus,
+                        message,
+                        retryCount: 0,
+                        retryLimit: null,
+                        retryAllowed: false,
+                        providerSummary: googleSummary,
+                        otherProviders: providerSummaries.filter((item) => item.provider !== "googleAds"),
+                        aiCampaignDraftConsumption,
+                    },
+                });
+            }
             const config = isRecord(meta.configuration) ? meta.configuration : {};
             const adSet = isRecord(config.adSet) ? config.adSet : {};
             const campaignConfig = isRecord(config.campaign) ? config.campaign : {};
@@ -6546,12 +6641,26 @@ router.get(
             const hasAdSet = hasResource("adset");
             const hasCreative = hasResource("creative");
             const hasAd = hasResource("ad");
-            const hasCampaign = Boolean(meta.providerCampaignId?.trim()) || hasResource("campaign");
-            const failedStep = hasCampaign && hasAdSet && hasCreative && hasAd ? "Complete"
+            const hasCampaignResource = hasResource("campaign");
+            const storedCampaignId = typeof meta.providerCampaignId === "string" ? meta.providerCampaignId.trim() : "";
+            const hasCampaign = Boolean(storedCampaignId) || hasCampaignResource;
+            const campaignResource = resources.find((item: unknown) =>
+                isRecord(item) &&
+                String(item.resourceType ?? "").replace(/[\s_-]/g, "").toLowerCase() === "campaign",
+            );
+            const campaignResourceId = isRecord(campaignResource)
+                ? String(campaignResource.resourceId ?? campaignResource.id ?? "").trim()
+                : "";
+            const campaignIdConflict = Boolean(storedCampaignId && campaignResourceId && storedCampaignId !== campaignResourceId);
+            const resourceInventoryConsistent = !campaignIdConflict
+                && (!hasAdSet || hasCampaign)
+                && (!hasCreative || hasAdSet)
+                && (!hasAd || hasCreative);
+            const failedStep = !resourceInventoryConsistent ? "Needs reconciliation"
+                : hasCampaign && hasAdSet && hasCreative && hasAd ? "Complete"
                 : hasCampaign && hasAdSet && hasCreative && !hasAd ? "Ad"
-                : /during\s+creative/i.test(lastError) || (!lastError && hasAdSet && !hasCreative) ? "Ad Creative"
-                : /during\s+ad set/i.test(lastError) || (hasCampaign && !hasAdSet) ? "Ad Set"
-                : /during\s+ad\b/i.test(lastError) ? "Ad"
+                : hasCampaign && hasAdSet && !hasCreative && !hasAd ? "Ad Creative"
+                : hasCampaign && !hasAdSet && !hasCreative && !hasAd ? "Ad Set"
                 : "Campaign setup";
             const retryCount = Number(meta.recoveryRetryCount ?? 0);
             const recoveryCampaignObjective =
@@ -6589,13 +6698,13 @@ router.get(
                 Number.isFinite(lastSyncedAtMillis) &&
                 Date.now() - lastSyncedAtMillis >= 2 * 60 * 1000;
             const retryableMissingAdNow =
-                failedStep === "Ad" && hasCampaign && hasAdSet && hasCreative && !hasAd &&
+                resourceInventoryConsistent && failedStep === "Ad" && hasCampaign && hasAdSet && hasCreative && !hasAd &&
                 (meta.creationStatus !== "ad_retry_in_progress" || staleAdRetry);
             const retryableMissingAdSetNow =
-                failedStep === "Ad Set" && hasCampaign && !hasAdSet &&
+                resourceInventoryConsistent && failedStep === "Ad Set" && hasCampaign && !hasAdSet &&
                 (meta.creationStatus !== "adset_retry_in_progress" || staleAdSetRetry);
             const retryableMissingCreativeNow =
-                failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
+                resourceInventoryConsistent && failedStep === "Ad Creative" && hasCampaign && hasAdSet &&
                 !hasCreative && !hasResource("ad") &&
                 (meta.creationStatus !== "creative_retry_in_progress" || staleCreativeRetry);
             const adDeliveryStatus = String(meta.deliveryStatus ?? "UNKNOWN");
@@ -6609,7 +6718,9 @@ router.get(
                         ? "The Meta campaign and Ad Set are saved, but the Ad Creative is missing. Review the creative settings below and retry only the Creative."
                         : failedStep === "Ad"
                             ? "The Meta Campaign, Ad Set and Creative are saved. Only the Ad is missing; create it using the saved resources."
-                            : "This Meta campaign needs attention before its remaining setup can continue.";
+                            : failedStep === "Needs reconciliation"
+                    ? "The saved Meta resource IDs are inconsistent. Do not retry any resource until the Campaign, Ad Set, Creative and Ad IDs have been checked against Meta Ads Manager."
+                    : "This Meta campaign needs attention before its remaining setup can continue.";
             return res.json({
                 success: true,
                 recovery: {
@@ -6625,6 +6736,9 @@ router.get(
                     // No retry-count or historical-error restriction. The missing
                     // resource and current in-flight state are checked above.
                     retryAllowed: retryableMissingAdSetNow || retryableMissingCreativeNow || retryableMissingAdNow,
+                    providerSummary: summarizeProvider("metaAds", meta),
+                    otherProviders: providerSummaries.filter((item) => item.provider !== "metaAds"),
+                    aiCampaignDraftConsumption,
                     creativeSettings: {
                         name: typeof creative.name === "string" ? creative.name : "",
                         pageId: typeof creative.pageId === "string" ? creative.pageId : "",

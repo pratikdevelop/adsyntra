@@ -1,14 +1,27 @@
+import { createHash } from "node:crypto";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { getAuth } from "@clerk/express";
 
 import AdAccountModel from "../models/ad-account.model.js";
 import ProviderConnectionModel from "../models/provider-connection.model.js";
+import AdCreationRequestModel from "../models/ad-creation-request.model.js";
 import {
     authorizeSelectedAdsAccount,
     type SelectedAdsAccountRecord,
 } from "../utils/ads-account-authorization.utils.js";
-import { getMetaAdsCreationContext } from "../metaadsAPI/services/campaign-creation.js";
+import {
+    getMetaAdsCreationContext,
+    createMetaAdsAdCreative,
+    createMetaAdsAd,
+    type CreateMetaAdsAdCreativeInput,
+} from "../metaadsAPI/services/campaign-creation.js";
+import {
+    getGoogleAdsCreationContext,
+    createGoogleAdsResponsiveSearchAd,
+} from "../googleadsAPI/services/campaign-creation.js";
+import { resolveGoogleAdsAdGroupResourceName } from "../googleadsAPI/services/ads.js";
+import { assertMetaAdSetBelongsToCampaign } from "../metaadsAPI/services/ads.js";
 
 // Update these two import paths to match where you saved the service files.
 import {
@@ -70,6 +83,97 @@ function queryString(req: Request, key: string): string | undefined {
     return typeof value === "string" && value.trim()
         ? value.trim()
         : undefined;
+}
+
+function bodyString(body: unknown, key: string): string {
+    if (!body || typeof body !== "object" || Array.isArray(body)) return "";
+    const value = (body as Record<string, unknown>)[key];
+    return typeof value === "string" ? value.trim() : "";
+}
+
+function fingerprintAdCreation(value: Record<string, unknown>): string {
+    return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+function readIdempotencyKey(req: Request): string {
+    const headerValue = req.get("Idempotency-Key");
+    const bodyValue = bodyString(req.body, "idempotencyKey");
+    const key = (headerValue || bodyValue).trim();
+    if (!/^[A-Za-z0-9._:-]{8,128}$/.test(key)) {
+        throw new RouteError("A valid Idempotency-Key is required for live ad creation.");
+    }
+    if (headerValue && bodyValue && headerValue.trim() !== bodyValue) {
+        throw new RouteError("The Idempotency-Key header and request body value must match.");
+    }
+    return key;
+}
+
+async function claimAdCreationRequest(input: {
+    ownerUserId: string;
+    provider: "googleAds" | "metaAds";
+    accountId: string;
+    idempotencyKey: string;
+    requestFingerprint: string;
+    campaignId: string;
+    parentResourceId: string;
+}): Promise<{ record: Record<string, unknown>; replay: boolean }> {
+    const filter = {
+        ownerUserId: input.ownerUserId,
+        provider: input.provider,
+        accountId: input.accountId,
+        idempotencyKey: input.idempotencyKey,
+    };
+    const existing = await AdCreationRequestModel.findOne(filter).lean().exec();
+    if (existing) {
+        if (existing.requestFingerprint !== input.requestFingerprint) {
+            throw new RouteError("This Idempotency-Key was already used with different ad details.", 409);
+        }
+        if (existing.status === "COMPLETED" && typeof existing.adId === "string") {
+            return { record: existing as unknown as Record<string, unknown>, replay: true };
+        }
+        if (existing.status === "PARTIAL" && typeof existing.creativeId === "string") {
+            throw new RouteError(
+                `This request already created Meta Creative ${existing.creativeId}, but the Ad is incomplete. Review the existing Creative in Meta Ads Manager; do not submit a new request with the same details.`,
+                409,
+            );
+        }
+        throw new RouteError(
+            existing.status === "NEEDS_RECONCILIATION"
+                ? "This request may already have created a provider resource. Reconcile it in the provider before submitting another ad."
+                : "This ad creation request is already in progress or has failed. Use a new key only after reviewing its provider state.",
+            409,
+        );
+    }
+
+    try {
+        const created = await AdCreationRequestModel.create({
+            ...input,
+            status: "IN_PROGRESS",
+        });
+        return { record: created.toObject() as unknown as Record<string, unknown>, replay: false };
+    } catch (error) {
+        if ((error as { code?: number })?.code !== 11000) throw error;
+        const raced = await AdCreationRequestModel.findOne(filter).lean().exec();
+        if (!raced) throw error;
+        if (raced.requestFingerprint !== input.requestFingerprint) {
+            throw new RouteError("This Idempotency-Key was already used with different ad details.", 409);
+        }
+        if (raced.status === "COMPLETED" && typeof raced.adId === "string") {
+            return { record: raced as unknown as Record<string, unknown>, replay: true };
+        }
+        throw new RouteError("This ad creation request is already being processed. Refresh before retrying.", 409);
+    }
+}
+
+async function updateAdCreationRequest(
+    record: Record<string, unknown>,
+    ownerUserId: string,
+    update: Record<string, unknown>,
+): Promise<void> {
+    await AdCreationRequestModel.updateOne(
+        { _id: record._id, ownerUserId },
+        { $set: update },
+    ).exec();
 }
 
 function queryNumber(
@@ -582,7 +686,313 @@ router.get("/meta/ads/:adId/preview", async (req: Request, res: Response) => {
             { adId, adFormat: adFormat as MetaAdPreviewFormat | undefined },
         );
 
-        return res.status(200).json({ success: true, provider: "metaAds", ...result });
+        return res.status(200).json({ success: true, provider: "metaAds", previewType: "OFFICIAL_META_PREVIEW", ...result });
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
+/* -------------------------------------------------------------------------- */
+/* Create ads inside already-existing provider campaign hierarchy             */
+/* -------------------------------------------------------------------------- */
+
+router.post("/google/ads", async (req: Request, res: Response) => {
+    let claimedRecord: Record<string, unknown> | null = null;
+    const userId = requireAuthenticatedUser(req, res);
+    if (!userId) return;
+    try {
+        const accountId = bodyString(req.body, "accountId");
+        const campaignId = bodyString(req.body, "campaignId");
+        const adGroupId = bodyString(req.body, "adGroupId");
+        const finalUrl = bodyString(req.body, "finalUrl");
+        const validateOnly = !(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).validateOnly === false);
+        const confirm = Boolean(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).confirm === true);
+        if (!accountId || !campaignId || !adGroupId) {
+            throw new RouteError("Google Ads accountId, campaignId and adGroupId are required.");
+        }
+        if (!validateOnly && !confirm) {
+            throw new RouteError("Live Google Ad creation requires explicit confirm:true.");
+        }
+        const account = await getRequestedSelectedAccount(userId, "googleAds", accountId);
+        const adGroupResourceName = await resolveGoogleAdsAdGroupResourceName(
+            userId,
+            account.externalAccountId,
+            campaignId,
+            adGroupId,
+        );
+        const context = await getGoogleAdsCreationContext(userId, account.externalAccountId);
+        const requestInput = {
+            adGroupResourceName,
+            headlines: req.body && typeof req.body === "object" && Array.isArray((req.body as Record<string, unknown>).headlines)
+                ? (req.body as Record<string, unknown>).headlines as unknown[]
+                : [],
+            descriptions: req.body && typeof req.body === "object" && Array.isArray((req.body as Record<string, unknown>).descriptions)
+                ? (req.body as Record<string, unknown>).descriptions as unknown[]
+                : [],
+            finalUrl,
+            path1: bodyString(req.body, "path1") || undefined,
+            path2: bodyString(req.body, "path2") || undefined,
+            validateOnly: true,
+        };
+        const validation = await createGoogleAdsResponsiveSearchAd(context, requestInput);
+        if (validateOnly) {
+            return res.status(200).json({
+                success: true,
+                validateOnly: true,
+                status: "PAUSED",
+                message: "Google Responsive Search Ad passed provider validation. No Ad was created.",
+            });
+        }
+
+        const idempotencyKey = readIdempotencyKey(req);
+        const requestFingerprint = fingerprintAdCreation({
+            accountId: account.externalAccountId,
+            campaignId,
+            adGroupId,
+            headlines: requestInput.headlines,
+            descriptions: requestInput.descriptions,
+            finalUrl,
+            path1: requestInput.path1 ?? null,
+            path2: requestInput.path2 ?? null,
+        });
+        const claim = await claimAdCreationRequest({
+            ownerUserId: userId,
+            provider: "googleAds",
+            accountId: account.externalAccountId,
+            idempotencyKey,
+            requestFingerprint,
+            campaignId,
+            parentResourceId: adGroupId,
+        });
+        claimedRecord = claim.record;
+        if (claim.replay) {
+            return res.status(200).json({
+                success: true,
+                idempotentReplay: true,
+                adId: claim.record.adId,
+                status: "PAUSED",
+                message: "This Google Ad was already created by the original request.",
+            });
+        }
+
+        try {
+            const created = await createGoogleAdsResponsiveSearchAd(context, {
+                ...requestInput,
+                validateOnly: false,
+                confirm: true,
+            });
+            if (!created.resourceId) {
+                await updateAdCreationRequest(claim.record, userId, {
+                    status: "NEEDS_RECONCILIATION",
+                    lastError: "Google Ads returned no Ad ID after live creation.",
+                });
+                return res.status(502).json({
+                    success: false,
+                    needsReconciliation: true,
+                    message: "Google Ads did not return an Ad ID. Check the selected account in Google Ads before retrying.",
+                });
+            }
+            await updateAdCreationRequest(claim.record, userId, {
+                status: "COMPLETED",
+                adId: created.resourceId,
+                lastError: null,
+            });
+            return res.status(201).json({
+                success: true,
+                validateOnly: false,
+                adId: created.resourceId,
+                status: "PAUSED",
+                message: "Google Ad created and verified as paused.",
+            });
+        } catch (error) {
+            const statusCode = (error as { statusCode?: number })?.statusCode;
+            await updateAdCreationRequest(claim.record, userId, {
+                status: typeof statusCode === "number" && statusCode >= 400 && statusCode < 500
+                    ? "FAILED"
+                    : "NEEDS_RECONCILIATION",
+                lastError: error instanceof Error ? error.message.slice(0, 500) : "Google Ads creation failed.",
+            });
+            throw error;
+        }
+    } catch (error) {
+        return sendError(res, error);
+    }
+});
+
+router.post("/meta/ads", async (req: Request, res: Response) => {
+    const userId = requireAuthenticatedUser(req, res);
+    if (!userId) return;
+    let claimedRecord: Record<string, unknown> | null = null;
+    try {
+        const accountId = bodyString(req.body, "accountId");
+        const campaignId = bodyString(req.body, "campaignId");
+        const adSetId = bodyString(req.body, "adSetId");
+        const name = bodyString(req.body, "name");
+        const pageId = bodyString(req.body, "pageId");
+        const primaryText = bodyString(req.body, "primaryText");
+        const headline = bodyString(req.body, "headline");
+        const destinationUrl = bodyString(req.body, "destinationUrl");
+        const callToAction = bodyString(req.body, "callToAction");
+        const creativeName = bodyString(req.body, "creativeName") || `${name} Creative`;
+        const format = bodyString(req.body, "format") || "SINGLE_IMAGE";
+        const validateOnly = !(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).validateOnly === false);
+        const confirm = Boolean(req.body && typeof req.body === "object" && (req.body as Record<string, unknown>).confirm === true);
+
+        if (!accountId || !campaignId || !adSetId || !name || !pageId) {
+            throw new RouteError("Meta Ads accountId, campaignId, adSetId, ad name and Page ID are required.");
+        }
+        if (!validateOnly && !confirm) {
+            throw new RouteError("Live Meta Ad creation requires explicit confirm:true.");
+        }
+        const account = await getRequestedSelectedAccount(userId, "metaAds", accountId);
+        const context = await getMetaAdsCreationContext(userId, account.externalAccountId);
+        await assertMetaAdSetBelongsToCampaign(
+            context,
+            account.externalAccountId,
+            campaignId,
+            adSetId,
+        );
+
+        const creativeInput: CreateMetaAdsAdCreativeInput = {
+            name: creativeName,
+            pageId,
+            format,
+            destinationType: "WEBSITE",
+            primaryText,
+            headline,
+            description: bodyString(req.body, "description") || undefined,
+            imageUrl: bodyString(req.body, "imageUrl") || undefined,
+            imageHash: bodyString(req.body, "imageHash") || undefined,
+            videoId: bodyString(req.body, "videoId") || undefined,
+            videoThumbnailUrl: bodyString(req.body, "videoThumbnailUrl") || undefined,
+            destinationUrl,
+            callToAction: callToAction as CreateMetaAdsAdCreativeInput["callToAction"],
+        };
+        const validation = await createMetaAdsAdCreative(context, {
+            ...creativeInput,
+            validateOnly: true,
+        });
+        if (validateOnly) {
+            return res.status(200).json({
+                success: true,
+                validateOnly: true,
+                status: "PAUSED",
+                message: "Meta creative details passed local validation. No Creative or Ad was created.",
+            });
+        }
+
+        const idempotencyKey = readIdempotencyKey(req);
+        const requestFingerprint = fingerprintAdCreation({
+            accountId: account.externalAccountId,
+            campaignId,
+            adSetId,
+            name,
+            creative: creativeInput,
+        });
+        const claim = await claimAdCreationRequest({
+            ownerUserId: userId,
+            provider: "metaAds",
+            accountId: account.externalAccountId,
+            idempotencyKey,
+            requestFingerprint,
+            campaignId,
+            parentResourceId: adSetId,
+        });
+        claimedRecord = claim.record;
+        if (claim.replay) {
+            return res.status(200).json({
+                success: true,
+                idempotentReplay: true,
+                adId: claim.record.adId,
+                creativeId: claim.record.creativeId,
+                status: "PAUSED",
+                message: "This Meta Ad was already created by the original request.",
+            });
+        }
+
+        let creativeId: string | null = null;
+        try {
+            const createdCreative = await createMetaAdsAdCreative(context, {
+                ...creativeInput,
+                validateOnly: false,
+                confirm: true,
+            });
+            creativeId = createdCreative.creativeId;
+            if (!creativeId) {
+                await updateAdCreationRequest(claim.record, userId, {
+                    status: "NEEDS_RECONCILIATION",
+                    lastError: "Meta returned no Creative ID after live creation.",
+                });
+                return res.status(502).json({
+                    success: false,
+                    needsReconciliation: true,
+                    message: "Meta did not return a Creative ID. Check Ads Manager before retrying.",
+                });
+            }
+            await updateAdCreationRequest(claim.record, userId, {
+                creativeId,
+                status: "IN_PROGRESS",
+                lastError: null,
+            });
+        } catch (error) {
+            const statusCode = (error as { statusCode?: number })?.statusCode;
+            await updateAdCreationRequest(claim.record, userId, {
+                status: typeof statusCode === "number" && statusCode >= 400 && statusCode < 500
+                    ? "FAILED"
+                    : "NEEDS_RECONCILIATION",
+                lastError: error instanceof Error ? error.message.slice(0, 500) : "Meta Creative creation failed.",
+            });
+            throw error;
+        }
+
+        try {
+            const createdAd = await createMetaAdsAd(context, {
+                name,
+                adSetId,
+                creativeId,
+                validateOnly: false,
+                confirm: true,
+            });
+            if (!createdAd.adId) {
+                await updateAdCreationRequest(claim.record, userId, {
+                    status: "PARTIAL",
+                    creativeId,
+                    lastError: "Meta created the Creative but returned no Ad ID.",
+                });
+                return res.status(207).json({
+                    success: false,
+                    partial: true,
+                    creativeId,
+                    message: "Meta created the Creative, but did not return an Ad ID. Finish or reconcile the Ad in Ads Manager; do not submit this request again.",
+                });
+            }
+            await updateAdCreationRequest(claim.record, userId, {
+                status: "COMPLETED",
+                creativeId,
+                adId: createdAd.adId,
+                lastError: null,
+            });
+            return res.status(201).json({
+                success: true,
+                validateOnly: false,
+                adId: createdAd.adId,
+                creativeId,
+                status: "PAUSED",
+                message: "Meta Ad created and left paused.",
+            });
+        } catch (error) {
+            await updateAdCreationRequest(claim.record, userId, {
+                status: "PARTIAL",
+                creativeId,
+                lastError: error instanceof Error ? error.message.slice(0, 500) : "Meta Ad creation failed after Creative creation.",
+            });
+            return res.status(207).json({
+                success: false,
+                partial: true,
+                creativeId,
+                message: "Meta created the Creative, but Ad creation did not complete. Review the saved Creative in Ads Manager; the request is locked against duplicate submission.",
+            });
+        }
     } catch (error) {
         return sendError(res, error);
     }

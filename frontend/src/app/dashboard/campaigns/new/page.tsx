@@ -620,6 +620,10 @@ type LiveCampaignApiResponse = {
   success?: boolean;
   partialSuccess?: boolean;
   message?: string;
+  execution?: {
+    validateOnly?: boolean;
+    confirm?: boolean;
+  };
   failedProviders?: string[];
   successfulProviders?: string[];
   campaign?: {
@@ -6431,11 +6435,12 @@ function CampaignBuilder({
         : "Failed";
   // Preserve the result once a live request has created provider resources.
   // Editing the builder must not silently make a full re-submit available.
-  const hasExistingLiveCampaignResources = Boolean(liveApiResponse) && (
-    liveApiResponse?.success === true ||
-    liveApiResponse?.partialSuccess === true ||
-    hasLiveCreatedResources
-  );
+  const hasExistingLiveCampaignResources = Boolean(liveApiResponse) &&
+    liveApiResponse?.execution?.validateOnly !== true && (
+      liveApiResponse?.success === true ||
+      liveApiResponse?.partialSuccess === true ||
+      hasLiveCreatedResources
+    );
   const savedMetaCampaignId = String(
     liveApiResponse?.campaign?.providers?.metaAds?.providerCampaignId ?? "",
   ).trim();

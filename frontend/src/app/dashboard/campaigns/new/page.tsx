@@ -5331,7 +5331,9 @@ function CampaignBuilder({
   const [campaignSubmissionIdempotencyKey, setCampaignSubmissionIdempotencyKey] = useState("");
   const [campaignSubmissionFingerprint, setCampaignSubmissionFingerprint] = useState("");
   const [campaignSubmissionPending, setCampaignSubmissionPending] = useState(false);
+  const [campaignSubmissionNeedsRecoveryCheck, setCampaignSubmissionNeedsRecoveryCheck] = useState(false);
   const [campaignSubmissionRecoveryChecking, setCampaignSubmissionRecoveryChecking] = useState(false);
+  const [campaignSubmissionRecoveryAttempt, setCampaignSubmissionRecoveryAttempt] = useState(0);
   const [campaignPreflightResponse, setCampaignPreflightResponse] = useState<any>(null);
   const [campaignPreflightError, setCampaignPreflightError] = useState("");
   const [campaignPreflightLoading, setCampaignPreflightLoading] = useState(false);
@@ -18118,6 +18120,7 @@ function CampaignBuilder({
       campaignSubmissionIdempotencyKey,
       campaignSubmissionFingerprint,
       campaignSubmissionPending,
+      campaignSubmissionNeedsRecoveryCheck,
     },
     creative: {
       aiCreativePrompt,
@@ -18162,6 +18165,7 @@ function CampaignBuilder({
       campaignSubmissionIdempotencyKey,
       campaignSubmissionFingerprint,
       campaignSubmissionPending,
+      campaignSubmissionNeedsRecoveryCheck,
       pendingBuilderPatch,
       appliedBuilderPatchHistory,
       googleCampaignType,
@@ -18624,6 +18628,7 @@ function CampaignBuilder({
         restoreStoredValue(form, "campaignSubmissionIdempotencyKey", setCampaignSubmissionIdempotencyKey);
         restoreStoredValue(form, "campaignSubmissionFingerprint", setCampaignSubmissionFingerprint);
         restoreStoredValue(form, "campaignSubmissionPending", setCampaignSubmissionPending);
+        restoreStoredValue(form, "campaignSubmissionNeedsRecoveryCheck", setCampaignSubmissionNeedsRecoveryCheck);
         restoreStoredValue(creative, "aiCreativePrompt", setAiCreativePrompt);
         restoreStoredValue(creative, "aiCreativeStyle", setAiCreativeStyle);
         restoreStoredValue(creative, "aiCreativeAspectRatio", setAiCreativeAspectRatio);

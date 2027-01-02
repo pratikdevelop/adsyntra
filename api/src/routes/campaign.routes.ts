@@ -6812,9 +6812,7 @@ router.get(
                 const hasRemoteResources = Boolean(providerCampaignId || providerCampaignResourceName || providerResources.length);
                 const needsAttention = ["pending", "partial", "needs_attention"].includes(creationStatus.toLowerCase())
                     || creationStatus.toLowerCase().endsWith("_in_progress")
-                    || (creationStatus.toLowerCase() === "failed" && (
-                        hasRemoteResources || (lastErrorStatusCode !== null && lastErrorStatusCode >= 500)
-                    ))
+                    || creationStatus.toLowerCase() === "failed"
                     || ["meta_creation_in_progress", "meta_resume_in_progress", "adset_retry_in_progress", "creative_retry_in_progress", "ad_retry_in_progress"].includes(creationStatus);
                 return {
                     provider,

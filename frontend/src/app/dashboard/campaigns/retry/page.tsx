@@ -645,12 +645,31 @@ export default function CampaignRetryPage() {
                     ? "Google Ads creation is recorded as complete. No retry or replay is required."
                     : "This recovery screen does not retry Google Ads. Use the resource inventory above to compare with Google Ads Manager. Do not submit the same campaign request again while a creation outcome is uncertain."}
             </p>
-            <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+            <div className="flex flex-wrap gap-2">
+              <a href="/dashboard/campaigns" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Back to campaigns</a>
+              {!canContinueSavedAiDraft && recovery.failedStep === "Safe to resume" && (
+                <a href="/dashboard/campaigns/start" className="inline-flex rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Start a separate campaign</a>
+              )}
+            </div>
           </section>
         ) : recovery.failedStep === "Needs reconciliation" ? (
           <section className="rounded-2xl border border-amber-200 bg-white p-6">
             <h2 className="font-bold text-slate-900">Resource IDs need reconciliation</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">The saved resource inventory is inconsistent. AdSyntra has disabled retry actions. Verify the Campaign, Ad Set, Creative and Ad in Meta Ads Manager before attempting another operation.</p>
+          </section>
+        ) : recovery.failedStep === "Campaign setup" ? (
+          <section className="space-y-3 rounded-2xl border border-amber-200 bg-white p-6">
+            <h2 className="text-lg font-bold text-slate-900">Provider Campaign was not created</h2>
+            <p className="text-sm leading-6 text-slate-600">
+              No Meta Campaign ID is recorded, so Ad Set, Creative and Ad retry endpoints cannot run safely. {canContinueSavedAiDraft
+                ? "Continue the available provider branches from the saved AI draft using the action above."
+                : "This campaign has no resumable AI draft. Start a separate campaign after correcting the provider settings."}
+            </p>
+            {!canContinueSavedAiDraft && (
+              <a href="/dashboard/campaigns/start" className="inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+                Start a separate campaign
+              </a>
+            )}
           </section>
         ) : recovery.failedStep === "Ad Set" ? (
           <form onSubmit={submit} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">

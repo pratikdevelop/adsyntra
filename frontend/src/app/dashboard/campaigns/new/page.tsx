@@ -18485,6 +18485,35 @@ function CampaignBuilder({
         };
         const form = saved.form;
         const creative = saved.creative;
+        const savedExecutionResponse = form.campaignApiResponse && typeof form.campaignApiResponse === "object"
+          ? form.campaignApiResponse as Record<string, unknown>
+          : null;
+        const savedExecutionCampaign = savedExecutionResponse?.campaign && typeof savedExecutionResponse.campaign === "object"
+          ? savedExecutionResponse.campaign as Record<string, unknown>
+          : null;
+        const savedExecutionPlatforms = Array.isArray(savedExecutionCampaign?.platforms)
+          ? savedExecutionCampaign.platforms.filter((value): value is string => typeof value === "string").sort()
+          : [];
+        const currentExecutionPlatforms = [...selectedPlatforms].sort();
+        const isRemainingAiProviderContinuation = isOnboardingAiDraft
+          && start.kind === "legacy"
+          && savedExecutionPlatforms.length > 0
+          && currentExecutionPlatforms.length > 0
+          && (
+            savedExecutionPlatforms.length !== currentExecutionPlatforms.length
+            || savedExecutionPlatforms.some((provider, index) => provider !== currentExecutionPlatforms[index])
+          );
+        if (isRemainingAiProviderContinuation) {
+          // Keep the shared onboarding draft's manual fields and AI assets, but
+          // do not carry the previous provider result/lock into the remaining
+          // AVAILABLE provider branch.
+          setCampaignApiResponse(null);
+          setCampaignApiError("");
+          setCampaignSubmissionIdempotencyKey("");
+          setCampaignSubmissionFingerprint("");
+          setCampaignSubmissionPending(false);
+          setCampaignSubmissionNeedsRecoveryCheck(false);
+        }
         restoreStoredValue(form, "campaignName", setCampaignName);
         restoreStoredValue(form, "businessName", setBusinessName);
         restoreStoredValue(form, "websiteUrl", setWebsiteUrl);

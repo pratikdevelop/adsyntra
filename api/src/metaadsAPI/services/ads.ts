@@ -706,6 +706,36 @@ export async function updateMetaAdStatus(
     };
 }
 
+/** Verify an existing Meta Ad Set belongs to the supplied campaign and selected Ad Account. */
+export async function assertMetaAdSetBelongsToCampaign(
+    context: MetaAdsServiceContext,
+    adAccountId: string,
+    campaignId: string,
+    adSetId: string,
+): Promise<void> {
+    requireContext(context);
+    const normalizedAccountId = normalizeAdAccountId(adAccountId);
+    const normalizedCampaignId = requireNumericId(campaignId, "Campaign ID");
+    const normalizedAdSetId = requireNumericId(adSetId, "Ad Set ID");
+    const result = await metaGet<Record<string, unknown>>(
+        context,
+        normalizedAdSetId,
+        new URLSearchParams({ fields: "id,account_id,campaign_id" }),
+    );
+    const actualAccountId = typeof result.account_id === "string"
+        ? normalizeAdAccountId(result.account_id)
+        : null;
+    const actualCampaignId = typeof result.campaign_id === "string"
+        ? result.campaign_id
+        : null;
+    if (actualAccountId !== normalizedAccountId || actualCampaignId !== normalizedCampaignId) {
+        throw new MetaAdsServiceError(
+            "The selected Ad Set does not belong to the selected Campaign and Meta Ad Account.",
+            403,
+        );
+    }
+}
+
 /** Request an official Meta preview only after checking ad-account ownership. */
 export async function getMetaAdPreviewForAccount(
     context: MetaAdsServiceContext,

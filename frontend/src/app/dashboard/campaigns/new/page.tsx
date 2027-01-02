@@ -18722,12 +18722,14 @@ function CampaignBuilder({
         restoreStoredValue(form, "metaLocationKind", setMetaLocationKind);
         restoreStoredValue(form, "metaLocationTargetMode", setMetaLocationTargetMode);
         restoreStoredValue(form, "executionMode", setExecutionMode);
-        restoreStoredValue(form, "campaignApiResponse", setCampaignApiResponse);
-        restoreStoredValue(form, "campaignApiError", setCampaignApiError);
-        restoreStoredValue(form, "campaignSubmissionIdempotencyKey", setCampaignSubmissionIdempotencyKey);
-        restoreStoredValue(form, "campaignSubmissionFingerprint", setCampaignSubmissionFingerprint);
-        restoreStoredValue(form, "campaignSubmissionPending", setCampaignSubmissionPending);
-        restoreStoredValue(form, "campaignSubmissionNeedsRecoveryCheck", setCampaignSubmissionNeedsRecoveryCheck);
+        if (!isRemainingAiProviderContinuation) {
+          restoreStoredValue(form, "campaignApiResponse", setCampaignApiResponse);
+          restoreStoredValue(form, "campaignApiError", setCampaignApiError);
+          restoreStoredValue(form, "campaignSubmissionIdempotencyKey", setCampaignSubmissionIdempotencyKey);
+          restoreStoredValue(form, "campaignSubmissionFingerprint", setCampaignSubmissionFingerprint);
+          restoreStoredValue(form, "campaignSubmissionPending", setCampaignSubmissionPending);
+          restoreStoredValue(form, "campaignSubmissionNeedsRecoveryCheck", setCampaignSubmissionNeedsRecoveryCheck);
+        }
         restoreStoredValue(creative, "aiCreativePrompt", setAiCreativePrompt);
         restoreStoredValue(creative, "aiCreativeStyle", setAiCreativeStyle);
         restoreStoredValue(creative, "aiCreativeAspectRatio", setAiCreativeAspectRatio);

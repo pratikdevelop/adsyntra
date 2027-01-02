@@ -5310,6 +5310,23 @@ router.post("/", requireCampaignAuthMiddleware, campaignAutoFix, async (req: Req
                     ...(typeof googleError.retryAfterSeconds === "number"
                         ? { retryAfterSeconds: googleError.retryAfterSeconds }
                         : {}),
+                    partialResources: [
+                        ...uploadedGoogleDisplayAssets.map((asset) => ({
+                            resourceType: "imageAsset",
+                            resourceId: asset.resourceId ?? asset.resourceName,
+                            resourceName: asset.resourceName,
+                        })),
+                        ...uploadedGooglePmaxAssets.map((asset) => ({
+                            resourceType: asset.fieldType === "YOUTUBE_VIDEO" ? "youtubeVideoAsset" : "imageAsset",
+                            resourceId: asset.resourceId ?? asset.resourceName,
+                            resourceName: asset.resourceName,
+                        })),
+                        ...uploadedGoogleDemandGenAssets.map((asset) => ({
+                            resourceType: asset.role === "YOUTUBE_VIDEO" ? "youtubeVideoAsset" : "imageAsset",
+                            resourceId: asset.resourceId ?? asset.resourceName,
+                            resourceName: asset.resourceName,
+                        })),
+                    ],
                     uploadedImageAssets: uploadedGoogleDisplayAssets,
                     uploadedPmaxAssets: uploadedGooglePmaxAssets,
                     uploadedDemandGenAssets: uploadedGoogleDemandGenAssets,

@@ -1817,6 +1817,54 @@ export async function updateGoogleAdsAdStatus(
     };
 }
 
+/** Resolve and verify an existing Google ad group under the selected customer/campaign. */
+export async function resolveGoogleAdsAdGroupResourceName(
+    userId: string,
+    accountId: string,
+    campaignId: string,
+    adGroupId: string,
+): Promise<string> {
+    if (!userId?.trim()) throw new GoogleAdsAdServiceError("Authenticated user ID is required.", 401);
+    const normalizedCampaignId = validateNumericId(campaignId, "campaignId");
+    const normalizedAdGroupId = validateNumericId(adGroupId, "adGroupId");
+    if (!normalizedCampaignId || !normalizedAdGroupId) {
+        throw new GoogleAdsAdServiceError("A valid numeric Campaign ID and Ad Group ID are required.", 400);
+    }
+
+    const context = await getGoogleAdsCreationContext(userId, accountId);
+    const query = [
+        "SELECT ad_group.resource_name, ad_group.campaign",
+        "FROM ad_group",
+        `WHERE ad_group.id = ${normalizedAdGroupId}`,
+        "LIMIT 2",
+    ].join(" ");
+    const result = await searchGoogleAds<{
+        results?: Array<{ adGroup?: UnknownRecord }>;
+    }>(context, query);
+    const rows = result.results ?? [];
+    if (rows.length !== 1) {
+        throw new GoogleAdsAdServiceError(
+            rows.length === 0
+                ? "The selected Ad Group was not found in this Google Ads account."
+                : "Google Ads returned an ambiguous Ad Group for this account.",
+            rows.length === 0 ? 404 : 409,
+        );
+    }
+
+    const adGroup = asRecord(rows[0]?.adGroup);
+    const resourceName = normalizeString(adGroup.resourceName);
+    const campaignResourceName = normalizeString(adGroup.campaign);
+    const expectedAdGroup = `customers/${context.customerId}/adGroups/${normalizedAdGroupId}`;
+    const expectedCampaign = `customers/${context.customerId}/campaigns/${normalizedCampaignId}`;
+    if (resourceName !== expectedAdGroup || campaignResourceName !== expectedCampaign) {
+        throw new GoogleAdsAdServiceError(
+            "The selected Ad Group does not belong to the selected Campaign and Google Ads account.",
+            403,
+        );
+    }
+    return resourceName;
+}
+
 export type GoogleShareablePreviewResult = {
     assetGroupResourceName: string;
     previewType: "UI_PREVIEW";

@@ -3538,9 +3538,9 @@ function CampaignBuilder({
     }
   };
 
-  const scheduleBuilderAutosave = () => {
+  const scheduleBuilderAutosave = (markInteraction = true) => {
     if (builderAutosaveRestoringRef.current) return;
-    builderDraftUserInteractedRef.current = true;
+    if (markInteraction) builderDraftUserInteractedRef.current = true;
     if (!builderDraftHydratedRef.current || !decisionDraftId) return;
     if (builderAutosaveTimerRef.current) window.clearTimeout(builderAutosaveTimerRef.current);
     builderAutosaveTimerRef.current = window.setTimeout(() => {
@@ -17136,7 +17136,7 @@ function CampaignBuilder({
       if (variationErrors.length > 0) {
         setAiCreativeError(variationErrors.join("\n"));
       }
-      scheduleBuilderAutosave();
+      scheduleBuilderAutosave(false);
     } catch (generationError) {
       setAiCreativeProgressStage("failed");
       setAiCreativeError(
@@ -17976,7 +17976,7 @@ function CampaignBuilder({
 
   useEffect(() => {
     if (!builderDraftHydrated || !builderDraftHydratedRef.current || builderAutosaveRestoringRef.current) return;
-    scheduleBuilderAutosave();
+    scheduleBuilderAutosave(false);
   }, [builderDraftHydrated, decisionDraftId, builderDraftPersistenceFingerprint]);
 
   useEffect(() => {
@@ -18338,7 +18338,7 @@ function CampaignBuilder({
 
   useEffect(() => {
     if (builderAutosaveRestoringRef.current) return;
-    scheduleBuilderAutosave();
+    scheduleBuilderAutosave(false);
   }, [step, furthestStep]);
 
   useEffect(() => {
@@ -18352,7 +18352,7 @@ function CampaignBuilder({
   }, [decisionDraftId, furthestStep, start, step]);
 
   return (
-    <div ref={builderAutosaveRootRef} className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture} onInputCapture={scheduleBuilderAutosave} onClickCapture={scheduleBuilderAutosave}>
+    <div ref={builderAutosaveRootRef} className="flex flex-col p-2" onChangeCapture={handleBuilderFieldChangeCapture} onInputCapture={() => scheduleBuilderAutosave()} onClickCapture={() => scheduleBuilderAutosave()}>
       <Paper
         elevation={0}
         variant="outlined"

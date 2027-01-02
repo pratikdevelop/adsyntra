@@ -5,7 +5,7 @@ import { getAuth } from "@clerk/express";
 
 import AdAccountModel from "../models/ad-account.model.js";
 import ProviderConnectionModel from "../models/provider-connection.model.js";
-import AdCreationRequestModel from "../models/ad-creation-request.model.js";
+import AdCreationRequestModel, { type AdCreationRequest } from "../models/ad-creation-request.model.js";
 import {
     authorizeSelectedAdsAccount,
     type SelectedAdsAccountRecord,
@@ -167,7 +167,7 @@ async function claimAdCreationRequest(input: {
 async function updateAdCreationRequest(
     record: Record<string, unknown>,
     ownerUserId: string,
-    update: Record<string, unknown>,
+    update: Partial<Pick<AdCreationRequest, "status" | "creativeId" | "adId" | "lastError">>,
 ): Promise<void> {
     await AdCreationRequestModel.updateOne(
         { _id: record._id, ownerUserId },

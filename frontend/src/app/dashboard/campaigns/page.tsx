@@ -1105,8 +1105,8 @@ export default function CampaignsPage({
             provider,
             accountId: branch.accountId ?? null,
             name: saved.name?.trim() || saved.businessName?.trim() || "Saved campaign",
-            status: branch.deliveryStatus ?? "PAUSED",
-            effectiveStatus: branch.deliveryStatus ?? "PAUSED",
+            status: branch.providerCampaignId ? (branch.deliveryStatus ?? "PAUSED") : "DRAFT",
+            effectiveStatus: branch.providerCampaignId ? (branch.deliveryStatus ?? "PAUSED") : "DRAFT",
             objective: saved.objective ?? branch.providerObjective ?? null,
             campaignType: branch.providerCampaignType ?? null,
             createdAt: saved.createdAt ?? null,
@@ -1166,7 +1166,7 @@ export default function CampaignsPage({
       }
       if (search.trim()) {
         const q = search.trim().toLowerCase();
-        const hay = `${c.name} ${c.id}`.toLowerCase();
+        const hay = `${c.name} ${c.id} ${c.applicationCampaignId ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

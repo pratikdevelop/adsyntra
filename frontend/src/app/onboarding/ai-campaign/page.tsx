@@ -406,6 +406,7 @@ export default function OnboardingAiCampaignPage() {
   const { getToken, isLoaded, isSignedIn } = useAuth();
   const [runId, setRunId] = useState("");
   const [afterConnections, setAfterConnections] = useState(false);
+  const [runSelectedProviders, setRunSelectedProviders] = useState<string[]>([]);
   const [profile, setProfile] = useState<BusinessProfile | null>(null);
   const [draft, setDraft] = useState<DraftEnvelope | null>(null);
   const [loading, setLoading] = useState(true);
@@ -634,6 +635,9 @@ export default function OnboardingAiCampaignPage() {
           return;
         }
         if (!profileResponse.ok || !profilePayload.profile) throw new Error(profilePayload.message || "Save your Business Profile before generating a campaign draft.");
+        setRunSelectedProviders(
+          Array.isArray(runPayload.run.selectedProviders) ? runPayload.run.selectedProviders : [],
+        );
         const retryState = runPayload.run.aiCampaignDraftRetry;
         setSuggestionRetryUsed(retryState?.status === "SUCCEEDED");
         setSuggestionRetryRequestId(
@@ -874,6 +878,14 @@ export default function OnboardingAiCampaignPage() {
     providerDraft.fields.some((field) => field.path === "campaign.providerAccountId" && field.state === "RESOLVED" && Boolean(field.value)),
   );
   const goal = blueprint?.strategy.primaryGoal === "UNKNOWN" ? "Choose during review" : statusLabel(blueprint?.strategy.primaryGoal);
+  const hasCreativePlatforms = Boolean(
+    runSelectedProviders.some((provider) =>
+      ["google", "googleAds", "meta", "metaAds"].includes(provider),
+    ) ||
+    blueprint?.strategy.recommendedChannels?.length ||
+    blueprint?.providerRecommendations.googleAds.recommended ||
+    blueprint?.providerRecommendations.metaAds.recommended,
+  );
 
   if (!isLoaded || loading) {
     return (
@@ -1266,23 +1278,44 @@ export default function OnboardingAiCampaignPage() {
                 </section>
               )}
 
-              <div className="rounded-xl border border-slate-200 p-4">
-                <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
-                <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  {(blueprint.messaging.headlines ?? []).slice(0, 4).map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">AI headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                  {(blueprint.messaging.longHeadlines ?? []).slice(0, 3).map((headline, index) => <div key={`long-${index}`} className="rounded-lg bg-blue-50/60 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI long headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
-                  {(blueprint.messaging.primaryTexts ?? []).slice(0, 2).map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
-                  {(blueprint.messaging.descriptions ?? []).slice(0, 2).map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
-                </div>
-              </div>
+              {(() => {
+                const headlines = (blueprint.messaging.headlines ?? []).slice(0, 4);
+                const longHeadlines = (blueprint.messaging.longHeadlines ?? []).slice(0, 3);
+                const primaryTexts = (blueprint.messaging.primaryTexts ?? []).slice(0, 2);
+                const descriptions = (blueprint.messaging.descriptions ?? []).slice(0, 2);
+                const hasMessagingItems =
+                  headlines.length > 0 ||
+                  longHeadlines.length > 0 ||
+                  primaryTexts.length > 0 ||
+                  descriptions.length > 0;
+                return (
+                  <div className="rounded-xl border border-slate-200 p-4">
+                    <h3 className="text-sm font-bold text-slate-900">Draft messaging</h3>
+                    {hasMessagingItems ? (
+                      <div className="mt-3 grid gap-3 md:grid-cols-2">
+                        {headlines.map((headline, index) => <div key={index} className="rounded-lg bg-slate-50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">AI headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                        {longHeadlines.map((headline, index) => <div key={`long-${index}`} className="rounded-lg bg-blue-50/60 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI long headline {index + 1}</p><p className="mt-1 text-sm font-semibold text-slate-900">{headline}</p></div>)}
+                        {primaryTexts.map((text, index) => <div key={`text-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI primary text {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{text}</p></div>)}
+                        {descriptions.map((description, index) => <div key={`description-${index}`} className="rounded-lg bg-blue-50/50 p-3"><p className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">AI description {index + 1}</p><p className="mt-1 text-sm leading-5 text-slate-700">{description}</p></div>)}
+                      </div>
+                    ) : (
+                      <p className="mt-2 rounded-lg bg-slate-50 p-3 text-xs leading-5 text-slate-600">
+                        Ad copy headlines and descriptions were not generated yet because required business context (products/services, website details, or campaign objective) still needs confirmation below.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
 
               {profile && (
                 <AiCreativeStudio
+                  key={runId}
                   runId={runId}
                   businessName={profile.businessName}
                   initialCreative={draft.aiCreative}
                   initialGeneration={draft.creativeGeneration}
+                  canAutoGenerate={hasCreativePlatforms}
                   onDraftUpdated={(updatedDraft) => setDraft(updatedDraft as DraftEnvelope)}
                 />
               )}

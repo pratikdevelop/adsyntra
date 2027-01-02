@@ -1,94 +1,355 @@
-# Campaign Creation UX Pass — Implementation Status
+# AdSyntra – Project Status & Pending Work
 
-## Phase 0 — Branch sync and stability
+## 1. Authentication & User Onboarding
 
-- Confirmed repository: `pratikdevelop/adsyntra`.
-- Confirmed branch: `feature/ai-campaign-setup`.
-- Confirmed branch head: `9717fa6cea2989385a51dc62342a7f8dc68c5256`, matching open PR #38's head at review time.
-- Verified the invalid-field focus effect is inside `CampaignBuilder`, after the `step` state declaration. In the current branch file it is below `const [step, setStep]`; it is not in `CampaignEntry`.
-- A complete project-wide unresolved-identifier scan and full Next.js build were not run because there is no writable local repository checkout or installed project dependency tree in this session. The apply script uses exact replacement checks and refuses to write if any expected source section differs.
+### What is working:
 
-## Phase 1 — Unified draft adapter and precedence
+- Users can sign up and log in using Clerk.
+- Dashboard and onboarding pages are protected.
+- The complete 3-step onboarding process is working:
+  - Business Details
+  - Connect Google Ads and Meta Ads accounts.
+  - Review AI-generated campaign suggestions.
+- Google Ads and Meta Ads account connections are working.
+- Users can discover, check, and switch between connected ad accounts.
+- AI campaign strategies, ad copy, images, and previews are generating correctly.
 
-**New repository files when the bundle is applied:**
+### What is still pending:
 
-- `frontend/src/features/campaign-builder/campaign-draft-model.ts`
-- `frontend/src/features/campaign-builder/campaign-draft-model.test.mjs`
+- Move authentication checks into Next.js middleware for better security.
+- Replace development authentication keys with production keys.
+- Improve form accessibility.
+- Handle AI usage limits and provider errors properly.
+- Add better security to Google and Meta OAuth login callbacks.
+- Improve Google account switching and token validation.
 
-The adapter exposes:
+---
 
-- `fromOnboardingAiRun(run)`
-- `fromTemplateHandoff(restoredTemplate)`
-- `fromManualBusinessProfile(profile, savedContext)`
-- `mergeCampaignDraftField(current, incoming)`
-- `markCampaignDraftFieldUserEdited(value)`
+## 2. Campaign Creation – AI, Templates & Manual Campaigns
 
-Every field carries `source`, `status`, `userEdited`, and `requiresConfirmation`. Existing user-edited fields win over async profile/lookup hydration. Address, preferred locations and service areas from the Business Profile remain suggestions; they are not converted into provider geo IDs.
+**Approximately 50% Complete**
 
-## Phase 2 — Entry page and five-step Builder UX
+### What is working:
 
-**Builder-only file modified by the local apply script:**
+- The 5-step Campaign Builder is available.
+- Starter campaign templates are available.
+- AI can personalize templates based on business information.
+- AI-generated campaigns from onboarding can be transferred to the Campaign Builder.
+- Core campaign creation features are implemented for:
+  - Google Search
+  - Google Display
+  - Google Performance Max
+  - Meta Single Image campaigns for selected objectives.
+- Users can work with campaign budgets, assets, ad groups, ad sets, keywords, and advertisements.
 
-- `frontend/src/app/dashboard/campaigns/new/page.tsx`
+### What is still pending:
 
-The script:
+#### Google Ads:
 
-- normalizes all three start sources into the shared draft model;
-- combines missing profile details without overriding values already supplied by the selected AI/template draft;
-- tracks user edits for the shared campaign brief and objective;
-- renames the steps to Goal & Business, Platforms & Budget, Audience & Targeting, Ads & Creative, and Review & Launch;
-- adds entry-source, review-count, and field provenance tags;
-- adds per-step Complete / In progress / Not started labels;
-- keeps the persistent `Draft only — nothing is published until you review and confirm.` notice.
+- Demand Gen campaign creation.
+- App campaign creation.
+- Shopping campaigns (requires Merchant Center verification).
+- Hotel campaigns (requires Hotel Center connection).
+- Classic Video campaign creation (currently read-only).
 
-## Phase 3 — Google and Meta location UX
+#### Meta Ads:
 
-**Builder-only file modified by the local apply script:**
+- Single Video ads.
+- Carousel ads.
+- Dynamic Product Catalog ads.
+- Awareness and Engagement campaigns.
+- App Promotion campaigns.
+- Messaging campaigns.
+- App Store destination support.
+- Reservation-based campaigns.
+- Live Catalog and Product Set selection.
 
-- `frontend/src/app/dashboard/campaigns/new/page.tsx`
+#### General improvements:
 
-The script:
+- Test all campaign types with real Google and Meta sandbox accounts.
+- Test different combinations of budgets, keywords, assets, and ad groups.
+- Fix remaining Campaign Builder UI errors.
+- Fix an AI event validation issue.
+- Remove the raw backend JSON debug panel.
 
-- keeps exact provider location matches as suggestions until the advertiser explicitly clicks Apply;
-- removes raw Google geo resource names from primary suggestion labels and chip fallbacks;
-- adds human-readable Meta location labels and a separate Locations in this draft summary;
-- keeps one Include / Exclude search mode for Meta locations;
-- moves raw Meta provider keys, country codes and radius inputs into an Advanced targeting disclosure;
-- preserves the existing provider IDs and targeting payload state underneath the UI.
+---
 
-Existing Meta targeting IDs that have not been resolved to labels are reported as existing targeting that needs a refreshed account match; the UI does not claim that these values are empty.
+## 3. AI Content Creation – Copy, Images & Videos
 
-## Regression tests and checks run
+**Approximately 50% Complete**
 
-- `campaign-draft-model.test.mjs`: **4 passed, 0 failed**.
-- Strict TypeScript check of `campaign-draft-model.ts`: **passed**.
-- TypeScript/JSX transpilation of the transformed Builder page in a disposable mock checkout: **passed**.
-- Apply-script dry-run in that mock checkout: **passed**.
+### What is working:
 
-Not run: complete Next.js build, full repository typecheck, existing broad Campaign Builder test suite, provider preflight against connected Google/Meta test accounts, and browser E2E across all three entry paths.
+- AI can scan and research business websites.
+- AI can generate advertising headlines, descriptions, and marketing copy.
+- AI can generate images in different sizes for Google and Meta Ads.
+- AI can create storyboard-based video previews with motion effects.
 
-## Coordination and delivery boundary
+### What is still pending:
 
-- No Template Picker files were modified: no `api/src/campaign-templates/*`, no `frontend/src/features/campaign-template-picker/*`, and no `frontend/src/app/dashboard/campaigns/template-picker/page.tsx`.
-- No Google/Meta create service, capability registry, account-binding, preflight or backend DTO was changed.
-- No Git commit, push, or new PR was created.
-- **Important:** the connected GitHub branch was inspected but not written. This bundle includes a guarded local apply script to run from a writable checkout of `feature/ai-campaign-setup`. The mock apply check used the locally available Builder snapshot; it is not represented as a full build or as a write to PR #38.
+- Implement actual AI video generation instead of creating videos by combining images and motion effects.
+- Complete live video upload integration with Google Ads and Meta Ads.
+- Connect AI image generation to the central AI usage and cost management system.
+- Add proper AI usage limits and cost tracking.
+- Allow generated images and videos to be pushed directly into connected ad accounts when creating campaigns.
 
-## `FIRST_RELEASE_REVIEW.md` items untouched by this UX pass
+> **Important:** Currently, generated assets are saved in the AdSyntra Asset Library, not directly uploaded to Google or Meta until campaign creation.
 
-This was intentionally a Campaign Builder UX/data-model pass, not a full production-hardening pass. The following audit areas remain outside scope:
+---
 
-- client/server API base URL resolution and hardcoded localhost fallbacks;
-- `next.config.ts` TypeScript error suppression and broken/duplicate App Router test-page cleanup;
-- asset upload authentication ordering and pre-auth memory/resource exhaustion risk;
-- campaign-create authentication ordering and pre-auth request mutation;
-- Google and Meta OAuth state/CSRF/session binding and cross-identity refresh-token handling;
-- Google App/Demand Gen bidding mapping, onboarding regex validation, and Google account/resource normalization defects;
-- campaign capability/spec drift and AI image-generation gateway/quota/governance bypasses;
-- campaign create/retry idempotency, concurrent submit handling, selected-account active-state checks, and Meta local ownership checks for rename/status/delete;
-- raw provider errors, debug response UI, token metadata/logging, and cache-control gaps;
-- dashboard error boundaries, route protection and landing-page redirect issues;
-- onboarding state-transition guards, AI quota fail-open behavior, retention/purge endpoint and trusted-proxy configuration;
-- tracked storage/assets, `learning_API` ignore pattern, test-page exposure, and example-environment cleanup.
+## 4. Campaign Management – Listing, Editing & Ads
 
-These must remain release gates and should not be inferred as fixed by the Builder UX bundle.
+**Approximately 70% Complete**
+
+### What is working:
+
+- Users can view Google and Meta campaigns in one dashboard.
+- Users can open campaigns and inspect their advertisements.
+- Backend APIs are available for:
+  - Renaming campaigns.
+  - Pausing and enabling campaigns.
+  - Deleting campaigns.
+  - Updating campaign configurations.
+
+### What is still pending:
+
+- Allow users to pause individual ads.
+- Allow users to edit individual ads.
+- Allow users to delete individual ads.
+- Add editing and management options for keywords and ad sets.
+- Connect the existing campaign editing screen to live Google and Meta APIs.
+- Improve account ownership and permission checks before making changes to Meta campaigns.
+- Ensure campaign status stays synchronized with the actual advertising platforms.
+
+---
+
+## 5. Conversions & Tracking
+
+**Approximately 50% Complete**
+
+### What is working:
+
+- Users can view Google conversion actions.
+- Users can view Meta Pixels and Custom Conversions.
+- Users can view tracking code snippets.
+- Users can create and pause Google website conversion actions.
+- Users can create, edit, and delete Meta Custom Conversions.
+- The system can check whether a Meta Pixel ID exists in a website's initial HTML.
+
+### What is still pending:
+
+- Implement Meta Conversions API (CAPI).
+- Implement Google Enhanced Conversions.
+- Implement offline conversion uploads.
+- Improve website tracking checks to detect pixels loaded through JavaScript and Google Tag Manager.
+- Verify whether tracking events are actually being received.
+- Add domain ownership verification.
+- Allow users to create Meta Pixels.
+- Add Google Tag Manager setup and integration.
+- Support App, Call, and Offline conversion creation.
+
+---
+
+## 6. Audience Management
+
+**Approximately 40% Complete**
+
+### What is working:
+
+- Users can view Google Audiences and User Lists.
+- Users can view Meta Custom and Saved Audiences.
+- Users can create basic Google website audiences.
+- Users can create reusable Google demographic audiences.
+- Users can create basic Meta Website Custom Audiences.
+
+### What is still pending:
+
+- Create Meta Lookalike Audiences.
+- Create Meta Saved Audiences.
+- Upload customer email and phone lists for Google Customer Match.
+- Create video engagement audiences.
+- Create app engagement audiences.
+- Add more audience types for Meta and Google.
+- Allow users to edit existing audiences.
+- Allow users to delete audiences.
+- Allow users to refresh audience data.
+- Properly connect saved audiences to the Campaign Builder for live campaign creation.
+
+---
+
+## 7. Security & Production Readiness
+
+**Critical Work Pending**
+
+### What is already implemented:
+
+- Clerk authentication.
+- Encrypted Google and Meta access tokens.
+- Basic API security using CORS and Helmet.
+- Basic rate limiting.
+- Protection for file uploads and certain internal API routes.
+- Internal testing pages are blocked in production.
+
+### What is still pending:
+
+#### 1. Fix build and TypeScript errors
+
+- Production builds currently ignore some TypeScript errors.
+- API builds also bypass certain type checks.
+- Fix all existing errors and enable strict build validation.
+
+#### 2. Improve OAuth security
+
+- Add browser-session protection to Google and Meta OAuth callbacks.
+- Prevent unauthorized or unexpected OAuth callback requests.
+
+#### 3. Improve API error handling
+
+- Stop exposing raw backend errors to users.
+- Show clean and understandable error messages.
+- Remove the raw backend JSON viewer from the Campaign Builder.
+
+#### 4. Fix account permissions
+
+- Add stronger database ownership checks for Meta campaigns.
+- Verify that users have permission to access selected advertising accounts.
+- Centralize dashboard and onboarding route protection using middleware.
+
+#### 5. Add privacy and data deletion
+
+- Build an API to delete user data when requested.
+- Add automated data retention and cleanup processes for GDPR compliance.
+
+---
+
+## 8. Billing & Payments
+
+### AdSyntra Subscription Billing
+
+**Status: Not Started (0%)**
+
+This is the billing system for customers who pay to use AdSyntra.
+
+#### What is still pending:
+
+- Stripe payment integration.
+- Monthly and yearly subscription plans.
+- Pricing page.
+- Free trial management.
+- Subscription activation and cancellation.
+- Payment history and invoices.
+- Usage-based limits.
+- Feature access based on subscription plans.
+- Subscription renewal and failed payment handling.
+
+
+## 9. Additional Infrastructure & Development Work
+
+These are important tasks that were not included in the original feature breakdown.
+
+### A. Cloud File Storage
+
+**Pending – Important**
+
+#### Current situation:
+
+- Uploaded files and AI-generated images/videos are stored on the API server's local disk.
+- This creates a risk because files may disappear when the server is restarted or redeployed.
+
+#### What is needed:
+
+- Integrate cloud storage such as Amazon S3, Cloudflare R2, or Google Cloud Storage.
+- Move uploaded and AI-generated assets to cloud storage.
+- Update the application to save and retrieve files from cloud storage.
+
+### B. Reporting & Insights
+
+#### What is working:
+
+- Basic dashboard overview.
+- Initial AI campaign insights.
+
+#### What is still pending:
+
+- Fix remaining dashboard console warnings.
+- Add scheduled reports.
+- Support CSV and PDF report downloads.
+- Add background jobs to sync campaign changes from Google and Meta.
+- Add webhook and scheduled synchronization processes.
+
+
+## 10. Overall Project Status
+
+Here is a simplified overview of the current development progress.
+
+| Module | Current Status |
+| --- | --- |
+| Authentication & Onboarding | Mostly Working |
+| Campaign Creation | ~50% |
+| AI Content Creation | ~50% |
+| Campaign Management | ~70% |
+| Conversions & Tracking | ~50% |
+| Audience Management | ~40% |
+| Security & Production Readiness | ~35–40% |
+| AdSyntra Subscription Billing | 0% |
+| Google & Meta Billing Viewer | ~60% |
+| Cloud File Storage | Pending |
+| Reporting & Background Sync | Partially Working |
+| Background Job Queue | Pending |
+| Automated End-to-End Testing | Pending |
+
+> **Note:** These percentages are approximate development estimates, not independently verified completion measurements.
+
+---
+
+## 11. Recommended Priority Before Production Launch
+
+Not all pending tasks have the same importance. Some are critical for launching safely, while others can be completed in later development phases.
+
+### Priority 1 – Critical Production Blockers
+
+These should be completed before opening the platform to real customers.
+
+- Fix TypeScript errors and enable strict production build checks.
+- Complete Google and Meta OAuth CSRF protection.
+- Strengthen account ownership and authorization checks.
+- Move uploaded files and generated assets to cloud storage.
+- Move rate limiting and AI usage tracking to Redis or database storage.
+- Remove raw backend error messages and debug information.
+- Centralize authentication and route protection.
+- Clean up production environment variables and localhost references.
+
+### Priority 2 – Core Product Functionality
+
+These improvements will make AdSyntra more complete and useful.
+
+- Complete live testing of supported Google and Meta campaign creation.
+- Fix remaining Campaign Builder errors.
+- Connect campaign editing to live advertising APIs.
+- Add individual ad management.
+- Complete audience editing and deletion.
+- Improve conversion tracking and event verification.
+- Implement Meta CAPI and Google Enhanced Conversions.
+- Add background job processing for AI generation.
+
+### Priority 3 – Business & Monetization
+
+These features are important for running AdSyntra as a commercial SaaS product.
+
+- Integrate Stripe.
+- Build subscription plans and pricing.
+- Add free trial and subscription management.
+- Implement feature restrictions based on subscription plans.
+- Add AI usage-based billing and limits.
+- Add privacy and user data deletion features.
+
+### Priority 4 – Advanced Features & Improvements
+
+These can be developed after the core platform is stable.
+
+- Implement native AI video generation.
+- Add more Google and Meta campaign formats.
+- Add advanced audience types.
+- Add scheduled CSV and PDF reports.
+- Improve dashboard insights.
+- Add automatic background synchronization.

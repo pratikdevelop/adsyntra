@@ -4846,7 +4846,6 @@ function CampaignBuilder({
   const metaLocaleLookupAccountRef = useRef("");
   const userEditedBuilderFieldsRef = useRef(new Set<string>());
   const manuallySelectedMetaCreativeImageRef = useRef(false);
-  const manuallySelectedMetaCreativeImageRef = useRef(false);
   const manuallyEditedCapabilityCopyKeysRef = useRef(new Set<string>());
   const builderPatchScopeKey = (
     provider: "googleAds" | "metaAds",
@@ -12301,7 +12300,50 @@ function CampaignBuilder({
         const consumption = (responseData as {
           aiCampaignDraftConsumption?: typeof aiDraftConsumption;
         }).aiCampaignDraftConsumption;
-        if  const openMetaCampaignRecovery = () => {
+        if (consumption) setAiDraftConsumption(consumption);
+      }
+      // Refresh the listing because the request may have created parent
+      // resources even when a later provider step failed.
+      if (responseData) setCampaignListRefresh((value) => value + 1);
+
+      if (!response.ok || responseData?.success === false) {
+        throw new Error(
+          responseData?.message ||
+          `Campaign API request failed with status ${response.status}.`,
+        );
+      }
+      recordBuilderEvent({
+        eventType: "FUNNEL_STEP_COMPLETED",
+        source: decisionSource,
+        stepId: "campaign_submit",
+        stepIndex: 7,
+        outcome: "SUCCEEDED",
+      });
+      recordBuilderEvent({
+        eventType: "FUNNEL_COMPLETED",
+        source: decisionSource,
+        outcome: "SUCCEEDED",
+      });
+    } catch (err) {
+      recordBuilderEvent({
+        eventType: "FUNNEL_STEP_ABANDONED",
+        source: decisionSource,
+        stepId: "campaign_submit",
+        stepIndex: 7,
+        outcome: "FAILED",
+      });
+      setCampaignApiError(
+        err instanceof Error
+          ? err.message
+          : "Unable to submit the campaign request.",
+      );
+    } finally {
+      campaignSubmittingRef.current = false;
+      setCampaignSubmitting(false);
+    }
+  };
+
+  const openMetaCampaignRecovery = () => {
     const applicationCampaignId = String(liveApiResponse?.campaign?.id ?? "").trim();
     if (
       executionMode !== "LIVE" ||
